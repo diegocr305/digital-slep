@@ -274,7 +274,7 @@ describe('modo claveunica', () => {
   });
   it('/auth/config informa el mecanismo activo sin exponer credenciales', async () => {
     const r = await request(app.getHttpServer()).get('/auth/config');
-    expect(r.body).toEqual({ identityProvider: 'claveunica', claveunicaEnv: 'sandbox' });
+    expect(r.body).toEqual({ identityProvider: 'session', loginMethods: ['claveunica'], claveunicaEnv: 'sandbox' });
   });
   it('loadEnv exige credenciales y rechaza URIs con query, IP o sin HTTPS en producción', () => {
     const base = { DATABASE_URL: 'x', SESSION_SECRET: 'x'.repeat(40), IDENTITY_PROVIDER: 'claveunica' };

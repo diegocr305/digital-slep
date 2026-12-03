@@ -8,7 +8,8 @@ import type { Request } from 'express';
 import { loadEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthController } from './auth.controller';
-import { CLAVEUNICA_CLIENT } from './auth.tokens';
+import { CLAVEUNICA_CLIENT, GOOGLE_CLIENT } from './auth.tokens';
+import { GoogleClient } from './google.client';
 import { ClaveUnicaClient } from './claveunica.client';
 
 export const IDENTITY_PROVIDER = Symbol('IDENTITY_PROVIDER');
@@ -41,6 +42,8 @@ export interface AuthUser {
   run: string;
   fullName: string;
   roles: RoleName[];
+  /** Método con que ingresó en esta sesión (dev = identidad simulada). */
+  authMethod: 'claveunica' | 'google' | 'dev';
 }
 
 declare module 'express-serve-static-core' {
@@ -69,7 +72,10 @@ export class AuthGuard implements CanActivate {
     // Solo usuarios habilitados en el catálogo institucional (se revalida en cada solicitud).
     const user = await this.prisma.user.findUnique({ where: { run }, include: { roles: true } });
     if (!user || !user.active) throw new UnauthorizedException();
-    req.user = { id: user.id, run: user.run, fullName: user.fullName, roles: user.roles.map((r) => r.role as RoleName) };
+    req.user = {
+      id: user.id, run: user.run, fullName: user.fullName, roles: user.roles.map((r) => r.role as RoleName),
+      authMethod: this.identity.kind === 'dev' ? 'dev' : (req.session?.authProvider ?? 'claveunica'),
+    };
 
     const required = this.reflector.getAllAndOverride<RoleName[]>('roles', [ctx.getHandler(), ctx.getClass()]);
     if (required?.length && !required.some((r) => req.user!.roles.includes(r))) throw new ForbiddenException();
@@ -83,13 +89,13 @@ export class AuthGuard implements CanActivate {
   providers: [
     {
       provide: IDENTITY_PROVIDER,
-      useFactory: (): IdentityProvider => (loadEnv().IDENTITY_PROVIDER === 'dev' ? new DevIdentityProvider() : new SessionIdentityProvider()),
+      useFactory: (): IdentityProvider => (loadEnv().sessionMode ? new SessionIdentityProvider() : new DevIdentityProvider()),
     },
     {
       provide: CLAVEUNICA_CLIENT,
       useFactory: (): ClaveUnicaClient | null => {
         const env = loadEnv();
-        if (env.IDENTITY_PROVIDER !== 'claveunica') return null;
+        if (!env.loginMethods.includes('claveunica')) return null;
         return new ClaveUnicaClient({
           clientId: env.CLAVEUNICA_CLIENT_ID!,
           clientSecret: env.CLAVEUNICA_CLIENT_SECRET!,
@@ -99,12 +105,20 @@ export class AuthGuard implements CanActivate {
       },
     },
     {
+      provide: GOOGLE_CLIENT,
+      useFactory: (): GoogleClient | null => {
+        const env = loadEnv();
+        if (!env.loginMethods.includes('google')) return null;
+        return new GoogleClient({ clientId: env.GOOGLE_CLIENT_ID!, clientSecret: env.GOOGLE_CLIENT_SECRET!, redirectUri: env.GOOGLE_REDIRECT_URI!, allowedDomains: env.GOOGLE_ALLOWED_DOMAINS });
+      },
+    },
+    {
       provide: AuthGuard,
       useFactory: (r: Reflector, p: PrismaService, i: IdentityProvider) => new AuthGuard(r, p, i),
       inject: [Reflector, PrismaService, IDENTITY_PROVIDER],
     },
   ],
-  exports: [AuthGuard, IDENTITY_PROVIDER, CLAVEUNICA_CLIENT],
+  exports: [AuthGuard, IDENTITY_PROVIDER, CLAVEUNICA_CLIENT, GOOGLE_CLIENT],
 })
 export class AuthModule {}
 

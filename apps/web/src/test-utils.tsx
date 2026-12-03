@@ -36,5 +36,5 @@ export function renderApp(ui: ReactNode, { path = '/', route = '/' }: { path?: s
   );
 }
 
-export const ME_TI = { id: 'u-ti', run: '10000002-4', fullName: 'Operador TI', roles: ['OPERADOR_TI', 'ADMIN_TI'] };
-export const ME_FUNC = { id: 'u-f', run: '10000003-2', fullName: 'Funcionaria Uno', roles: ['FUNCIONARIO'] };
+export const ME_TI = { id: 'u-ti', run: '10000002-4', fullName: 'Operador TI', roles: ['OPERADOR_TI', 'ADMIN_TI'], authMethod: 'claveunica' };
+export const ME_FUNC = { id: 'u-f', run: '10000003-2', fullName: 'Funcionaria Uno', roles: ['FUNCIONARIO'], authMethod: 'claveunica' };

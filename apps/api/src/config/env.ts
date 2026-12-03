@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+export const LOGIN_METHODS = ['claveunica', 'google'] as const;
+export type LoginMethod = (typeof LOGIN_METHODS)[number];
+
+const csv = z.string().default('').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(3000),
@@ -10,16 +15,29 @@ const schema = z.object({
   DATABASE_CA_FILE: z.string().optional(),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET debe tener al menos 32 caracteres'),
   SESSION_MAX_AGE_MINUTES: z.coerce.number().int().positive().default(480),
-  /** Antigüedad máxima de la autenticación ClaveÚnica para firmar con firma electrónica simple. */
+  /**
+   * dev = identidad simulada por cabecera (solo desarrollo/pruebas).
+   * session = ingreso real con los métodos de LOGIN_METHODS. "claveunica" se mantiene como alias de session con ClaveÚnica.
+   */
+  IDENTITY_PROVIDER: z.enum(['dev', 'session', 'claveunica']).default('dev'),
+  /** Métodos de ingreso habilitados, separados por coma: claveunica, google. */
+  LOGIN_METHODS: csv,
+  /** Antigüedad máxima de la autenticación para firmar con firma electrónica simple. */
   FES_MAX_AUTH_AGE_MINUTES: z.coerce.number().int().positive().default(30),
-  IDENTITY_PROVIDER: z.enum(['dev', 'claveunica']).default('dev'),
+  /** Métodos de ingreso aceptados como respaldo de la firma electrónica simple (lo define Jurídica). */
+  FES_ALLOWED_METHODS: z.string().default('claveunica,google').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
   /** sandbox | qa | production: solo informativo y para auditoría; los endpoints oficiales son los mismos. */
   CLAVEUNICA_ENV: z.enum(['sandbox', 'qa', 'production']).default('sandbox'),
   CLAVEUNICA_CLIENT_ID: z.string().optional(),
   CLAVEUNICA_CLIENT_SECRET: z.string().optional(),
   CLAVEUNICA_REDIRECT_URI: z.string().url().optional(),
   CLAVEUNICA_LOGOUT_REDIRECT_URI: z.string().url().optional(),
-  /** mock = simulación (solo dev/test) | disabled = sin firma electrónica, solo firma manuscrita digitalizada | firmagob */
+  /** Google Workspace (cuentas institucionales). */
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REDIRECT_URI: z.string().url().optional(),
+  GOOGLE_ALLOWED_DOMAINS: csv,
+  /** mock = simulación (solo dev/test) | disabled = sin firma electrónica avanzada | firmagob */
   SIGNATURE_PROVIDER: z.enum(['mock', 'disabled', 'firmagob']).default('mock'),
   FIRMAGOB_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
@@ -28,7 +46,7 @@ const schema = z.object({
   S3_BUCKET: z.string().optional(),
   S3_REGION: z.string().default('us-east-1'),
   S3_ENDPOINT: z.string().url().optional(),
-  /** Solo para servicios compatibles que lo exigen (p. ej. MinIO en pruebas locales). Lightsail no lo necesita. */
+  /** Solo para servicios compatibles que lo exigen (p. ej. un simulador S3 en pruebas locales). Lightsail no lo necesita. */
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
@@ -36,30 +54,56 @@ const schema = z.object({
   UPLOAD_MAX_MB: z.coerce.number().positive().default(10),
 });
 
-export type Env = z.infer<typeof schema>;
+export type Env = z.infer<typeof schema> & {
+  /** Ingreso real con sesión de servidor (no simulado). */
+  sessionMode: boolean;
+  /** Métodos de ingreso efectivos. */
+  loginMethods: LoginMethod[];
+};
+
+function assertRedirectUri(name: string, value: string, production: boolean) {
+  const u = new URL(value);
+  if (u.search) throw new Error(`${name} no debe incluir query`);
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname)) throw new Error(`${name} no puede usar una dirección IP`);
+  if (production && u.protocol !== 'https:') throw new Error(`${name} debe usar HTTPS en producción`);
+}
 
 /** Validación estricta al iniciar. Los modos de simulación quedan prohibidos en producción. */
 export function loadEnv(raw: NodeJS.ProcessEnv = process.env): Env {
-  const env = schema.parse(raw);
-  if (env.IDENTITY_PROVIDER === 'claveunica') {
-    const missing = (['CLAVEUNICA_CLIENT_ID', 'CLAVEUNICA_CLIENT_SECRET', 'CLAVEUNICA_REDIRECT_URI', 'CLAVEUNICA_LOGOUT_REDIRECT_URI'] as const)
-      .filter((k) => !env[k]);
+  const parsed = schema.parse(raw);
+  const production = parsed.NODE_ENV === 'production';
+  const sessionMode = parsed.IDENTITY_PROVIDER !== 'dev';
+  let methods = parsed.LOGIN_METHODS;
+  if (parsed.IDENTITY_PROVIDER === 'claveunica' && !methods.length) methods = ['claveunica'];
+  const unknown = methods.filter((m) => !(LOGIN_METHODS as readonly string[]).includes(m));
+  if (unknown.length) throw new Error(`LOGIN_METHODS desconocidos: ${unknown.join(', ')}`);
+  if (sessionMode && !methods.length) throw new Error('Defina LOGIN_METHODS (claveunica, google)');
+  const env: Env = { ...parsed, sessionMode, loginMethods: sessionMode ? (methods as LoginMethod[]) : [] };
+
+  if (env.loginMethods.includes('claveunica')) {
+    const missing = (['CLAVEUNICA_CLIENT_ID', 'CLAVEUNICA_CLIENT_SECRET', 'CLAVEUNICA_REDIRECT_URI', 'CLAVEUNICA_LOGOUT_REDIRECT_URI'] as const).filter((k) => !env[k]);
     if (missing.length) throw new Error(`Faltan variables de ClaveÚnica: ${missing.join(', ')}`);
-    for (const k of ['CLAVEUNICA_REDIRECT_URI', 'CLAVEUNICA_LOGOUT_REDIRECT_URI'] as const) {
-      const u = new URL(env[k]!);
-      if (u.search) throw new Error(`${k} no debe incluir query (manual ClaveÚnica)`);
-      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname)) throw new Error(`${k} no puede usar una dirección IP (manual ClaveÚnica)`);
-    }
+    assertRedirectUri('CLAVEUNICA_REDIRECT_URI', env.CLAVEUNICA_REDIRECT_URI!, production);
+    assertRedirectUri('CLAVEUNICA_LOGOUT_REDIRECT_URI', env.CLAVEUNICA_LOGOUT_REDIRECT_URI!, production);
+  }
+  if (env.loginMethods.includes('google')) {
+    const missing = (['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI'] as const).filter((k) => !env[k]);
+    if (missing.length) throw new Error(`Faltan variables de Google: ${missing.join(', ')}`);
+    if (!env.GOOGLE_ALLOWED_DOMAINS.length) throw new Error('GOOGLE_ALLOWED_DOMAINS es obligatorio: solo se aceptan cuentas institucionales');
+    assertRedirectUri('GOOGLE_REDIRECT_URI', env.GOOGLE_REDIRECT_URI!, production);
   }
   if (env.STORAGE_PROVIDER === 's3' && !env.S3_BUCKET) throw new Error('STORAGE_PROVIDER=s3 requiere S3_BUCKET');
   if (!!env.S3_ACCESS_KEY_ID !== !!env.S3_SECRET_ACCESS_KEY) throw new Error('S3_ACCESS_KEY_ID y S3_SECRET_ACCESS_KEY van juntas');
-  if (env.NODE_ENV === 'production') {
-    if (env.IDENTITY_PROVIDER === 'dev') throw new Error('IDENTITY_PROVIDER=dev no está permitido en producción');
+  if (production) {
+    if (!sessionMode) throw new Error('IDENTITY_PROVIDER=dev no está permitido en producción');
     if (env.SIGNATURE_PROVIDER === 'mock') throw new Error('SIGNATURE_PROVIDER=mock no está permitido en producción');
     if (env.STORAGE_PROVIDER === 'local') throw new Error('STORAGE_PROVIDER=local no está permitido en producción');
-    for (const k of ['APP_BASE_URL', 'CLAVEUNICA_REDIRECT_URI', 'CLAVEUNICA_LOGOUT_REDIRECT_URI'] as const) {
-      if (env[k] && !env[k]!.startsWith('https://')) throw new Error(`${k} debe usar HTTPS en producción`);
-    }
+    if (!env.APP_BASE_URL.startsWith('https://')) throw new Error('APP_BASE_URL debe usar HTTPS en producción');
   }
   return env;
+}
+
+/** Etiqueta del ambiente de pruebas de ClaveÚnica (null en producción o si ClaveÚnica no está habilitada). */
+export function claveUnicaTestEnv(env: Env) {
+  return env.loginMethods.includes('claveunica') && env.CLAVEUNICA_ENV !== 'production' ? env.CLAVEUNICA_ENV : null;
 }

@@ -21,9 +21,11 @@ export class MovementsController {
   /** Evidencia del firmante, construida SOLO con datos del servidor (sesión e identidad validada). */
   private signingContext(req: Request): SigningContext {
     const simulated = this.identity.kind === 'dev';
+    const provider = simulated ? 'dev' : (req.session?.authProvider ?? 'claveunica');
     return {
       simulated,
-      authMethod: simulated ? 'dev-simulado' : `claveunica:${loadEnv().CLAVEUNICA_ENV}`,
+      provider,
+      authMethod: provider === 'dev' ? 'dev-simulado' : provider === 'google' ? 'google:workspace' : `claveunica:${loadEnv().CLAVEUNICA_ENV}`,
       authAt: req.session?.authAt ? new Date(req.session.authAt) : null,
       ip: req.ip,
       userAgent: req.get('user-agent') ?? undefined,

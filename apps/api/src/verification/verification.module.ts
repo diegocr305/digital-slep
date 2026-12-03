@@ -2,7 +2,7 @@ import { Controller, Get, Injectable, Module, NotFoundException, Param } from '@
 import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
 import { Public } from '../auth/auth';
 import { loadEnv } from '../config/env';
-import { SIGNER_ROLE_LABEL, authMethodLabel, maskRun } from '../documents/signature-common';
+import { SIGNER_ROLE_LABEL, authMethodLabel, isTestAuth, maskRun } from '../documents/signature-common';
 import { formatVerificationCode, normalizeVerificationCode } from '../documents/verification';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -59,7 +59,7 @@ export class VerificationService {
       valid: true,
       code: formatVerificationCode(code),
       environment: {
-        production: env.NODE_ENV === 'production' && !simulated && !(env.IDENTITY_PROVIDER === 'claveunica' && env.CLAVEUNICA_ENV !== 'production'),
+        production: env.NODE_ENV === 'production' && !simulated && !signers.some((s) => isTestAuth(s.authMethod)),
         note: simulated ? 'Documento de ambiente de pruebas con identidad simulada: sin validez de firma.' : null,
       },
       institution: 'Servicio Local de Educación Pública de Valparaíso',

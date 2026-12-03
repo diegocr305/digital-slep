@@ -12,11 +12,15 @@ declare module 'express-session' {
     oidcState?: string;
     userId?: string;
     run?: string;
-    /** Momento (ms) de la última autenticación con ClaveÚnica: respalda la firma electrónica simple. */
+    /** Momento (ms) de la última autenticación: respalda la firma electrónica simple. */
     authAt?: number;
+    /** Método con que ingresó la persona. */
+    authProvider?: 'claveunica' | 'google';
+    /** Intento de ingreso con Google en curso (state, nonce y verificador PKCE). */
+    googleAttempt?: { state: string; nonce: string; codeVerifier: string };
     /** Ruta interna a la que volver después del ingreso. */
     returnTo?: string;
-    notice?: 'no_autorizado' | 'estado_invalido' | 'error_claveunica' | 'cancelado';
+    notice?: 'no_autorizado' | 'estado_invalido' | 'error_claveunica' | 'error_google' | 'dominio_no_permitido' | 'cancelado';
   }
 }
 

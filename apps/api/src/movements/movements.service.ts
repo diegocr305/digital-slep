@@ -8,7 +8,7 @@ import { AuthUser, READ_ALL, hasAny } from '../auth/auth';
 import { PrismaService } from '../prisma/prisma.service';
 import { ACTA_TEMPLATE, renderActa } from '../documents/acta.pdf';
 import { appendSignatureRecord } from '../documents/signature-record.pdf';
-import { FES_DECLARATION, SIGNER_ROLE_LABEL, SigningContext, authMethodLabel, maskRun } from '../documents/signature-common';
+import { SIGNER_ROLE_LABEL, SigningContext, authMethodLabel, declarationFor, isTestAuth, maskRun } from '../documents/signature-common';
 import { buildVerification, formatVerificationCode, generateVerificationCode } from '../documents/verification';
 import { loadEnv } from '../config/env';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
@@ -377,10 +377,13 @@ export class MovementsService {
     if (input.documentSha256 !== doc.originalSha256) {
       throw new ConflictException({ code: 'DOCUMENTO_DISTINTO', message: 'El documento cambió desde que lo revisó. Vuelva a abrirlo antes de firmar.' });
     }
+    if (!ctx.simulated && !loadEnv().FES_ALLOWED_METHODS.includes(ctx.provider)) {
+      throw new ForbiddenException({ code: 'METODO_NO_PERMITIDO_PARA_FIRMA', message: 'Su método de ingreso no está habilitado para firmar. Ingrese con ClaveÚnica.' });
+    }
     if (!ctx.simulated) {
       const maxAge = loadEnv().FES_MAX_AUTH_AGE_MINUTES * 60_000;
       if (!ctx.authAt || Date.now() - ctx.authAt.getTime() > maxAge) {
-        throw new UnauthorizedException({ code: 'REAUTH_REQUIRED', message: 'Para firmar debe volver a ingresar con ClaveÚnica.' });
+        throw new UnauthorizedException({ code: 'REAUTH_REQUIRED', message: 'Para firmar debe volver a ingresar.' });
       }
     }
 
@@ -389,7 +392,7 @@ export class MovementsService {
       where: { id: slot.id, status: 'PENDIENTE' },
       data: {
         status: 'FIRMADO', signedAt: now, documentSha256: doc.originalSha256, authMethod: ctx.authMethod, authAt: ctx.authAt,
-        ip: ctx.ip, userAgent: ctx.userAgent?.slice(0, 300), declaration: FES_DECLARATION,
+        ip: ctx.ip, userAgent: ctx.userAgent?.slice(0, 300), declaration: declarationFor(ctx.provider),
       },
     });
     if (updated.count !== 1) throw new ConflictException('Usted ya firmó este documento');
@@ -422,9 +425,9 @@ export class MovementsService {
         simulatedIdentity: signers.some((s) => s.authMethod?.startsWith('dev')),
         testEnvironmentNote: signers.some((s) => s.authMethod?.startsWith('dev'))
           ? 'AMBIENTE DE PRUEBAS: identidad simulada, sin validez de firma.'
-          : env.IDENTITY_PROVIDER === 'claveunica' && env.CLAVEUNICA_ENV !== 'production'
-            ? `AMBIENTE DE PRUEBAS: ClaveÚnica ${env.CLAVEUNICA_ENV}, sin validez de firma.`
-            : null,
+          : signers.some((s) => isTestAuth(s.authMethod))
+            ? 'AMBIENTE DE PRUEBAS: ClaveÚnica de pruebas, sin validez de firma.'
+            : env.NODE_ENV !== 'production' ? 'AMBIENTE DE PRUEBAS: sin validez de firma.' : null,
       });
       const signed = await this.storage.put(this.keyFor(m, doc.version, 'acta-firmada-fes.pdf'), signedPdf, 'application/pdf');
       await this.prisma.$transaction(async (tx) => {

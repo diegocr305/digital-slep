@@ -24,12 +24,21 @@ const fmt = (d?: string | null) => (d ? new Date(d).toLocaleString('es-CL') : '�
 const CONDITION: Record<string, string> = { N: 'Nuevo', U: 'Usado', R: 'Reacondicionado', D: 'Defectuoso' };
 const ROLE: Record<string, string> = { FUNCIONARIO: 'Funcionario/a', TI: 'Tecnología e Informática' };
 export const formatCode = (c: string) => c.match(/.{1,4}/g)!.join('-');
-/** Debe coincidir con FES_DECLARATION del backend (apps/api/src/documents/signature-common.ts). */
-const DECLARATION = 'Declaro haber revisado el documento identificado por su hash SHA-256 y lo firmo con firma electrónica simple, aceptando su contenido. Mi identidad fue verificada mediante ClaveÚnica.';
+/** Debe coincidir con declarationFor() del backend (apps/api/src/documents/signature-common.ts). */
+const IDENTITY_TEXT = {
+  claveunica: 'Mi identidad fue verificada mediante ClaveÚnica.',
+  google: 'Mi identidad fue verificada mediante mi cuenta institucional de Google Workspace.',
+  dev: 'Mi identidad fue simulada en un ambiente de desarrollo.',
+} as const;
+const declarationFor = (m: keyof typeof IDENTITY_TEXT) =>
+  `Declaro haber revisado el documento identificado por su hash SHA-256 y lo firmo con firma electrónica simple, aceptando su contenido. ${IDENTITY_TEXT[m]}`;
 
 /** Espacio de firma del usuario actual (firma electrónica simple). */
 function MySignature({ m, doc, onDone }: { m: Movement; doc: Doc; onDone: (text: string) => void }) {
   const location = useLocation();
+  const { me } = useMe();
+  const method = me?.authMethod ?? 'claveunica';
+  const reauthUrl = `/auth/${method === 'google' ? 'google' : 'claveunica'}/login?returnTo=${encodeURIComponent(location.pathname)}`;
   const [accept, setAccept] = useState(false);
   const [error, setError] = useState<{ text: string; reauth?: boolean } | null>(null);
   const sign = useMutation({
@@ -46,12 +55,12 @@ function MySignature({ m, doc, onDone }: { m: Movement; doc: Doc; onDone: (text:
       <p className="mb-2 text-sm">Huella del documento (SHA-256): <code className="break-all text-xs">{doc.originalSha256}</code></p>
       <label className="mb-3 flex items-start gap-2">
         <input type="checkbox" className="mt-1 h-5 w-5" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
-        <span>{DECLARATION}</span>
+        <span>{declarationFor(method)}</span>
       </label>
       {error && (
         <Alert tone="danger">
           {error.text}{' '}
-          {error.reauth && <a className="font-semibold underline" href={`/auth/claveunica/login?returnTo=${encodeURIComponent(location.pathname)}`}>Volver a ingresar con ClaveÚnica</a>}
+          {error.reauth && <a className="font-semibold underline" href={reauthUrl}>{method === 'google' ? 'Volver a ingresar con Google' : 'Volver a ingresar con ClaveÚnica'}</a>}
         </Alert>
       )}
       <Button disabled={!accept || sign.isPending} onClick={() => { setError(null); sign.mutate(); }}>Firmar con firma electrónica simple</Button>

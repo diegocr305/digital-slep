@@ -1,15 +1,62 @@
 import { render, screen } from '@testing-library/react';
-import { ClaveUnicaButton } from './auth';
+import { afterEach, vi } from 'vitest';
+import { mockApi, renderApp } from '../../test-utils';
+import { ClaveUnicaButton, GoogleButton, LoginPage } from './auth';
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('Botón oficial ClaveÚnica', () => {
-  it('cumple los lineamientos: clases oficiales, texto "Iniciar sesión", aria-label y navegación a pantalla completa', () => {
+  it('único método: texto "Iniciar sesión" y aria-label "Iniciar sesión con ClaveÚnica", navegación a pantalla completa', () => {
     render(<ClaveUnicaButton />);
     const link = screen.getByRole('link', { name: 'Iniciar sesión con ClaveÚnica' });
     expect(link).toHaveAttribute('href', '/auth/claveunica/login');
-    expect(link).not.toHaveAttribute('target'); // sin popup ni pestaña nueva
+    expect(link).not.toHaveAttribute('target');
     expect(link.className).toContain('btn-cu');
     expect(link.className).toContain('btn-color-estandar');
     expect(link).toHaveTextContent('Iniciar sesión');
     expect(link.querySelector('.cl-claveunica')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('con otros métodos: texto "ClaveÚnica" y aria-label "Continuar con ClaveÚnica" (lineamientos p. 2)', () => {
+    render(<ClaveUnicaButton only={false} />);
+    const link = screen.getByRole('link', { name: 'Continuar con ClaveÚnica' });
+    expect(link).toHaveTextContent('ClaveÚnica');
+    expect(link).not.toHaveTextContent('Iniciar sesión');
+  });
+});
+
+describe('Botón oficial de Google', () => {
+  it('usa el recurso pre-aprobado, el nombre accesible coincide con el texto visible y abre a pantalla completa', () => {
+    render(<GoogleButton />);
+    const link = screen.getByRole('link', { name: 'Sign in with Google' });
+    expect(link).toHaveAttribute('href', '/auth/google/login');
+    expect(link).not.toHaveAttribute('target');
+    expect(link.querySelector('img')).toHaveAttribute('src', '/google/signin-light.svg');
+  });
+});
+
+describe('Pantalla de ingreso', () => {
+  it('muestra ambos métodos con el texto correcto de ClaveÚnica y el aviso de ambiente QA', async () => {
+    mockApi({
+      '/api/v1/me': () => ({ status: 401, body: {} }),
+      '/auth/config': { identityProvider: 'session', loginMethods: ['claveunica', 'google'], claveunicaEnv: 'qa' },
+      '/auth/notice': { notice: 'dominio_no_permitido' },
+    });
+    renderApp(<LoginPage />);
+    expect(await screen.findByRole('link', { name: 'Continuar con ClaveÚnica' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(screen.getByText(/Ambiente de pruebas de ClaveÚnica \(qa\)/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/cuenta institucional/);
+  });
+
+  it('solo Google: no muestra ClaveÚnica', async () => {
+    mockApi({
+      '/api/v1/me': () => ({ status: 401, body: {} }),
+      '/auth/config': { identityProvider: 'session', loginMethods: ['google'], claveunicaEnv: null },
+      '/auth/notice': { notice: null },
+    });
+    renderApp(<LoginPage />);
+    expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /ClaveÚnica/ })).not.toBeInTheDocument();
   });
 });

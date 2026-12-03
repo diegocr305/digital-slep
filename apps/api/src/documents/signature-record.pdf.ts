@@ -145,7 +145,7 @@ export async function appendSignatureRecord(original: Buffer, d: SignatureRecord
   text(
     (d.simulatedIdentity
       ? 'En este ambiente de pruebas la identidad de los firmantes fue SIMULADA; el documento no tiene validez de firma. '
-      : 'Cada firmante se autenticó con ClaveÚnica y aceptó expresamente el contenido de este documento, identificado por su hash SHA-256. ') +
+      : 'Cada firmante se autenticó con el método indicado en la tabla y aceptó expresamente el contenido de este documento, identificado por su hash SHA-256. ') +
     'Corresponde a firma electrónica simple según el artículo 2, letra f) de la Ley N° 19.799. No es firma electrónica avanzada.',
     { size: 8.5, color: MUTED },
   );
