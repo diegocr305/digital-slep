@@ -18,17 +18,25 @@ Usuario ─HTTPS─> Cloudflare (proxy, TLS de borde) ─HTTPS Full (strict)─>
 - [ ] Firewall de Lightsail: 80 y 443 abiertos; 22 solo desde la IP de administración; **5432 y 3000 cerrados**.
 - [ ] Revisar qué corre hoy en la instancia (`ss -ltnp`). Si algo usa 80 o 443, resolverlo antes.
 
-## 2. Bucket de actas (lo crea el administrador)
+## 2. Bucket de actas (lo crea el administrador en la consola de Lightsail)
 
-1. Crear el bucket en `us-east-1`, privado y con un nombre único (ejemplo: `slep-digital-documentos-prod`).
-2. **Activar el versionado de objetos.** Así una sobrescritura o un borrado accidental se pueden recuperar.
-3. En "Resource access", asociar la instancia web: la instancia lee y escribe sin claves.
-4. Verificar desde un contenedor en la instancia:
-   `docker run --rm amazon/aws-cli s3 ls s3://NOMBRE-BUCKET`
-   Si falla por credenciales, puede que el servicio de metadatos de la instancia no responda dentro de los contenedores (límite de saltos de IMDSv2). En ese caso, crear claves de acceso del bucket y cargarlas en `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` de `.env.production`.
+1. **Storage → Create bucket**, región **Virginia (us-east-1)**, la misma de la instancia y de `slepv-pg-prod`.
+2. **Plan:** se puede cambiar una vez por ciclo de facturación.
+   - Cada acta ocupa alrededor de 0,3 MB (original y firmado), así que 10.000 actas son unos 3 GB. Los respaldos de la base son de pocos MB al comienzo.
+   - 5 GB (USD 1) alcanza para Equipamiento.
+   - 100 GB (USD 3) da margen para Jurídica con expedientes escaneados.
+   - 250 GB (USD 5) solo se justifica si se digitalizará mucho a corto plazo.
+3. **Nombre:** único en todo AWS, en minúsculas, sin datos personales. Por ejemplo `slepv-digital-documentos-prod`. No usar el nombre aleatorio que propone la consola.
+4. Después de crearlo, en la pestaña **Permissions**:
+   - Bucket access: **All objects are private**. Nunca públicos.
+   - **Resource access:** asociar la instancia web. La instancia accede sin claves.
+   - **Access keys:** no crear ninguna, salvo que el preflight falle por credenciales (paso 5).
+   - **Cross-account access:** ninguno.
+5. En la pestaña **Objects → Object versioning: activar**. Así una sobrescritura o un borrado accidental se pueden recuperar.
+6. Anotar el nombre en `S3_BUCKET` de `.env.production`.
+7. **Verificación:** `deploy.sh` ejecuta `preflight.js` dentro del contenedor, que escribe, lee y borra un objeto de prueba. Si falla por credenciales, puede que el servicio de metadatos de la instancia no responda dentro de los contenedores (límite de saltos de IMDSv2). En ese caso, crear claves de acceso del bucket y cargarlas en `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`.
 
-Estructura de claves: `documentos/actas/AAAA/MM/{movimiento}/vN/acta-original.pdf`, `acta-firmada-manuscrita.pdf` y `backups/db/AAAA/MM/`. No hay URLs públicas: la API entrega los PDF después de validar permisos y el hash.
-
+Estructura de claves: `documentos/actas/AAAA/MM/{movimiento}/vN/acta-original.pdf`, `acta-firmada-fes.pdf`, `acta-firmada-manuscrita.pdf` y `backups/db/AAAA/MM/`. No hay URLs públicas: la API entrega los PDF después de validar permisos y el hash.
 ## 3. Cloudflare y certificados
 
 - DNS `digital`, en las zonas `slepvalparaiso.gob.cl` y `slepvalparaiso.cl`, con proxy activo hacia la IP de la instancia.

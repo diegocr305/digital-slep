@@ -10,6 +10,7 @@ import { MovementDetailPage } from '../features/movements/MovementDetailPage';
 import { MovementsPage } from '../features/movements/MovementsPage';
 import { NewMovementPage } from '../features/movements/NewMovementPage';
 import { ReturnsPage } from '../features/returns/ReturnsPage';
+import { VerifyPage } from '../features/verify/VerifyPage';
 import { READ_ALL, TI_STAFF, hasAny } from '../lib/api';
 
 /** Menú según rol. La autorización real la hace el servidor; esto solo evita mostrar opciones no disponibles. */
@@ -58,6 +59,9 @@ export function App() {
         <AuthProvider>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            {/* Pública: la abre el QR de las actas, sin iniciar sesión. */}
+            <Route path="/verificar" element={<VerifyPage />} />
+            <Route path="/verificar/:code" element={<VerifyPage />} />
             <Route element={<RequireAuth><Shell /></RequireAuth>}>
               <Route index element={<Navigate to="/inicio" replace />} />
               <Route path="/inicio" element={<HomePage />} />

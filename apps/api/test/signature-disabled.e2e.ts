@@ -37,7 +37,7 @@ afterAll(async () => {
 
 it('informa la firma deshabilitada y rechaza la firma electrónica con un código estable', async () => {
   const cfg = await http().get('/api/v1/config').set(as(run(10000002)));
-  expect(cfg.body.signature).toEqual({ provider: 'DISABLED', enabled: false, legallyValid: false });
+  expect(cfg.body.signature).toEqual({ simple: true, provider: 'DISABLED', enabled: false, legallyValid: false });
 
   const asset = await http().post('/api/v1/assets').set(as(run(10000002))).send({ category: 'NOTEBOOK', serial: 'D-1' });
   const mv = await http().post('/api/v1/movements').set(as(run(10000002))).send({

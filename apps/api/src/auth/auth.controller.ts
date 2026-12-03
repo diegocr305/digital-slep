@@ -57,10 +57,13 @@ export class AuthController {
 
   /** Pasos 1 y 2: crea el state y redirige (pantalla completa) al formulario de ClaveÚnica. */
   @Public() @Get('claveunica/login')
-  async login(@Req() req: Request, @Res() res: Response) {
+  async login(@Req() req: Request, @Res() res: Response, @Query('returnTo') returnTo?: string) {
     const cu = this.client();
     const state = createState();
     req.session.oidcState = state;
+    // Solo rutas internas (evita redirecciones abiertas a otros sitios).
+    if (returnTo && /^\/(?![\/\\])[\w\-\/.?=&%]{0,200}$/.test(returnTo)) req.session.returnTo = returnTo;
+    else delete req.session.returnTo;
     await promisify((cb) => req.session.save(cb));
     res.redirect(302, cu.authorizeUrl(state));
   }
@@ -107,12 +110,14 @@ export class AuthController {
     }
 
     // Nueva sesión para evitar fijación de sesión.
+    const returnTo = req.session.returnTo;
     await promisify((cb) => req.session.regenerate(cb));
     req.session.userId = user.id;
     req.session.run = user.run;
+    req.session.authAt = Date.now();
     await promisify((cb) => req.session.save(cb));
     await this.audit.record({ actorId: user.id, action: 'auth.login', entity: 'User', entityId: user.id, diff: { provider: 'claveunica' }, ip: req.ip });
-    res.redirect(302, '/inicio');
+    res.redirect(302, returnTo ?? '/inicio');
   }
 
   /**

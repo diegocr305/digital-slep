@@ -9,6 +9,7 @@ import { PrismaModule, PrismaService } from './prisma/prisma.service';
 import { SIGNATURE_PROVIDER, SignatureModule, SignatureProvider } from './signatures/signature.provider';
 import { UsersModule } from './users/users.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { VerificationModule } from './verification/verification.module';
 import { StorageModule } from './storage/storage';
 
 @Controller()
@@ -23,7 +24,8 @@ export class CoreController {
   /** Capacidades activas, para que la interfaz no ofrezca acciones no disponibles. */
   @Get('api/v1/config')
   config() {
-    return { signature: { provider: this.signer.name, enabled: this.signer.enabled, legallyValid: this.signer.legallyValid } };
+    // simple: firma electrónica simple (siempre disponible). provider/enabled: firma electrónica avanzada (FirmaGob).
+    return { signature: { simple: true, provider: this.signer.name, enabled: this.signer.enabled, legallyValid: this.signer.legallyValid } };
   }
 
   @Get('api/v1/me')
@@ -45,7 +47,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule, DashboardModule],
+  imports: [PrismaModule, AuditModule, AuthModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

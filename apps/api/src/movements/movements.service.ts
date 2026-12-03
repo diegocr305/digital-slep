@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CreateMovementInput } from '@slep/shared';
@@ -7,6 +7,10 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser, READ_ALL, hasAny } from '../auth/auth';
 import { PrismaService } from '../prisma/prisma.service';
 import { ACTA_TEMPLATE, renderActa } from '../documents/acta.pdf';
+import { appendSignatureRecord } from '../documents/signature-record.pdf';
+import { FES_DECLARATION, SIGNER_ROLE_LABEL, SigningContext, authMethodLabel, maskRun } from '../documents/signature-common';
+import { buildVerification, formatVerificationCode, generateVerificationCode } from '../documents/verification';
+import { loadEnv } from '../config/env';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { SIGNATURE_PROVIDER, SignatureProvider } from '../signatures/signature.provider';
 
@@ -41,7 +45,7 @@ export class MovementsService {
   async get(id: string, user: AuthUser) {
     const m = await this.prisma.movement.findUnique({
       where: { id },
-      include: { items: { orderBy: { position: 'asc' } }, case: { include: { documents: { orderBy: { version: 'asc' }, select: { id: true, version: true, status: true, signatureStatus: true, originalSha256: true, signedSha256: true, createdAt: true } }, deadlines: true, tasks: true } } },
+      include: { items: { orderBy: { position: 'asc' } }, case: { include: { documents: { orderBy: { version: 'asc' }, select: { id: true, version: true, status: true, signatureStatus: true, originalSha256: true, signedSha256: true, createdAt: true, verificationCode: true, signatureRequests: { select: { provider: true, status: true, signers: { select: { id: true, role: true, signerName: true, userId: true, status: true, signedAt: true, authMethod: true } } } } } }, deadlines: true, tasks: true } } },
     });
     if (!m) throw new NotFoundException();
     this.assertCanRead(m.recipientId, user);
@@ -135,8 +139,9 @@ export class MovementsService {
     if (m?.status === 'FIRMA_EN_PROCESO') {
       // Solo se puede anular si espera una firma manuscrita (no hay solicitud abierta con un proveedor de firma).
       const doc = await this.prisma.document.findFirst({ where: { caseId: m.caseId }, orderBy: { version: 'desc' } });
-      if (doc?.signatureStatus !== 'PENDIENTE_FIRMA_MANUSCRITA') throw new ConflictException('Hay una firma electrónica en curso; no se puede anular');
+      if (!doc || !['PENDIENTE_FIRMA_MANUSCRITA', 'PENDIENTE_FES'].includes(doc.signatureStatus)) throw new ConflictException('Hay una firma electrónica avanzada en curso; no se puede anular');
       await this.prisma.document.update({ where: { id: doc.id }, data: { signatureStatus: 'ANULADO' } });
+      await this.prisma.signatureRequest.updateMany({ where: { documentId: doc.id, status: 'PENDIENTE' }, data: { status: 'ANULADO' } });
       return this.transition(id, ['FIRMA_EN_PROCESO'], 'ANULADO', actor, 'movement.cancel');
     }
     return this.transition(id, ['BORRADOR', 'EN_REVISION', 'LISTO_PARA_FIRMA', 'OBSERVADO', 'INCIDENCIA_FIRMA'], 'ANULADO', actor, 'movement.cancel');
@@ -152,14 +157,14 @@ export class MovementsService {
     return (last?.version ?? 0) + 1;
   }
 
-  private async buildPdf(id: string, watermark: string | null, version: number) {
+  private async buildPdf(id: string, watermark: string | null, version: number, verification?: { code: string; url: string; qrPng: Buffer }) {
     const m = await this.prisma.movement.findUniqueOrThrow({ where: { id }, include: { items: { orderBy: { position: 'asc' } }, operator: true } });
     return {
       m,
       pdf: await renderActa({
         actaId: m.id, version, createdAt: new Date(), type: m.type as never,
         recipient: { name: m.recipientName, run: m.recipientRun, position: m.recipientPosition, unit: m.recipientUnit, email: m.recipientEmail },
-        operatorName: m.operator.fullName, items: m.items, observations: m.observations, expectedReturnDate: m.expectedReturnDate, watermark,
+        operatorName: m.operator.fullName, items: m.items, observations: m.observations, expectedReturnDate: m.expectedReturnDate, watermark, verification,
       }),
     };
   }
@@ -273,13 +278,14 @@ export class MovementsService {
     if (!m0) throw new NotFoundException();
     if (m0.status !== 'LISTO_PARA_FIRMA') throw new ConflictException(`El movimiento debe estar LISTO_PARA_FIRMA (actual: ${m0.status})`);
     const version = await this.nextVersion(m0.caseId);
-    const { m, pdf } = await this.buildPdf(id, null, version);
+    const code = generateVerificationCode();
+    const { m, pdf } = await this.buildPdf(id, null, version, await buildVerification(loadEnv().APP_BASE_URL, code));
     const obj = await this.storage.put(this.keyFor(m, version, 'acta-original.pdf'), pdf, 'application/pdf');
     const doc = await this.prisma.$transaction(async (tx) => {
       const d = await tx.document.create({
         data: {
           caseId: m.caseId, version, templateName: ACTA_TEMPLATE.name, templateVersion: ACTA_TEMPLATE.version, status: 'FINAL',
-          originalKey: obj.key, originalSha256: obj.sha256, signatureStatus: 'PENDIENTE_FIRMA_MANUSCRITA', createdById: actor.id,
+          originalKey: obj.key, originalSha256: obj.sha256, signatureStatus: 'PENDIENTE_FIRMA_MANUSCRITA', createdById: actor.id, verificationCode: code,
         },
       });
       await tx.movement.update({ where: { id }, data: { status: 'FIRMA_EN_PROCESO' } });
@@ -287,7 +293,7 @@ export class MovementsService {
       await this.audit.record({ actorId: actor.id, action: 'document.finalize_manual', entity: 'Document', entityId: d.id, diff: { sha256: obj.sha256 } }, tx);
       return d;
     });
-    return { id: doc.id, version, sha256: obj.sha256 };
+    return { id: doc.id, version, sha256: obj.sha256, verificationCode: formatVerificationCode(code) };
   }
 
   /** Paso 2: recibe el PDF escaneado con las firmas manuscritas y aplica los efectos de custodia. */
@@ -307,6 +313,130 @@ export class MovementsService {
       await this.audit.record({ actorId: actor.id, action: 'signature.manual_upload', entity: 'Document', entityId: doc.id, diff: { sha256: signed.sha256, bytes: file.length } }, tx);
     });
     return this.prisma.document.findUnique({ where: { id: doc.id }, select: { id: true, version: true, status: true, signatureStatus: true, signedSha256: true } });
+  }
+
+  // ---------- firma electrónica simple (Ley 19.799 art. 2 f) ----------
+
+  /**
+   * Inicia la firma electrónica simple: genera el acta FINAL (con QR de verificación) y designa a los firmantes:
+   * el funcionario que recibe/devuelve y el integrante de TI que inicia. Cada uno firma con su propia sesión ClaveÚnica.
+   */
+  async initiateSimpleSignature(id: string, actor: AuthUser) {
+    const m0 = await this.prisma.movement.findUnique({ where: { id }, include: { recipient: true } });
+    if (!m0) throw new NotFoundException();
+    if (m0.status !== 'LISTO_PARA_FIRMA') throw new ConflictException(`El movimiento debe estar LISTO_PARA_FIRMA (actual: ${m0.status})`);
+    if (m0.recipientId === actor.id) throw new ConflictException('Otro integrante de TI debe iniciar la firma: usted es el funcionario del acta');
+    if (!m0.recipient.active) {
+      throw new ConflictException({ code: 'FIRMANTE_INACTIVO', message: 'El funcionario no está habilitado para ingresar a SLEP Digital. Use la firma manuscrita.' });
+    }
+
+    const version = await this.nextVersion(m0.caseId);
+    const code = generateVerificationCode();
+    const { m, pdf } = await this.buildPdf(id, null, version, await buildVerification(loadEnv().APP_BASE_URL, code));
+    const obj = await this.storage.put(this.keyFor(m, version, 'acta-original.pdf'), pdf, 'application/pdf');
+    const doc = await this.prisma.$transaction(async (tx) => {
+      const d = await tx.document.create({
+        data: {
+          caseId: m.caseId, version, templateName: ACTA_TEMPLATE.name, templateVersion: ACTA_TEMPLATE.version, status: 'FINAL',
+          originalKey: obj.key, originalSha256: obj.sha256, signatureStatus: 'PENDIENTE_FES', createdById: actor.id, verificationCode: code,
+        },
+      });
+      await tx.signatureRequest.create({
+        data: {
+          documentId: d.id, provider: 'FES', environment: loadEnv().NODE_ENV, idempotencyKey: `fes-${d.id}`,
+          signers: {
+            create: [
+              { role: 'FUNCIONARIO', userId: m0.recipientId, signerRun: m0.recipientRun, signerName: m0.recipientName },
+              { role: 'TI', userId: actor.id, signerRun: actor.run, signerName: actor.fullName },
+            ],
+          },
+        },
+      });
+      await tx.movement.update({ where: { id }, data: { status: 'FIRMA_EN_PROCESO' } });
+      await tx.case.update({ where: { id: m.caseId }, data: { status: 'FIRMA_EN_PROCESO' } });
+      await this.audit.record({ actorId: actor.id, action: 'document.finalize_fes', entity: 'Document', entityId: d.id, diff: { sha256: obj.sha256 } }, tx);
+      return d;
+    });
+    return { id: doc.id, version, sha256: obj.sha256, verificationCode: formatVerificationCode(code) };
+  }
+
+  /** Un firmante acepta el documento. Solo puede firmar su propio espacio, sobre el hash exacto que revisó. */
+  async signSimple(id: string, user: AuthUser, ctx: SigningContext, input: { accept: boolean; documentSha256: string }) {
+    if (!input.accept) throw new BadRequestException('Debe aceptar expresamente el contenido del documento para firmar');
+    const m = await this.prisma.movement.findUnique({ where: { id } });
+    if (!m) throw new NotFoundException();
+    const doc = await this.prisma.document.findFirst({ where: { caseId: m.caseId }, orderBy: { version: 'desc' } });
+    if (m.status !== 'FIRMA_EN_PROCESO' || doc?.signatureStatus !== 'PENDIENTE_FES') throw new ConflictException('No hay una firma electrónica simple en curso para este movimiento');
+    const request = await this.prisma.signatureRequest.findFirst({ where: { documentId: doc.id, provider: 'FES' }, include: { signers: true } });
+    if (!request) throw new ConflictException('Solicitud de firma no encontrada');
+
+    const mine = request.signers.filter((s) => s.userId === user.id);
+    if (!mine.length) throw new ForbiddenException('Usted no es firmante de este documento');
+    const slot = mine.find((s) => s.status === 'PENDIENTE');
+    if (!slot) throw new ConflictException('Usted ya firmó este documento');
+    if (input.documentSha256 !== doc.originalSha256) {
+      throw new ConflictException({ code: 'DOCUMENTO_DISTINTO', message: 'El documento cambió desde que lo revisó. Vuelva a abrirlo antes de firmar.' });
+    }
+    if (!ctx.simulated) {
+      const maxAge = loadEnv().FES_MAX_AUTH_AGE_MINUTES * 60_000;
+      if (!ctx.authAt || Date.now() - ctx.authAt.getTime() > maxAge) {
+        throw new UnauthorizedException({ code: 'REAUTH_REQUIRED', message: 'Para firmar debe volver a ingresar con ClaveÚnica.' });
+      }
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.signatureSigner.updateMany({
+      where: { id: slot.id, status: 'PENDIENTE' },
+      data: {
+        status: 'FIRMADO', signedAt: now, documentSha256: doc.originalSha256, authMethod: ctx.authMethod, authAt: ctx.authAt,
+        ip: ctx.ip, userAgent: ctx.userAgent?.slice(0, 300), declaration: FES_DECLARATION,
+      },
+    });
+    if (updated.count !== 1) throw new ConflictException('Usted ya firmó este documento');
+    await this.audit.record({ actorId: user.id, action: 'signature.fes.sign', entity: 'Document', entityId: doc.id, diff: { role: slot.role, authMethod: ctx.authMethod }, ip: ctx.ip });
+
+    const pending = await this.prisma.signatureSigner.count({ where: { requestId: request.id, status: 'PENDIENTE' } });
+    if (pending === 0) await this.completeSimpleSignature(request.id, doc.id, id);
+    return this.prisma.document.findUnique({ where: { id: doc.id }, select: { id: true, version: true, status: true, signatureStatus: true, signedSha256: true } });
+  }
+
+  /** Con todas las firmas: agrega la constancia al PDF, lo guarda aparte del original y aplica la custodia. */
+  private async completeSimpleSignature(requestId: string, documentId: string, movementId: string) {
+    // Reclamo atómico: solo una ejecución completa la firma aunque dos firmantes terminen al mismo tiempo.
+    const claimed = await this.prisma.signatureRequest.updateMany({ where: { id: requestId, status: 'PENDIENTE' }, data: { status: 'COMPLETANDO' } });
+    if (claimed.count !== 1) return;
+    try {
+      const doc = await this.prisma.document.findUniqueOrThrow({ where: { id: documentId } });
+      const m = await this.prisma.movement.findUniqueOrThrow({ where: { id: movementId } });
+      const signers = await this.prisma.signatureSigner.findMany({ where: { requestId }, orderBy: { signedAt: 'asc' } });
+      const original = await this.storage.get(doc.originalKey);
+      if (sha256(original) !== doc.originalSha256) throw new ConflictException('Integridad del documento original no verificada');
+
+      const env = loadEnv();
+      const completedAt = new Date();
+      const signedPdf = await appendSignatureRecord(original, {
+        documentTitle: 'Formulario Único Entrega - Recepción Equipamiento Tecnológico',
+        actaId: m.id, version: doc.version, generatedAt: doc.createdAt, originalSha256: doc.originalSha256, completedAt,
+        signers: signers.map((s) => ({ role: SIGNER_ROLE_LABEL[s.role] ?? s.role, name: s.signerName, runMasked: maskRun(s.signerRun), signedAt: s.signedAt!, authMethod: authMethodLabel(s.authMethod) })),
+        verification: await buildVerification(env.APP_BASE_URL, doc.verificationCode!),
+        simulatedIdentity: signers.some((s) => s.authMethod?.startsWith('dev')),
+        testEnvironmentNote: signers.some((s) => s.authMethod?.startsWith('dev'))
+          ? 'AMBIENTE DE PRUEBAS: identidad simulada, sin validez de firma.'
+          : env.IDENTITY_PROVIDER === 'claveunica' && env.CLAVEUNICA_ENV !== 'production'
+            ? `AMBIENTE DE PRUEBAS: ClaveÚnica ${env.CLAVEUNICA_ENV}, sin validez de firma.`
+            : null,
+      });
+      const signed = await this.storage.put(this.keyFor(m, doc.version, 'acta-firmada-fes.pdf'), signedPdf, 'application/pdf');
+      await this.prisma.$transaction(async (tx) => {
+        await tx.document.update({ where: { id: doc.id }, data: { status: 'FIRMADO', signatureStatus: 'FIRMA_ELECTRONICA_SIMPLE', signedKey: signed.key, signedSha256: signed.sha256 } });
+        await tx.signatureRequest.update({ where: { id: requestId }, data: { status: 'FIRMADO' } });
+        await this.applySignedMovement(tx, movementId);
+        await this.audit.record({ action: 'signature.fes.complete', entity: 'Document', entityId: doc.id, diff: { signedSha256: signed.sha256, signers: signers.length } }, tx);
+      });
+    } catch (e) {
+      await this.prisma.signatureRequest.update({ where: { id: requestId }, data: { status: 'PENDIENTE' } });
+      throw e;
+    }
   }
 
   /** Efectos de custodia tras la firma. Reutiliza el índice único parcial como defensa ante concurrencia. */

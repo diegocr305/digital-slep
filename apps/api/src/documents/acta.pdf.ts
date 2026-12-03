@@ -6,7 +6,7 @@ const LOGO_DIR = path.join(__dirname, '..', '..', 'assets', 'logos');
 const LOGO_GOB = path.join(LOGO_DIR, 'slep-gobierno.png');
 const LOGO_SLEP = path.join(LOGO_DIR, 'slep-valparaiso.png');
 
-export const ACTA_TEMPLATE = { name: 'formulario-entrega-recepcion-equipamiento-tecnologico', version: '1.1.0' };
+export const ACTA_TEMPLATE = { name: 'formulario-entrega-recepcion-equipamiento-tecnologico', version: '1.2.0' };
 
 export const CONSTANCIA =
   'El/la funcionario/a declara recibir o devolver los bienes individualizados en este formulario, en el estado y con los accesorios consignados. ' +
@@ -25,6 +25,8 @@ export interface ActaData {
   expectedReturnDate?: Date | null;
   /** Marca de agua; null = sin marca. */
   watermark: string | null;
+  /** Verificación pública (actas finales): código, URL y QR en PNG. */
+  verification?: { code: string; url: string; qrPng: Buffer };
 }
 
 /** Genera el PDF del formulario único (REX 5339/2026). Contenido y campos fieles al formulario institucional. */
@@ -125,12 +127,18 @@ export function renderActa(d: ActaData): Promise<Buffer> {
     // Zona adicional claramente delimitada (no forma parte del formulario institucional).
     doc.x = 40; doc.y = sy + 48;
     const zy = doc.y;
-    doc.rect(40, zy, W, 62).dash(3, { space: 2 }).stroke('#888').undash();
-    doc.font('Helvetica-Bold').fontSize(8).fillColor('#555').text('REGISTRO DEL SISTEMA (no forma parte del formulario institucional)', 46, zy + 5, { width: W - 12 });
+    const zh = d.verification ? 70 : 62;
+    const textW = d.verification ? W - 84 : W - 12;
+    doc.rect(40, zy, W, zh).dash(3, { space: 2 }).stroke('#888').undash();
+    doc.font('Helvetica-Bold').fontSize(8).fillColor('#555').text('REGISTRO DEL SISTEMA (no forma parte del formulario institucional)', 46, zy + 5, { width: textW });
+    const verifyLine = d.verification
+      ? `Verifique la autenticidad y el estado de firma escaneando el código QR o en ${d.verification.url}\nCódigo de verificación: ${d.verification.code}`
+      : 'Documento preliminar: no tiene código de verificación ni validez de firma.';
     doc.font('Helvetica').text(
-      `Identificador de acta: ${d.actaId}   Versión: ${d.version}\nGenerado: ${d.createdAt.toISOString()}   Plantilla: ${ACTA_TEMPLATE.name} v${ACTA_TEMPLATE.version}\nEste documento no lleva folio institucional. La validez de firma depende del estado de firma registrado en el sistema.`,
-      46, zy + 18, { width: W - 12 },
+      `Identificador de acta: ${d.actaId}   Versión: ${d.version}\nGenerado: ${d.createdAt.toISOString()}   Plantilla: ${ACTA_TEMPLATE.name} v${ACTA_TEMPLATE.version}\n${verifyLine}`,
+      46, zy + 18, { width: textW },
     ).fillColor('black');
+    if (d.verification) doc.image(d.verification.qrPng, 40 + W - 66, zy + 4, { width: 62, height: 62 });
 
     // Pie institucional (formato vigente de TI)
     const fy = doc.page.height - 62;

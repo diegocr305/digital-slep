@@ -12,6 +12,10 @@ declare module 'express-session' {
     oidcState?: string;
     userId?: string;
     run?: string;
+    /** Momento (ms) de la última autenticación con ClaveÚnica: respalda la firma electrónica simple. */
+    authAt?: number;
+    /** Ruta interna a la que volver después del ingreso. */
+    returnTo?: string;
     notice?: 'no_autorizado' | 'estado_invalido' | 'error_claveunica' | 'cancelado';
   }
 }

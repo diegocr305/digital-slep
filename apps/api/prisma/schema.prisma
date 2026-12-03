@@ -164,7 +164,9 @@ model Document {
   signedKey        String?
   originalSha256   String
   signedSha256     String?
-  signatureStatus  String   @default("NO_REQUERIDA") // NO_REQUERIDA|PENDIENTE|EN_PROCESO|FIRMADO|RECHAZADO|ERROR|EXPIRADO
+  signatureStatus  String   @default("NO_REQUERIDA") // NO_REQUERIDA|PENDIENTE_FES|FIRMA_ELECTRONICA_SIMPLE|PENDIENTE_FIRMA_MANUSCRITA|FIRMA_MANUSCRITA|FIRMADO (FEA)|SIMULADO|ERROR|ANULADO
+  /// Código público e impredecible del QR de verificación (solo documentos finales).
+  verificationCode String?  @unique
   createdById      String?  @db.Uuid
   createdAt        DateTime @default(now())
   case             Case     @relation(fields: [caseId], references: [id])
@@ -193,9 +195,20 @@ model SignatureSigner {
   role       String   // FUNCIONARIO | TI | FISCAL | ACTUARIO ...
   signerRun  String
   signerName String
+  /// Usuario habilitado que debe firmar (firma electrónica simple: solo él puede hacerlo).
+  userId     String?  @db.Uuid
   status     String   @default("PENDIENTE")
   signedAt   DateTime?
+  // Evidencia de la firma electrónica simple
+  documentSha256 String?   // hash del documento exacto que el firmante revisó y firmó
+  authMethod     String?   // claveunica:<ambiente> | dev-simulado
+  authAt         DateTime? // momento de la autenticación que respaldó la firma
+  ip             String?
+  userAgent      String?
+  declaration    String?   // texto aceptado por el firmante
   request    SignatureRequest @relation(fields: [requestId], references: [id])
+
+  @@index([userId, status])
 }
 
 /// Append-only: sin UPDATE/DELETE desde la aplicación (se refuerza con trigger en la migración).

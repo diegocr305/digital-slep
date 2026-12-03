@@ -310,6 +310,97 @@ describe('firma manuscrita digitalizada', () => {
   });
 });
 
+describe('firma electrónica simple y verificación pública', () => {
+  const getBin = (url: string, who: string) => http().get(url).set(as(who)).buffer(true).parse((res, cb) => {
+    const chunks: Buffer[] = [];
+    res.on('data', (c: Buffer) => chunks.push(c));
+    res.on('end', () => cb(null, Buffer.concat(chunks)));
+  });
+  const signAs = (id: string, who: string, documentSha256: string, accept = true) =>
+    http().post(`/api/v1/movements/${id}/simple-signature/sign`).set(as(who)).send({ accept, documentSha256 });
+  const latestDoc = async (id: string, who = OPERATOR) => (await http().get(`/api/v1/movements/${id}`).set(as(who))).body.case.documents.at(-1);
+
+  it('flujo completo: TI inicia, firman funcionario y TI, se aplica custodia y se verifica por código', async () => {
+    const assetId = await newAsset('SN-F1');
+    const id = await toReadyForSign(delivery(assetId));
+    const start = await http().post(`/api/v1/movements/${id}/simple-signature`).set(as(OPERATOR));
+    expect(start.status).toBe(201);
+    expect(start.body.verificationCode).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
+
+    let doc = await latestDoc(id, FUNC);
+    expect(doc.signatureStatus).toBe('PENDIENTE_FES');
+    expect(doc.signatureRequests[0].signers.map((s: { role: string; status: string }) => `${s.role}:${s.status}`)).toEqual(['FUNCIONARIO:PENDIENTE', 'TI:PENDIENTE']);
+    expect((await http().get('/api/v1/dashboard').set(as(FUNC))).body.mine.pendingSignatures).toHaveLength(1);
+
+    expect((await signAs(id, OTHER, doc.originalSha256)).status).toBe(403);
+    expect((await signAs(id, FUNC, doc.originalSha256, false)).status).toBe(400);
+    expect((await signAs(id, FUNC, 'a'.repeat(64))).body.code).toBe('DOCUMENTO_DISTINTO');
+    expect((await signAs(id, FUNC, doc.originalSha256)).status).toBe(200);
+    expect((await signAs(id, FUNC, doc.originalSha256)).status).toBe(409);
+    // Falta TI: todavía no hay custodia.
+    expect((await http().get(`/api/v1/assets/${assetId}`).set(as(OPERATOR))).body.operationalStatus).toBe('DISPONIBLE');
+
+    const last = await signAs(id, OPERATOR, doc.originalSha256);
+    expect(last.status).toBe(200);
+    expect(last.body.signatureStatus).toBe('FIRMA_ELECTRONICA_SIMPLE');
+    expect((await http().get(`/api/v1/assets/${assetId}`).set(as(OPERATOR))).body.operationalStatus).toBe('ASIGNADO');
+    expect((await http().get(`/api/v1/movements/${id}`).set(as(OPERATOR))).body.status).toBe('FIRMADO');
+
+    doc = await latestDoc(id);
+    const original = await getBin(`/api/v1/documents/${doc.id}/download`, OPERATOR);
+    const signed = await getBin(`/api/v1/documents/${doc.id}/download?signed=true`, FUNC);
+    expect(createHash('sha256').update(signed.body as Buffer).digest('hex')).toBe(doc.signedSha256);
+    const { PDFDocument } = await import('pdf-lib');
+    const pagesOriginal = (await PDFDocument.load(original.body as Buffer)).getPageCount();
+    expect((await PDFDocument.load(signed.body as Buffer)).getPageCount()).toBe(pagesOriginal + 1);
+
+    // Verificación pública: sin sesión ni cabeceras.
+    const v = await request(app.getHttpServer()).get(`/api/v1/public/verify/${start.body.verificationCode}`);
+    expect(v.status).toBe(200);
+    expect(v.body).toMatchObject({ valid: true, code: start.body.verificationCode, signature: { type: 'Firma electrónica simple', state: 'firmado', originalSha256: doc.originalSha256, signedSha256: doc.signedSha256 } });
+    expect(v.body.signature.signers.map((s: { status: string; runMasked: string }) => `${s.status}:${s.runMasked}`)).toEqual(['FIRMADO:***003-2', 'FIRMADO:***002-4']);
+    expect(v.body.environment.note).toMatch(/identidad simulada/);
+    expect(v.body.events.map((e: { label: string }) => e.label)).toEqual(expect.arrayContaining(['Acta final generada para firma electrónica simple', 'Firmas completas: documento firmado']));
+    const json = JSON.stringify(v.body);
+    expect(json).not.toContain(FUNC); // sin RUN completo
+    expect(json).not.toContain('SN-F1'); // sin números de serie
+    expect(json).not.toContain('@ejemplo.invalid'); // sin correos
+    // Normaliza lo que escribe una persona (minúsculas, sin guiones) y rechaza códigos inexistentes o malformados.
+    expect((await request(app.getHttpServer()).get(`/api/v1/public/verify/${start.body.verificationCode.replaceAll('-', '').toLowerCase()}`)).status).toBe(200);
+    expect((await request(app.getHttpServer()).get('/api/v1/public/verify/0000-0000-0000-0000')).status).toBe(404);
+    expect((await request(app.getHttpServer()).get('/api/v1/public/verify/no-es-un-codigo')).status).toBe(404);
+  });
+
+  it('TI no puede iniciar la firma de un acta propia', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-F2'), OPERATOR));
+    expect((await http().post(`/api/v1/movements/${id}/simple-signature`).set(as(OPERATOR))).status).toBe(409);
+  });
+
+  it('funcionario inactivo: se indica usar firma manuscrita', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-F3')));
+    await prisma.user.update({ where: { run: FUNC }, data: { active: false } });
+    const r = await http().post(`/api/v1/movements/${id}/simple-signature`).set(as(OPERATOR));
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('FIRMANTE_INACTIVO');
+  });
+
+  it('se puede anular mientras la firma simple está en curso y la verificación lo informa', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-F4')));
+    const start = await http().post(`/api/v1/movements/${id}/simple-signature`).set(as(OPERATOR));
+    expect((await http().post(`/api/v1/movements/${id}/cancel`).set(as(ADMIN))).body.status).toBe('ANULADO');
+    const v = await request(app.getHttpServer()).get(`/api/v1/public/verify/${start.body.verificationCode}`);
+    expect(v.body.signature.state).toBe('anulado');
+    expect((await http().get('/api/v1/dashboard').set(as(FUNC))).body.mine.pendingSignatures).toHaveLength(0);
+  });
+
+  it('el acta final para firma manuscrita también lleva código verificable', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-F5')));
+    const fin = await http().post(`/api/v1/movements/${id}/documents/finalize`).set(as(OPERATOR));
+    const v = await request(app.getHttpServer()).get(`/api/v1/public/verify/${fin.body.verificationCode}`);
+    expect(v.body.signature).toMatchObject({ type: 'Pendiente de firma manuscrita', state: 'pendiente' });
+  });
+});
+
 describe('inicio y consultas de apoyo', () => {
   it('panel institucional para TI y personal para el funcionario', async () => {
     const assetId = await newAsset('SN-D1');

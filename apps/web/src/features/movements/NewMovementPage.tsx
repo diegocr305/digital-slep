@@ -67,7 +67,7 @@ export function NewMovementPage() {
               {inventory.data.data.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                   <span>{a.category} {a.brand} {a.model} · Serie {a.serial ?? '—'} <StatusChip status={a.operationalStatus} /></span>
-                  <Button type="button" variant="secondary" disabled={items.some((i) => i.assetId === a.id)} onClick={() => addAsset(a)}>Agregar<span className="sr-only"> {a.category} {a.serial}</span></Button>
+                  <Button type="button" variant="secondary" disabled={items.some((i) => i.assetId === a.id)} aria-label={`Agregar ${a.category} ${a.serial ?? ''}`.trim()} onClick={() => addAsset(a)}>Agregar</Button>
                 </li>
               ))}
             </ul>

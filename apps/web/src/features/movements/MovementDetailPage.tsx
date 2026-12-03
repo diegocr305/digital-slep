@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
 import { useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, DataTable, Fields, PageTitle, StatusChip } from '../../components/ui';
-import { TI_ADMINS, TI_STAFF, api, downloadDocument, errorMessage, hasAny, upload, useAppConfig } from '../../lib/api';
+import { ApiError, TI_ADMINS, TI_STAFF, api, downloadDocument, errorMessage, hasAny, upload, useAppConfig } from '../../lib/api';
 import { useMe } from '../auth/auth';
 
-interface Doc { id: string; version: number; status: string; signatureStatus: string; originalSha256: string; signedSha256?: string | null; createdAt: string }
+interface Signer { id: string; role: string; signerName: string; userId?: string | null; status: string; signedAt?: string | null; authMethod?: string | null }
+interface Doc {
+  id: string; version: number; status: string; signatureStatus: string; originalSha256: string; signedSha256?: string | null; createdAt: string;
+  verificationCode?: string | null;
+  signatureRequests?: { provider: string; status: string; signers: Signer[] }[];
+}
 interface Movement {
   id: string; type: MovementType; status: string; createdAt: string; effectiveAt?: string | null; expectedReturnDate?: string | null;
   recipientName: string; recipientRun: string; recipientPosition?: string | null; recipientUnit?: string | null; recipientEmail?: string | null;
@@ -17,6 +22,42 @@ interface Movement {
 
 const fmt = (d?: string | null) => (d ? new Date(d).toLocaleString('es-CL') : '—');
 const CONDITION: Record<string, string> = { N: 'Nuevo', U: 'Usado', R: 'Reacondicionado', D: 'Defectuoso' };
+const ROLE: Record<string, string> = { FUNCIONARIO: 'Funcionario/a', TI: 'Tecnología e Informática' };
+export const formatCode = (c: string) => c.match(/.{1,4}/g)!.join('-');
+/** Debe coincidir con FES_DECLARATION del backend (apps/api/src/documents/signature-common.ts). */
+const DECLARATION = 'Declaro haber revisado el documento identificado por su hash SHA-256 y lo firmo con firma electrónica simple, aceptando su contenido. Mi identidad fue verificada mediante ClaveÚnica.';
+
+/** Espacio de firma del usuario actual (firma electrónica simple). */
+function MySignature({ m, doc, onDone }: { m: Movement; doc: Doc; onDone: (text: string) => void }) {
+  const location = useLocation();
+  const [accept, setAccept] = useState(false);
+  const [error, setError] = useState<{ text: string; reauth?: boolean } | null>(null);
+  const sign = useMutation({
+    mutationFn: () => api(`/movements/${m.id}/simple-signature/sign`, { method: 'POST', json: { accept: true, documentSha256: doc.originalSha256 } }),
+    onSuccess: () => onDone('Tu firma quedó registrada.'),
+    onError: (e) => setError({ text: errorMessage(e), reauth: e instanceof ApiError && e.body.code === 'REAUTH_REQUIRED' }),
+  });
+  return (
+    <Card title="Tu firma">
+      <ol className="mb-3 list-decimal pl-5 text-sm">
+        <li>Revisa el acta: <button className="underline" onClick={() => downloadDocument(doc.id, false, `acta-${m.id.slice(0, 8)}-v${doc.version}.pdf`).catch((e) => setError({ text: errorMessage(e) }))}>descargar acta v{doc.version}</button>.</li>
+        <li>Confirma la declaración y firma.</li>
+      </ol>
+      <p className="mb-2 text-sm">Huella del documento (SHA-256): <code className="break-all text-xs">{doc.originalSha256}</code></p>
+      <label className="mb-3 flex items-start gap-2">
+        <input type="checkbox" className="mt-1 h-5 w-5" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
+        <span>{DECLARATION}</span>
+      </label>
+      {error && (
+        <Alert tone="danger">
+          {error.text}{' '}
+          {error.reauth && <a className="font-semibold underline" href={`/auth/claveunica/login?returnTo=${encodeURIComponent(location.pathname)}`}>Volver a ingresar con ClaveÚnica</a>}
+        </Alert>
+      )}
+      <Button disabled={!accept || sign.isPending} onClick={() => { setError(null); sign.mutate(); }}>Firmar con firma electrónica simple</Button>
+    </Card>
+  );
+}
 
 export function MovementDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -24,8 +65,14 @@ export function MovementDetailPage() {
   const qc = useQueryClient();
   const cfg = useAppConfig();
   const fileRef = useRef<HTMLInputElement>(null);
+  const [manual, setManual] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const q = useQuery({ queryKey: ['movement', id], queryFn: () => api<Movement>(`/movements/${id}`) });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['movement', id] });
+    qc.invalidateQueries({ queryKey: ['movements'] });
+    qc.invalidateQueries({ queryKey: ['dashboard'] });
+  };
 
   const act = useMutation({
     mutationFn: async (a: { kind: string; file?: File }) => {
@@ -34,6 +81,7 @@ export function MovementDetailPage() {
         case 'submit': case 'approve': case 'observe': case 'cancel': case 'close':
           return api(`${base}/${a.kind}`, { method: 'POST' });
         case 'preview': return api(`${base}/documents/preview`, { method: 'POST' });
+        case 'fes': return api(`${base}/simple-signature`, { method: 'POST' });
         case 'finalize': return api(`${base}/documents/finalize`, { method: 'POST' });
         case 'sign': return api(`${base}/signatures`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } });
         case 'upload': return upload(`${base}/documents/signed-scan`, a.file!);
@@ -42,14 +90,14 @@ export function MovementDetailPage() {
     onSuccess: (_r, a) => {
       const done: Record<string, string> = {
         submit: 'Enviado a revisión.', approve: 'Aprobado: listo para firma.', observe: 'Movimiento observado.', cancel: 'Movimiento anulado.',
-        close: 'Movimiento cerrado.', preview: 'Vista previa generada.', finalize: 'Acta final generada. Descárgala, imprímela y fírmala.',
+        close: 'Movimiento cerrado.', preview: 'Vista previa generada.',
+        fes: 'Acta final generada. El funcionario y Tecnología e Informática deben firmarla, cada uno con su ClaveÚnica.',
+        finalize: 'Acta final generada. Descárgala, imprímela y fírmala.',
         sign: 'Firma procesada.', upload: 'Acta firmada recibida. La custodia de los equipos quedó actualizada.',
       };
       setMsg({ tone: 'success', text: done[a.kind] });
       if (fileRef.current) fileRef.current.value = '';
-      qc.invalidateQueries({ queryKey: ['movement', id] });
-      qc.invalidateQueries({ queryKey: ['movements'] });
-      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      refresh();
     },
     onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
   });
@@ -62,7 +110,10 @@ export function MovementDetailPage() {
   const isTI = hasAny(me, TI_STAFF);
   const isAdmin = hasAny(me, TI_ADMINS);
   const sig = cfg.data?.signature;
+  const fes = last?.signatureRequests?.find((r) => r.provider === 'FES');
   const awaitingScan = m.status === 'FIRMA_EN_PROCESO' && last?.signatureStatus === 'PENDIENTE_FIRMA_MANUSCRITA';
+  const awaitingFes = m.status === 'FIRMA_EN_PROCESO' && last?.signatureStatus === 'PENDIENTE_FES';
+  const mySlot = awaitingFes ? fes?.signers.find((s) => s.userId === me?.id && s.status === 'PENDIENTE') : undefined;
   const run = (kind: string, confirmText?: string) => () => {
     if (confirmText && !window.confirm(confirmText)) return;
     setMsg(null);
@@ -78,14 +129,15 @@ export function MovementDetailPage() {
       <PageTitle actions={<StatusChip status={m.status} />}>{MOVEMENT_TYPE_LABEL[m.type]} · {m.recipientName}</PageTitle>
 
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+      {mySlot && last && <MySignature m={m} doc={last} onDone={(text) => { setMsg({ tone: 'success', text }); refresh(); }} />}
 
       {isTI && (
         <Card title="Acciones">
-          {sig?.provider === 'MOCK' && <Alert tone="warning">Ambiente de desarrollo: la firma electrónica es una SIMULACIÓN sin validez.</Alert>}
-          {sig && !sig.enabled && m.status === 'LISTO_PARA_FIRMA' && (
+          {sig?.provider === 'MOCK' && <Alert tone="warning">Ambiente de desarrollo: la firma electrónica avanzada es una SIMULACIÓN sin validez.</Alert>}
+          {m.status === 'LISTO_PARA_FIRMA' && (
             <Alert tone="info">
-              La firma electrónica avanzada está pendiente de integración. Para formalizar el acta: 1) genera el acta final,
-              2) imprímela y fírmenla el funcionario y Tecnología e Informática, 3) sube el PDF escaneado.
+              Firma electrónica simple: se genera el acta final con código QR de verificación, y luego el funcionario y tú la firman,
+              cada uno con su ClaveÚnica. Si el funcionario no puede ingresar (por ejemplo, ya dejó el Servicio), usa la firma manuscrita.
             </Alert>
           )}
           <div className="flex flex-wrap gap-2">
@@ -95,10 +147,12 @@ export function MovementDetailPage() {
             {!['FIRMA_EN_PROCESO', 'FIRMADO', 'CERRADO', 'ANULADO'].includes(m.status) && (
               <Button variant="secondary" disabled={busy} onClick={run('preview')}>Generar vista previa (borrador)</Button>
             )}
-            {m.status === 'LISTO_PARA_FIRMA' && <Button disabled={busy} onClick={run('finalize', 'Se generará el acta final y quedará congelada. ¿Continuar?')}>Generar acta final para firma manuscrita</Button>}
-            {m.status === 'LISTO_PARA_FIRMA' && sig?.enabled && <Button disabled={busy} onClick={run('sign')}>Firmar electrónicamente</Button>}
+            {m.status === 'LISTO_PARA_FIRMA' && <Button disabled={busy} onClick={run('fes', 'Se generará el acta final y quedará congelada para firma. ¿Continuar?')}>Iniciar firma electrónica simple</Button>}
+            {m.status === 'LISTO_PARA_FIRMA' && sig?.enabled && <Button variant="secondary" disabled={busy} onClick={run('sign')}>Firma electrónica avanzada</Button>}
+            {m.status === 'LISTO_PARA_FIRMA' && !manual && <Button variant="secondary" disabled={busy} onClick={() => setManual(true)}>Usar firma manuscrita (alternativa)</Button>}
+            {m.status === 'LISTO_PARA_FIRMA' && manual && <Button variant="secondary" disabled={busy} onClick={run('finalize', 'Se generará el acta final para imprimir y firmar a mano. ¿Continuar?')}>Generar acta final para firma manuscrita</Button>}
             {m.status === 'FIRMADO' && <Button variant="secondary" disabled={busy} onClick={run('close')}>Cerrar movimiento</Button>}
-            {isAdmin && (['BORRADOR', 'EN_REVISION', 'LISTO_PARA_FIRMA', 'OBSERVADO', 'INCIDENCIA_FIRMA'].includes(m.status) || awaitingScan) && (
+            {isAdmin && (['BORRADOR', 'EN_REVISION', 'LISTO_PARA_FIRMA', 'OBSERVADO', 'INCIDENCIA_FIRMA'].includes(m.status) || awaitingScan || awaitingFes) && (
               <Button variant="danger" disabled={busy} onClick={run('cancel', 'El movimiento quedará ANULADO (el historial se conserva). ¿Continuar?')}>Anular</Button>
             )}
           </div>
@@ -117,6 +171,22 @@ export function MovementDetailPage() {
               <Button type="submit" disabled={busy}>Subir acta firmada</Button>
             </form>
           )}
+        </Card>
+      )}
+
+      {fes && (
+        <Card title="Firmantes (firma electrónica simple)">
+          <DataTable<Signer>
+            caption="Firmantes"
+            rows={fes.signers}
+            rowKey={(s) => s.id}
+            columns={[
+              { header: 'Calidad', cell: (s) => ROLE[s.role] ?? s.role },
+              { header: 'Nombre', cell: (s) => s.signerName },
+              { header: 'Estado', cell: (s) => <StatusChip status={s.status} /> },
+              { header: 'Fecha y hora', cell: (s) => fmt(s.signedAt) },
+            ]}
+          />
         </Card>
       )}
 
@@ -156,12 +226,12 @@ export function MovementDetailPage() {
             { header: 'Tipo', cell: (d) => <StatusChip status={d.status} /> },
             { header: 'Firma', cell: (d) => <StatusChip status={d.signatureStatus} /> },
             { header: 'Generado', cell: (d) => fmt(d.createdAt) },
-            { header: 'SHA-256', cell: (d) => <code title={d.originalSha256} className="text-xs">{d.originalSha256.slice(0, 12)}…</code> },
+            { header: 'Verificación', cell: (d) => (d.verificationCode ? <Link className="underline" to={`/verificar/${formatCode(d.verificationCode)}`} target="_blank" rel="noopener">{formatCode(d.verificationCode)}</Link> : '—') },
             {
               header: 'Descargar', cell: (d) => (
                 <div className="flex flex-wrap gap-2">
-                  <button className="underline" onClick={() => download(d, false)}>Original</button>
-                  {d.signedSha256 && <button className="underline" onClick={() => download(d, true)}>Firmada</button>}
+                  <button className="underline" aria-label={`Descargar acta original v${d.version}`} onClick={() => download(d, false)}>Original</button>
+                  {d.signedSha256 && <button className="underline" aria-label={`Descargar acta firmada v${d.version}`} onClick={() => download(d, true)}>Firmada</button>}
                 </div>
               ),
             },

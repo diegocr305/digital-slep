@@ -68,7 +68,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 beforeEach(async () => {
-  await prisma.$executeRawUnsafe('TRUNCATE "user_sessions","AuditEvent","UserRole","OrgMembership","User" CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE "user_sessions","AuditEvent","SignatureSigner","SignatureRequest","Document","Movement","Case","UserRole","OrgMembership","User" CASCADE');
   const u = await prisma.user.create({ data: { run: '44444444-4', fullName: 'Usuario Prueba Admin' } });
   await prisma.userRole.create({ data: { userId: u.id, role: 'ADMIN_TI' } });
   await prisma.user.create({ data: { run: '55555555-5', fullName: 'Usuario Inactivo', active: false } });
@@ -204,6 +204,67 @@ describe('Paso 7: cierre de sesión', () => {
   it('logout sin cabecera CSRF es rechazado', async () => {
     const r = await request(app.getHttpServer()).post('/auth/logout');
     expect(r.status).toBe(403);
+  });
+});
+
+describe('firma electrónica simple con ClaveÚnica', () => {
+  /** Movimiento en firma con el usuario 44444444-4 como firmante FUNCIONARIO y otro firmante TI pendiente. */
+  async function pendingSignature() {
+    const signer = await prisma.user.findUniqueOrThrow({ where: { run: '44444444-4' } });
+    const ti = await prisma.user.create({ data: { run: '10000002-4', fullName: 'Operador TI' } });
+    const kase = await prisma.case.create({ data: { module: 'EQUIPAMIENTO', kind: 'MOVIMIENTO_EQUIPO', status: 'FIRMA_EN_PROCESO', title: 't' } });
+    const m = await prisma.movement.create({
+      data: { caseId: kase.id, type: 'ENTREGA_INICIAL', status: 'FIRMA_EN_PROCESO', recipientId: signer.id, operatorId: ti.id, recipientName: signer.fullName, recipientRun: signer.run },
+    });
+    const doc = await prisma.document.create({
+      data: { caseId: kase.id, version: 1, templateName: 't', templateVersion: '1', status: 'FINAL', originalKey: 'x/y.pdf', originalSha256: 'c'.repeat(64), signatureStatus: 'PENDIENTE_FES', verificationCode: 'ABCDEFGHJKMNPQRS' },
+    });
+    await prisma.signatureRequest.create({
+      data: { documentId: doc.id, provider: 'FES', environment: 'test', idempotencyKey: `fes-${doc.id}`, signers: { create: [
+        { role: 'FUNCIONARIO', userId: signer.id, signerRun: signer.run, signerName: signer.fullName },
+        { role: 'TI', userId: ti.id, signerRun: ti.run, signerName: ti.fullName },
+      ] } },
+    });
+    return m.id;
+  }
+  const login = async (returnTo?: string) => {
+    const agent = request.agent(app.getHttpServer());
+    const r = await agent.get(`/auth/claveunica/login${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ''}`);
+    const state = new URL(r.headers.location).searchParams.get('state')!;
+    const cb = await agent.get(`/auth/claveunica/callback?code=abc&state=${encodeURIComponent(state)}`);
+    return { agent, cb };
+  };
+
+  it('firma con autenticación reciente y exige reingreso si es antigua', async () => {
+    const id = await pendingSignature();
+    const { agent } = await login();
+    const sign = () => agent.post(`/api/v1/movements/${id}/simple-signature/sign`).set(CSRF_HEADER, CSRF_VALUE).send({ accept: true, documentSha256: 'c'.repeat(64) });
+
+    // Se envejece la autenticación de la sesión directamente en la tabla de sesiones.
+    const rows = await prisma.userSession.findMany();
+    for (const s of rows) {
+      const sess = s.sess as Record<string, unknown>;
+      if (sess.userId) await prisma.userSession.update({ where: { sid: s.sid }, data: { sess: { ...sess, authAt: Date.now() - 2 * 3600_000 } } });
+    }
+    const stale = await sign();
+    expect(stale.status).toBe(401);
+    expect(stale.body.code).toBe('REAUTH_REQUIRED');
+
+    const fresh = await login(`/equipamiento/movimientos/${id}`);
+    expect(fresh.cb.headers.location).toBe(`/equipamiento/movimientos/${id}`);
+    const ok = await fresh.agent.post(`/api/v1/movements/${id}/simple-signature/sign`).set(CSRF_HEADER, CSRF_VALUE).set('user-agent', 'prueba/1.0').send({ accept: true, documentSha256: 'c'.repeat(64) });
+    expect(ok.status).toBe(200);
+    const evidence = await prisma.signatureSigner.findFirstOrThrow({ where: { role: 'FUNCIONARIO' } });
+    expect(evidence).toMatchObject({ status: 'FIRMADO', authMethod: 'claveunica:sandbox', userAgent: 'prueba/1.0', documentSha256: 'c'.repeat(64) });
+    expect(evidence.authAt).toBeInstanceOf(Date);
+    expect(evidence.declaration).toMatch(/ClaveÚnica/);
+  });
+
+  it('returnTo solo acepta rutas internas (sin redirección abierta)', async () => {
+    for (const bad of ['https://evil.example', '//evil.example', '/\\evil.example']) {
+      const { cb } = await login(bad);
+      expect(cb.headers.location).toBe('/inicio');
+    }
   });
 });
 

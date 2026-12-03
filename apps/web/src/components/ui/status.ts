@@ -29,6 +29,8 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   EN_PROCESO: { label: 'En proceso', tone: 'info' },
   PENDIENTE_FIRMA_MANUSCRITA: { label: 'Pendiente de firma manuscrita', tone: 'warning' },
   FIRMA_MANUSCRITA: { label: 'Firma manuscrita digitalizada', tone: 'success' },
+  PENDIENTE_FES: { label: 'Firma electrónica simple en curso', tone: 'warning' },
+  FIRMA_ELECTRONICA_SIMPLE: { label: 'Firma electrónica simple', tone: 'success' },
   SIMULADO: { label: 'Simulación (sin validez)', tone: 'warning' },
   ERROR: { label: 'Error', tone: 'danger' },
   // Tareas

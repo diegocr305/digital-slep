@@ -1,0 +1,112 @@
+import { Controller, Get, Injectable, Module, NotFoundException, Param } from '@nestjs/common';
+import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
+import { Public } from '../auth/auth';
+import { loadEnv } from '../config/env';
+import { SIGNER_ROLE_LABEL, authMethodLabel, maskRun } from '../documents/signature-common';
+import { formatVerificationCode, normalizeVerificationCode } from '../documents/verification';
+import { PrismaService } from '../prisma/prisma.service';
+
+/** Eventos del documento que se muestran públicamente (sin IP, sin descargas, sin datos internos). */
+const EVENT_LABEL: Record<string, string> = {
+  'document.finalize_fes': 'Acta final generada para firma electrónica simple',
+  'document.finalize_manual': 'Acta final generada para firma manuscrita',
+  'signature.fes.sign': 'Firma electrónica simple registrada',
+  'signature.fes.complete': 'Firmas completas: documento firmado',
+  'signature.manual_upload': 'Acta firmada en papel digitalizada y registrada',
+};
+
+const SIGNATURE_TYPE: Record<string, { label: string; state: 'firmado' | 'pendiente' | 'anulado' | 'otro' }> = {
+  FIRMA_ELECTRONICA_SIMPLE: { label: 'Firma electrónica simple', state: 'firmado' },
+  FIRMA_MANUSCRITA: { label: 'Firma manuscrita digitalizada', state: 'firmado' },
+  FIRMADO: { label: 'Firma electrónica avanzada', state: 'firmado' },
+  PENDIENTE_FES: { label: 'Firma electrónica simple en curso', state: 'pendiente' },
+  PENDIENTE_FIRMA_MANUSCRITA: { label: 'Pendiente de firma manuscrita', state: 'pendiente' },
+  ANULADO: { label: 'Documento anulado', state: 'anulado' },
+  SIMULADO: { label: 'Simulación sin validez', state: 'otro' },
+};
+
+@Injectable()
+export class VerificationService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Datos verificables de un documento a partir de su código público.
+   * Minimización: nombres de firmantes, RUN enmascarado, sin series ni datos de contacto, sin IP.
+   */
+  async verify(raw: string) {
+    const code = normalizeVerificationCode(raw);
+    if (!code) throw new NotFoundException({ valid: false, message: 'Código de verificación inválido' });
+    const doc = await this.prisma.document.findUnique({
+      where: { verificationCode: code },
+      include: {
+        case: { include: { movement: { include: { items: { select: { description: true, missing: true } } } } } },
+        signatureRequests: { include: { signers: { orderBy: { role: 'asc' } } } },
+      },
+    });
+    const m = doc?.case.movement;
+    if (!doc || !m) throw new NotFoundException({ valid: false, message: 'No existe un documento con ese código' });
+
+    const events = await this.prisma.auditEvent.findMany({
+      where: { entity: 'Document', entityId: doc.id, action: { in: Object.keys(EVENT_LABEL) } },
+      orderBy: { at: 'asc' }, select: { at: true, action: true, diff: true },
+    });
+    const env = loadEnv();
+    const type = SIGNATURE_TYPE[doc.signatureStatus] ?? { label: doc.signatureStatus, state: 'otro' as const };
+    const signers = doc.signatureRequests.flatMap((r) => r.signers);
+    const simulated = signers.some((s) => s.authMethod?.startsWith('dev')) || doc.signatureStatus === 'SIMULADO';
+
+    return {
+      valid: true,
+      code: formatVerificationCode(code),
+      environment: {
+        production: env.NODE_ENV === 'production' && !simulated && !(env.IDENTITY_PROVIDER === 'claveunica' && env.CLAVEUNICA_ENV !== 'production'),
+        note: simulated ? 'Documento de ambiente de pruebas con identidad simulada: sin validez de firma.' : null,
+      },
+      institution: 'Servicio Local de Educación Pública de Valparaíso',
+      document: {
+        title: 'Formulario Único Entrega - Recepción Equipamiento Tecnológico',
+        movementType: MOVEMENT_TYPE_LABEL[m.type as MovementType] ?? m.type,
+        actaId: m.id,
+        version: doc.version,
+        template: `${doc.templateName} v${doc.templateVersion}`,
+        generatedAt: doc.createdAt,
+        movementStatus: m.status,
+        items: { total: m.items.length, descriptions: m.items.map((i) => i.description), pendingReturn: m.items.filter((i) => i.missing).length },
+        recipient: { name: m.recipientName, runMasked: maskRun(m.recipientRun), unit: m.recipientUnit },
+      },
+      signature: {
+        type: type.label,
+        state: type.state,
+        status: doc.signatureStatus,
+        originalSha256: doc.originalSha256,
+        signedSha256: doc.signedSha256,
+        signers: signers.map((s) => ({
+          role: SIGNER_ROLE_LABEL[s.role] ?? s.role,
+          name: s.signerName,
+          runMasked: maskRun(s.signerRun),
+          status: s.status,
+          signedAt: s.signedAt,
+          authMethod: s.signedAt ? authMethodLabel(s.authMethod) : null,
+        })),
+      },
+      events: events.map((e) => ({
+        at: e.at,
+        label: EVENT_LABEL[e.action] + (e.action === 'signature.fes.sign' && (e.diff as { role?: string })?.role ? `: ${SIGNER_ROLE_LABEL[(e.diff as { role: string }).role] ?? ''}` : ''),
+      })),
+    };
+  }
+}
+
+@Controller('api/v1/public/verify')
+export class VerificationController {
+  constructor(private readonly svc: VerificationService) {}
+
+  /** Público (sin sesión): lo abre el QR del acta. Limitado por IP en Nginx. */
+  @Public() @Get(':code')
+  verify(@Param('code') code: string) {
+    return this.svc.verify(code);
+  }
+}
+
+@Module({ controllers: [VerificationController], providers: [VerificationService] })
+export class VerificationModule {}

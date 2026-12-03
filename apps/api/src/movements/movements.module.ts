@@ -1,17 +1,46 @@
 import {
-  Body, ConflictException, Controller, Get, Header, Headers, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors,
+  Body, ConflictException, Controller, Get, Header, Headers, HttpCode, Inject, Module, Param, ParseUUIDPipe, Post, Query, Req, Res, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { createMovementSchema } from '@slep/shared';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { AuthUser, CurrentUser, Roles, TI_STAFF } from '../auth/auth';
+import { AuthUser, CurrentUser, IDENTITY_PROVIDER, IdentityProvider, Roles, TI_STAFF } from '../auth/auth';
+import { loadEnv } from '../config/env';
+import { SigningContext } from '../documents/signature-common';
 import { parse } from '../common/zod';
 import { MovementsService } from './movements.service';
 
+const signSchema = z.object({ accept: z.literal(true, { errorMap: () => ({ message: 'Debe aceptar expresamente el documento' }) }), documentSha256: z.string().regex(/^[a-f0-9]{64}$/) });
+
 @Controller('api/v1/movements')
 export class MovementsController {
-  constructor(private readonly svc: MovementsService) {}
+  constructor(private readonly svc: MovementsService, @Inject(IDENTITY_PROVIDER) private readonly identity: IdentityProvider) {}
+
+  /** Evidencia del firmante, construida SOLO con datos del servidor (sesión e identidad validada). */
+  private signingContext(req: Request): SigningContext {
+    const simulated = this.identity.kind === 'dev';
+    return {
+      simulated,
+      authMethod: simulated ? 'dev-simulado' : `claveunica:${loadEnv().CLAVEUNICA_ENV}`,
+      authAt: req.session?.authAt ? new Date(req.session.authAt) : null,
+      ip: req.ip,
+      userAgent: req.get('user-agent') ?? undefined,
+    };
+  }
+
+  /** Firma electrónica simple, paso 1 (TI): genera el acta final con QR y designa a los firmantes. */
+  @Post(':id/simple-signature') @Roles(...TI_STAFF)
+  startSimpleSignature(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.initiateSimpleSignature(id, u);
+  }
+
+  /** Firma electrónica simple, paso 2 (cada firmante con su propia sesión). */
+  @Post(':id/simple-signature/sign') @HttpCode(200)
+  signSimple(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Req() req: Request, @Body() body: unknown) {
+    return this.svc.signSimple(id, u, this.signingContext(req), parse(signSchema, body));
+  }
 
   @Get()
   list(@CurrentUser() u: AuthUser, @Query() q: { status?: string; page?: number; pageSize?: number }) {

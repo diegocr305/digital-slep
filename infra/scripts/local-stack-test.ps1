@@ -108,6 +108,8 @@ try {
   $r = HttpCheck 'digital.slepvalparaiso.cl' '/inicio'; Check '.cl -> 301 canónico' ($r.Location -eq 'Location: https://digital.slepvalparaiso.gob.cl/inicio') $r.Location
   $r = HttpCheck 'digital.slepvalparaiso.gob.cl' '/login' 8080 'http'; Check 'HTTP -> 301 HTTPS' ($r.Location -eq 'Location: https://digital.slepvalparaiso.gob.cl/login') $r.Location
   $r = HttpCheck 'digital.slepvalparaiso.gob.cl' '/.env'; Check '/.env bloqueado' ($r.Status -match ' 403') $r.Status
+  $r = HttpCheck 'digital.slepvalparaiso.gob.cl' '/verificar/ABCD-EFGH-JKMN-PQRS'; Check 'página pública /verificar (SPA)' ($r.Status -match ' 200') $r.Status
+  $r = HttpCheck 'digital.slepvalparaiso.gob.cl' '/api/v1/public/verify/0000-0000-0000-0000'; Check 'verificación pública sin sesión (código inexistente = 404)' ($r.Status -match ' 404') $r.Status
 
   Step 'Aislamiento y endurecimiento'
   $ro = & docker inspect (& docker @C ps -q api) --format '{{.HostConfig.ReadonlyRootfs}} {{.Config.User}} {{json .NetworkSettings.Ports}}'

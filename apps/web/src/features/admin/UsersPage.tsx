@@ -178,8 +178,8 @@ export function UsersPage() {
                 { header: 'Estado', cell: (u) => (u.active ? 'Activo' : <StatusChip status="BAJA" />) },
                 {
                   header: 'Acciones', cell: (u) => (
-                    <button className="underline" onClick={() => { setMsg(''); setEditing({ id: u.id, run: u.run, fullName: u.fullName, email: u.email ?? '', position: u.position ?? '', unitName: u.unitName ?? '', roles: u.roles, active: u.active }); window.scrollTo({ top: 0 }); }}>
-                      Editar<span className="sr-only"> {u.fullName}</span>
+                    <button className="underline" aria-label={`Editar ${u.fullName}`} onClick={() => { setMsg(''); setEditing({ id: u.id, run: u.run, fullName: u.fullName, email: u.email ?? '', position: u.position ?? '', unitName: u.unitName ?? '', roles: u.roles, active: u.active }); window.scrollTo({ top: 0 }); }}>
+                      Editar
                     </button>
                   ),
                 },

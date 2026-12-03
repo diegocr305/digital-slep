@@ -11,6 +11,7 @@ interface Dashboard {
   mine: {
     assets: { id: string; category: string; brand?: string; model?: string; serial?: string; inventoryNumber?: string }[];
     movements: { id: string; type: MovementType; status: string; createdAt: string }[];
+    pendingSignatures: { id: string; role: string; since: string; movement: { id: string; type: MovementType; recipientName: string } | null }[];
   };
   assets?: { byStatus: Record<string, number>; byReconciliation: Record<string, number> };
   movements?: { pendingByStatus: Record<string, number> };
@@ -33,6 +34,19 @@ export function HomePage() {
   return (
     <>
       <PageTitle>Hola, {me?.fullName.split(' ')[0]}</PageTitle>
+
+      {d.mine.pendingSignatures.length > 0 && (
+        <Card title="Actas pendientes de tu firma">
+          <ul className="divide-y divide-[var(--color-border)]">
+            {d.mine.pendingSignatures.map((s) => s.movement && (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>{MOVEMENT_TYPE_LABEL[s.movement.type]} · {s.movement.recipientName} <span className="text-sm text-[var(--color-muted)]">desde {fmt(s.since)}</span></span>
+                <Link className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-primary)] px-4 font-semibold text-white" to={`/equipamiento/movimientos/${s.movement.id}`}>Revisar y firmar</Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {d.scope === 'institucional' && (
         <>

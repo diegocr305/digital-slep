@@ -10,6 +10,8 @@ const schema = z.object({
   DATABASE_CA_FILE: z.string().optional(),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET debe tener al menos 32 caracteres'),
   SESSION_MAX_AGE_MINUTES: z.coerce.number().int().positive().default(480),
+  /** Antigüedad máxima de la autenticación ClaveÚnica para firmar con firma electrónica simple. */
+  FES_MAX_AUTH_AGE_MINUTES: z.coerce.number().int().positive().default(30),
   IDENTITY_PROVIDER: z.enum(['dev', 'claveunica']).default('dev'),
   /** sandbox | qa | production: solo informativo y para auditoría; los endpoints oficiales son los mismos. */
   CLAVEUNICA_ENV: z.enum(['sandbox', 'qa', 'production']).default('sandbox'),

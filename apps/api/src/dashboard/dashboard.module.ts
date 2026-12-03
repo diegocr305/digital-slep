@@ -13,7 +13,7 @@ export class DashboardService {
     const in7 = new Date(now.getTime() + 7 * 864e5);
 
     // Lo propio de cada funcionario: equipos bajo su custodia y sus actas.
-    const [myAssets, myMovements] = await Promise.all([
+    const [myAssets, myMovements, pendingSignatures] = await Promise.all([
       this.prisma.asset.findMany({
         where: { assignments: { some: { endedAt: null, userId: user.id } } },
         select: { id: true, category: true, brand: true, model: true, serial: true, inventoryNumber: true },
@@ -23,8 +23,17 @@ export class DashboardService {
         where: { recipientId: user.id }, orderBy: { createdAt: 'desc' }, take: 10,
         select: { id: true, type: true, status: true, createdAt: true },
       }),
+      // Actas que esperan la firma electrónica simple de este usuario.
+      this.prisma.signatureSigner.findMany({
+        where: { userId: user.id, status: 'PENDIENTE', request: { provider: 'FES', status: 'PENDIENTE' } },
+        select: { id: true, role: true, request: { select: { document: { select: { createdAt: true, case: { select: { movement: { select: { id: true, type: true, recipientName: true } } } } } } } } },
+      }),
     ]);
-    const mine = { assets: myAssets, movements: myMovements };
+    const mine = {
+      assets: myAssets,
+      movements: myMovements,
+      pendingSignatures: pendingSignatures.map((s) => ({ id: s.id, role: s.role, since: s.request.document.createdAt, movement: s.request.document.case.movement })),
+    };
     if (!hasAny(user, READ_ALL)) return { scope: 'personal' as const, mine };
 
     const [byStatus, byReconciliation, pendingMovements, loansDueSoon, loansOverdue, openTasks] = await Promise.all([
