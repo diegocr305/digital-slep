@@ -95,6 +95,7 @@ export function AppHeader({ userName, onLogout, onMenu }: { userName?: string; o
       <div className="h-1 bg-[var(--color-accent)]" aria-hidden />
       <div className="flex items-center gap-3 px-4 py-3">
         {onMenu && <button onClick={onMenu} aria-label="Abrir menú" className="min-h-[var(--target-min)] min-w-[var(--target-min)] md:hidden">☰</button>}
+        <img src="/logos/slep-valparaiso.png" alt="Servicio Local de Educación Pública Valparaíso | Juan Fernández" className="h-10 rounded bg-white px-2 py-1" />
         <div className="flex-1">
           <p className="text-xs uppercase tracking-wide opacity-80">Gobierno de Chile</p>
           <p className="text-lg font-bold leading-tight">SLEP Digital Valparaíso</p>

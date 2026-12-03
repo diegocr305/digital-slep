@@ -3,9 +3,18 @@ import { z } from 'zod';
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(3000),
+  /** URL pública de la aplicación (origen único web + API). */
+  APP_BASE_URL: z.string().url().default('http://localhost:5173'),
   DATABASE_URL: z.string().min(1),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET debe tener al menos 32 caracteres'),
+  SESSION_MAX_AGE_MINUTES: z.coerce.number().int().positive().default(480),
   IDENTITY_PROVIDER: z.enum(['dev', 'claveunica']).default('dev'),
+  /** sandbox | qa | production: solo informativo y para auditoría; los endpoints oficiales son los mismos. */
+  CLAVEUNICA_ENV: z.enum(['sandbox', 'qa', 'production']).default('sandbox'),
+  CLAVEUNICA_CLIENT_ID: z.string().optional(),
+  CLAVEUNICA_CLIENT_SECRET: z.string().optional(),
+  CLAVEUNICA_REDIRECT_URI: z.string().url().optional(),
+  CLAVEUNICA_LOGOUT_REDIRECT_URI: z.string().url().optional(),
   SIGNATURE_PROVIDER: z.enum(['mock', 'firmagob']).default('mock'),
   FIRMAGOB_ENABLED: z.coerce.boolean().default(false),
   STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
@@ -17,10 +26,23 @@ export type Env = z.infer<typeof schema>;
 /** Validación estricta al iniciar. Los modos de simulación quedan prohibidos en producción. */
 export function loadEnv(raw: NodeJS.ProcessEnv = process.env): Env {
   const env = schema.parse(raw);
+  if (env.IDENTITY_PROVIDER === 'claveunica') {
+    const missing = (['CLAVEUNICA_CLIENT_ID', 'CLAVEUNICA_CLIENT_SECRET', 'CLAVEUNICA_REDIRECT_URI', 'CLAVEUNICA_LOGOUT_REDIRECT_URI'] as const)
+      .filter((k) => !env[k]);
+    if (missing.length) throw new Error(`Faltan variables de ClaveÚnica: ${missing.join(', ')}`);
+    for (const k of ['CLAVEUNICA_REDIRECT_URI', 'CLAVEUNICA_LOGOUT_REDIRECT_URI'] as const) {
+      const u = new URL(env[k]!);
+      if (u.search) throw new Error(`${k} no debe incluir query (manual ClaveÚnica)`);
+      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname)) throw new Error(`${k} no puede usar una dirección IP (manual ClaveÚnica)`);
+    }
+  }
   if (env.NODE_ENV === 'production') {
     if (env.IDENTITY_PROVIDER === 'dev') throw new Error('IDENTITY_PROVIDER=dev no está permitido en producción');
     if (env.SIGNATURE_PROVIDER === 'mock') throw new Error('SIGNATURE_PROVIDER=mock no está permitido en producción');
     if (env.STORAGE_PROVIDER === 'local') throw new Error('STORAGE_PROVIDER=local no está permitido en producción');
+    for (const k of ['APP_BASE_URL', 'CLAVEUNICA_REDIRECT_URI', 'CLAVEUNICA_LOGOUT_REDIRECT_URI'] as const) {
+      if (env[k] && !env[k]!.startsWith('https://')) throw new Error(`${k} debe usar HTTPS en producción`);
+    }
   }
   return env;
 }

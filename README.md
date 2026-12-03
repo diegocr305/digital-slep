@@ -8,7 +8,7 @@ Plataforma institucional modular. Primer módulo: Gestión de Equipamiento Tecno
 |---|---|
 | Núcleo común (casos, tareas, plazos, documentos, firma, auditoría) | Esquema creado. Solo se usa lo que necesita Equipamiento. |
 | Equipamiento: activos, movimientos, acta PDF, devolución, revisión técnica | Implementado con datos ficticios |
-| Identidad | Simulada por cabecera `x-dev-run`, solo `development`/`test`. ClaveÚnica: pendiente (Fase D) |
+| Identidad | ClaveÚnica (OIDC) implementado y probado con el servicio simulado; falta probar con credenciales sandbox. Modo `dev` (cabecera `x-dev-run`) solo para desarrollo. Ver `docs/claveunica-certificacion.md` |
 | Firma | `MockSignatureProvider` (resultado `SIMULADO`, sin validez). FirmaGob: pendiente de credenciales |
 | Almacenamiento | `LocalDevStorage`. Bucket Lightsail: no creado |
 | Despliegue en AWS | No realizado |
@@ -35,7 +35,7 @@ npm run dev:api                       # http://localhost:3000
 npm run dev:web                       # http://localhost:5173 (proxy a la API)
 ```
 
-Ingreso de desarrollo: en `/login`, escribir `10000001-6` (administradora TI), `10000002-4` (operador TI), `10000003-2` (funcionaria) o `10000004-0` (auditor). Son usuarios ficticios.
+Para usar ClaveÚnica sandbox, seguir `docs/claveunica-certificacion.md`. Ingreso de desarrollo (`IDENTITY_PROVIDER=dev`): en `/login`, escribir `10000001-6` (administradora TI), `10000002-4` (operador TI), `10000003-2` (funcionaria) o `10000004-0` (auditor). Son usuarios ficticios.
 
 ## Pruebas
 
@@ -65,7 +65,7 @@ docs/ADR      decisiones de arquitectura
 
 ## Requisitos pendientes antes de desplegar
 
-1. Credenciales ClaveÚnica sandbox cargadas por canal seguro, y certificación productiva.
+1. Probar ClaveÚnica sandbox con las credenciales reales y certificar sobre el ambiente productivo publicado (`docs/claveunica-certificacion.md`).
 2. Habilitación FirmaGob y definición con Jurídica de la firma del funcionario receptor.
 3. Verificar región y cuenta de Lightsail (instancia, base y bucket), crear base `slep_digital` y usuario limitado.
 4. Crear el bucket privado y la implementación `S3CompatibleStorage`.

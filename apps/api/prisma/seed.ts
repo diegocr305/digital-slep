@@ -18,6 +18,10 @@ async function main() {
     { n: 10000002, name: 'Bruno Ficticio Operador', roles: ['OPERADOR_TI'], pos: 'Soporte TI' },
     { n: 10000003, name: 'Carla Ficticia Funcionaria', roles: ['FUNCIONARIO'], pos: 'Analista' },
     { n: 10000004, name: 'Diego Ficticio Auditor', roles: ['AUDITOR'], pos: 'Auditor' },
+    // RUN de prueba de ClaveÚnica sandbox/QA (Manual de Integración, paso 2). 88.888.888-8 y 99.999.999-9
+    // quedan SIN registrar a propósito para demostrar el rechazo con cierre de sesión implícito.
+    { n: 44444444, name: 'Usuario Prueba ClaveÚnica Admin', roles: ['ADMIN_PLATAFORMA', 'ADMIN_TI'], pos: 'Prueba sandbox' },
+    { n: 55555555, name: 'Usuario Prueba ClaveÚnica Funcionario', roles: ['FUNCIONARIO'], pos: 'Prueba sandbox' },
   ];
   for (const p of people) {
     const u = await prisma.user.upsert({

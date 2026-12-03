@@ -1,7 +1,12 @@
 import { MOVEMENT_TYPES, MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
+import * as path from 'node:path';
 import PDFDocument from 'pdfkit';
 
-export const ACTA_TEMPLATE = { name: 'formulario-entrega-recepcion-equipamiento-tecnologico', version: '1.0.0' };
+const LOGO_DIR = path.join(__dirname, '..', '..', 'assets', 'logos');
+const LOGO_GOB = path.join(LOGO_DIR, 'slep-gobierno.png');
+const LOGO_SLEP = path.join(LOGO_DIR, 'slep-valparaiso.png');
+
+export const ACTA_TEMPLATE = { name: 'formulario-entrega-recepcion-equipamiento-tecnologico', version: '1.1.0' };
 
 export const CONSTANCIA =
   'El/la funcionario/a declara recibir o devolver los bienes individualizados en este formulario, en el estado y con los accesorios consignados. ' +
@@ -26,7 +31,7 @@ export interface ActaData {
 export function renderActa(d: ActaData): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
-      size: 'A4', margin: 40, bufferPages: true, compress: false,
+      size: 'A4', margins: { top: 40, bottom: 20, left: 40, right: 40 }, bufferPages: true, compress: false,
       info: { Title: 'Formulario Único Entrega - Recepción Equipamiento Tecnológico', Author: 'SLEP Digital', CreationDate: d.createdAt },
     });
     const chunks: Buffer[] = [];
@@ -49,9 +54,16 @@ export function renderActa(d: ActaData): Promise<Buffer> {
       doc.y = 40;
     }
 
-    doc.font('Helvetica-Bold').fontSize(9).fillColor('#555').text('Servicio Local de Educación Pública de Valparaíso y Juan Fernández', { align: 'center' });
-    doc.moveDown(0.3).fontSize(13).fillColor('#1B2A4A').text('FORMULARIO ÚNICO ENTREGA - RECEPCIÓN', { align: 'center' }).text('EQUIPAMIENTO TECNOLÓGICO', { align: 'center' }).fillColor('black');
-
+    // Encabezado institucional: logos oficiales
+    doc.image(LOGO_GOB, 40, 28, { fit: [62, 50] });
+    doc.image(LOGO_SLEP, 40 + W - 170, 30, { fit: [170, 48], align: 'right' });
+    doc.moveTo(40, 86).lineTo(40 + W, 86).lineWidth(0.6).stroke('#1B2A4A');
+    doc.x = 40;
+    doc.y = 92;
+    const fecha = d.createdAt.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric' }).split('-').join('/');
+    doc.font('Helvetica').fontSize(8.5).fillColor('#555').text('Área de Tecnología e Informática · SLEP Valparaíso', 40, 92, { width: W / 2 });
+    doc.text('Fecha: ' + fecha + '     Folio: —', 40 + W / 2, 92, { width: W / 2, align: 'right' });
+    doc.moveDown(0.6).font('Helvetica-Bold').fontSize(13).fillColor('#1B2A4A').text('FORMULARIO ÚNICO ENTREGA - RECEPCIÓN', 40, 108, { width: W, align: 'center' }).text('EQUIPAMIENTO TECNOLÓGICO', { width: W, align: 'center' }).fillColor('black');
     h2('IDENTIFICACIÓN DEL FUNCIONARIO');
     kv('Nombre', d.recipient.name);
     kv('RUT', d.recipient.run);
@@ -97,6 +109,10 @@ export function renderActa(d: ActaData): Promise<Buffer> {
 
     h2('CONSTANCIA DE RECEPCIÓN Y RESPONSABILIDAD');
     doc.font('Helvetica').fontSize(9.5).text(CONSTANCIA, { align: 'justify' });
+    doc.moveDown(0.5).font('Helvetica-Bold').fontSize(8.5).text('Observación: ', { continued: true }).font('Helvetica')
+      .text('NO OLVIDE RESGUARDAR SU EQUIPO CON CANDADO, EL CUAL PUEDE SOLICITAR EN EL ÁREA DE TECNOLOGÍA SI NO LO POSEE.');
+    doc.font('Helvetica-Bold').text('Atención: ', { continued: true }).font('Helvetica')
+      .text('Es obligatorio firmar el presente documento, no obstante, cualquier observación deberá ser indicada.');
 
     h2('FIRMAS Y REGISTRO');
     if (doc.y > doc.page.height - 200) doc.addPage();
@@ -115,6 +131,12 @@ export function renderActa(d: ActaData): Promise<Buffer> {
       `Identificador de acta: ${d.actaId}   Versión: ${d.version}\nGenerado: ${d.createdAt.toISOString()}   Plantilla: ${ACTA_TEMPLATE.name} v${ACTA_TEMPLATE.version}\nEste documento no lleva folio institucional. La validez de firma depende del estado de firma registrado en el sistema.`,
       46, zy + 18, { width: W - 12 },
     ).fillColor('black');
+
+    // Pie institucional (formato vigente de TI)
+    const fy = doc.page.height - 62;
+    doc.moveTo(40, fy).lineTo(40 + W, fy).lineWidth(0.5).stroke('#999');
+    doc.font('Helvetica-Bold').fontSize(8).fillColor('#444').text('Servicio Local de Educación Pública Valparaíso | Gobierno de Chile', 40, fy + 5, { width: W, align: 'center', lineBreak: false });
+    doc.font('Helvetica').text('Blanco 937, segundo piso, Valparaíso · Departamento de TI', 40, fy + 17, { width: W, align: 'center', lineBreak: false }).fillColor('black');
 
     doc.end();
   });

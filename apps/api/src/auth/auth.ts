@@ -7,19 +7,32 @@ import { RoleName, normalizeRun } from '@slep/shared';
 import type { Request } from 'express';
 import { loadEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthController } from './auth.controller';
+import { CLAVEUNICA_CLIENT } from './auth.tokens';
+import { ClaveUnicaClient } from './claveunica.client';
 
 export const IDENTITY_PROVIDER = Symbol('IDENTITY_PROVIDER');
 
-/** Resuelve el RUN validado de quien hace la solicitud. ClaveÚnica se implementa en la Fase D. */
+/** Resuelve el RUN validado de quien hace la solicitud. */
 export interface IdentityProvider {
+  readonly kind: 'dev' | 'claveunica';
   resolveRun(req: Request): Promise<string | null>;
 }
 
-/** Solo development/test: identidad simulada por cabecera. Jamás en producción (ver loadEnv). */
+/** Solo development/test: identidad simulada por cabecera. Prohibido en producción (ver loadEnv). */
 export class DevIdentityProvider implements IdentityProvider {
+  readonly kind = 'dev' as const;
   async resolveRun(req: Request) {
     const h = req.header('x-dev-run');
     return h ? normalizeRun(h) || null : null;
+  }
+}
+
+/** Producción: el RUN proviene de la sesión del servidor, creada tras validar ClaveÚnica en el callback. */
+export class SessionIdentityProvider implements IdentityProvider {
+  readonly kind = 'claveunica' as const;
+  async resolveRun(req: Request) {
+    return req.session?.run ?? null;
   }
 }
 
@@ -37,7 +50,7 @@ declare module 'express-serve-static-core' {
 }
 
 export const Roles = (...roles: RoleName[]) => SetMetadata('roles', roles);
-export const Public = () => SetMetadata('public', true);
+export { Public } from './auth.tokens';
 export const CurrentUser = createParamDecorator((_d, ctx: ExecutionContext): AuthUser => ctx.switchToHttp().getRequest().user);
 
 @Injectable()
@@ -53,7 +66,7 @@ export class AuthGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<Request>();
     const run = await this.identity.resolveRun(req);
     if (!run) throw new UnauthorizedException();
-    // Solo usuarios habilitados en el catálogo institucional.
+    // Solo usuarios habilitados en el catálogo institucional (se revalida en cada solicitud).
     const user = await this.prisma.user.findUnique({ where: { run }, include: { roles: true } });
     if (!user || !user.active) throw new UnauthorizedException();
     req.user = { id: user.id, run: user.run, fullName: user.fullName, roles: user.roles.map((r) => r.role as RoleName) };
@@ -66,13 +79,23 @@ export class AuthGuard implements CanActivate {
 
 @Global()
 @Module({
+  controllers: [AuthController],
   providers: [
     {
       provide: IDENTITY_PROVIDER,
-      useFactory: (): IdentityProvider => {
+      useFactory: (): IdentityProvider => (loadEnv().IDENTITY_PROVIDER === 'dev' ? new DevIdentityProvider() : new SessionIdentityProvider()),
+    },
+    {
+      provide: CLAVEUNICA_CLIENT,
+      useFactory: (): ClaveUnicaClient | null => {
         const env = loadEnv();
-        if (env.IDENTITY_PROVIDER === 'dev') return new DevIdentityProvider();
-        throw new Error('ClaveÚnica pendiente (Fase D)');
+        if (env.IDENTITY_PROVIDER !== 'claveunica') return null;
+        return new ClaveUnicaClient({
+          clientId: env.CLAVEUNICA_CLIENT_ID!,
+          clientSecret: env.CLAVEUNICA_CLIENT_SECRET!,
+          redirectUri: env.CLAVEUNICA_REDIRECT_URI!,
+          logoutRedirectUri: env.CLAVEUNICA_LOGOUT_REDIRECT_URI!,
+        });
       },
     },
     {
@@ -81,7 +104,7 @@ export class AuthGuard implements CanActivate {
       inject: [Reflector, PrismaService, IDENTITY_PROVIDER],
     },
   ],
-  exports: [AuthGuard, IDENTITY_PROVIDER],
+  exports: [AuthGuard, IDENTITY_PROVIDER, CLAVEUNICA_CLIENT],
 })
 export class AuthModule {}
 

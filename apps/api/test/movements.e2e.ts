@@ -5,6 +5,7 @@ import { computeRunDv } from '@slep/shared';
 import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
@@ -16,11 +17,12 @@ const OTHER = run(10000005);
 let app: INestApplication;
 const prisma = new PrismaClient();
 const http = () => request(app.getHttpServer());
-const as = (r: string) => ({ 'x-dev-run': r });
+const as = (r: string) => ({ 'x-dev-run': r, [CSRF_HEADER]: CSRF_VALUE });
+let closeSetup: () => Promise<void>;
 
 async function reset() {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE "AuditEvent","SignatureSigner","SignatureRequest","Document","DeadlineAlert","Deadline","CaseTask","TechnicalInspection","MovementItem","Movement","AssetAssignment","Asset","Case","TeamMember","Team","UserRole","OrgMembership","OrgUnit","User" CASCADE',
+    'TRUNCATE "user_sessions","AuditEvent","SignatureSigner","SignatureRequest","Document","DeadlineAlert","Deadline","CaseTask","TechnicalInspection","MovementItem","Movement","AssetAssignment","Asset","Case","TeamMember","Team","UserRole","OrgMembership","OrgUnit","User" CASCADE',
   );
   const mk = async (n: number, name: string, roles: string[]) => {
     const u = await prisma.user.create({ data: { run: run(n), fullName: name, email: `${n}@ejemplo.invalid`, position: 'Cargo' } });
@@ -57,10 +59,12 @@ const sign = (id: string) => http().post(`/api/v1/movements/${id}/signatures`).s
 beforeAll(async () => {
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = mod.createNestApplication();
+  closeSetup = configureApp(app, loadEnv()).close;
   await app.init();
 });
 afterAll(async () => {
   await app.close();
+  await closeSetup();
   await prisma.$disconnect();
 });
 beforeEach(reset);
@@ -235,6 +239,14 @@ describe('auditoría', () => {
   });
   it('solo ADMIN_PLATAFORMA/AUDITOR consultan la auditoría', async () => {
     expect((await http().get('/api/v1/audit/events').set(as(OPERATOR))).status).toBe(403);
+  });
+});
+
+describe('CSRF', () => {
+  it('rechaza operaciones de escritura sin la cabecera propia del frontend (403)', async () => {
+    const r = await http().post('/api/v1/assets').set('x-dev-run', OPERATOR).send({ category: 'MONITOR' });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('CSRF_REJECTED');
   });
 });
 
