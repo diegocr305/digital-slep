@@ -21,6 +21,27 @@ Fuente: Manual de Integración ClaveÚnica v6.6 (`../../manuales/claveunica/manu
 4. Desde la versión 6.5 del manual se permite `localhost` en las URIs. Las direcciones IP y las URIs con query siguen prohibidas; `loadEnv` rechaza ambas al iniciar.
 5. Reiniciar la API. Si falta alguna variable, la API no arranca e indica cuál falta.
 
+### 1.1 Probar sandbox o QA desde este PC (antes de que exista el DNS de pruebas)
+
+URIs registradas en CeroFilas (aplicación "SLEP Valparaíso Digital"):
+
+| Ambiente | Redirect URI | Logout URI |
+|---|---|---|
+| Sandbox | `https://digital-test.slepvalparaiso.gob.cl/auth/claveunica/callback` | `https://digital-test.slepvalparaiso.gob.cl/login` |
+| QA | `https://digital-qa.slepvalparaiso.gob.cl/auth/claveunica/callback` | `https://digital-qa.slepvalparaiso.gob.cl/login` |
+| Producción | `https://digital.slepvalparaiso.gob.cl/auth/claveunica/callback` | `https://digital.slepvalparaiso.gob.cl/login` |
+
+Al 3 de diciembre de 2026, `digital-test` y `digital-qa` no existen en DNS. ClaveÚnica redirige mediante el navegador, por lo que basta con que el PC de pruebas resuelva ese nombre hacia sí mismo:
+
+1. Como administrador, una sola vez:
+   - Agregar `127.0.0.1 digital-test.slepvalparaiso.gob.cl` (o `digital-qa`) a `C:\Windows\System32\drivers\etc\hosts`.
+   - Ejecutar `..\.tools\mkcert.exe -install` para que el navegador confíe en el certificado local. El certificado ya está en `..\.tools\certs\`.
+2. Completar `CLAVEUNICA_CLIENT_ID` y `CLAVEUNICA_CLIENT_SECRET` en `apps/api/.env`. El bloque sandbox ya está preparado.
+3. Ejecutar `powershell -File infra\scripts\dev-claveunica.ps1` (o `-Ambiente qa`). El script valida hosts y `.env`, levanta la API y sirve la web en `https://digital-test.slepvalparaiso.gob.cl` (puerto 443).
+4. Abrir `https://digital-test.slepvalparaiso.gob.cl/login`.
+
+Cuando se cree el DNS real de pruebas, hay que quitar la línea del archivo hosts.
+
 ## 2. Pruebas manuales en sandbox
 
 RUN de prueba del manual (contraseña `testing`). El seed de desarrollo registra dos de ellos:

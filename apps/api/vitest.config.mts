@@ -10,6 +10,8 @@ export default defineConfig({
     fileParallelism: false,
     env: {
       NODE_ENV: 'test',
+      // Fijado explícitamente: las pruebas no deben depender del .env local (Prisma lo carga al importar).
+      APP_BASE_URL: 'http://127.0.0.1',
       DATABASE_URL: 'postgresql://slep_app:dev_app_only@localhost:5433/slep_digital_test?schema=public',
       SESSION_SECRET: 'test-only-secret-0123456789abcdef0123456789',
       IDENTITY_PROVIDER: 'dev',
