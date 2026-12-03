@@ -1,0 +1,313 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// NÚCLEO COMÚN (compartido por todas las áreas: TI, Jurídica, Planificación, Presupuesto)
+// ============================================================
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  run          String   @unique // normalizado "12345678-5"; no es PK
+  fullName     String
+  email        String?
+  position     String?
+  active       Boolean  @default(true)
+  source       String   @default("manual") // manual | import | gdp
+  lastSyncedAt DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships OrgMembership[]
+  roles       UserRole[]
+  teamMembers TeamMember[]
+  tasksAssigned CaseTask[] @relation("TaskAssignee")
+  custodies   AssetAssignment[]
+  movementsAsRecipient Movement[] @relation("MovementRecipient")
+  movementsAsOperator  Movement[] @relation("MovementOperator")
+  auditEvents AuditEvent[]
+}
+
+model OrgUnit {
+  id        String  @id @default(uuid()) @db.Uuid
+  name      String
+  kind      String  @default("UNIDAD") // SUBDIRECCION | AREA | UNIDAD
+  parentId  String? @db.Uuid
+  parent    OrgUnit?  @relation("OrgTree", fields: [parentId], references: [id])
+  children  OrgUnit[] @relation("OrgTree")
+  memberships OrgMembership[]
+  userRoles   UserRole[]
+
+  @@unique([name, parentId])
+}
+
+model OrgMembership {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  orgUnitId String   @db.Uuid
+  isHead    Boolean  @default(false) // jefatura
+  user      User     @relation(fields: [userId], references: [id])
+  orgUnit   OrgUnit  @relation(fields: [orgUnitId], references: [id])
+
+  @@unique([userId, orgUnitId])
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  role      String   // ver ROLES en @slep/shared
+  orgUnitId String?  @db.Uuid // alcance opcional por unidad
+  user      User     @relation(fields: [userId], references: [id])
+  orgUnit   OrgUnit? @relation(fields: [orgUnitId], references: [id])
+
+  @@unique([userId, role, orgUnitId])
+}
+
+/// Equipo, comité o grupo de trabajo designado (destinatario de tareas).
+model Team {
+  id      String  @id @default(uuid()) @db.Uuid
+  name    String  @unique
+  kind    String  @default("EQUIPO") // EQUIPO | COMITE | GRUPO_TRABAJO
+  members TeamMember[]
+  tasks   CaseTask[]
+}
+
+model TeamMember {
+  id     String @id @default(uuid()) @db.Uuid
+  teamId String @db.Uuid
+  userId String @db.Uuid
+  team   Team   @relation(fields: [teamId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@unique([teamId, userId])
+}
+
+/// Expediente / caso genérico. Cada módulo de área lo extiende con sus propias tablas.
+model Case {
+  id        String   @id @default(uuid()) @db.Uuid
+  module    String   // EQUIPAMIENTO | JURIDICA | PLANIFICACION | PRESUPUESTO
+  kind      String   // p.ej. MOVIMIENTO_EQUIPO, SUMARIO, CONVENIO_ADP, SOLICITUD_CDP
+  reference String?  // identificador funcional (no inventar folios oficiales)
+  status    String
+  title     String
+  confidential Boolean @default(false)
+  openedAt  DateTime @default(now())
+  closedAt  DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tasks     CaseTask[]
+  deadlines Deadline[]
+  documents Document[]
+  movement  Movement?
+
+  @@index([module, kind, status])
+}
+
+/// Tarea con responsable individual O equipo/comité/grupo.
+model CaseTask {
+  id          String    @id @default(uuid()) @db.Uuid
+  caseId      String    @db.Uuid
+  title       String
+  description String?
+  status      String    @default("PENDIENTE") // PENDIENTE | EN_CURSO | COMPLETADA | CANCELADA
+  dueAt       DateTime?
+  completedAt DateTime?
+  assigneeId  String?   @db.Uuid
+  teamId      String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  case        Case      @relation(fields: [caseId], references: [id])
+  assignee    User?     @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  team        Team?     @relation(fields: [teamId], references: [id])
+
+  @@index([status, dueAt])
+}
+
+/// Plazo con alertas por días (sumarios, préstamos, hitos de indicadores, CDP...).
+model Deadline {
+  id          String    @id @default(uuid()) @db.Uuid
+  caseId      String    @db.Uuid
+  label       String
+  dueAt       DateTime
+  alertDaysBefore Int[] // p.ej. [7,3,1]
+  status      String    @default("VIGENTE") // VIGENTE | CUMPLIDO | VENCIDO | CANCELADO
+  createdAt   DateTime  @default(now())
+  case        Case      @relation(fields: [caseId], references: [id])
+  alerts      DeadlineAlert[]
+
+  @@index([status, dueAt])
+}
+
+model DeadlineAlert {
+  id         String   @id @default(uuid()) @db.Uuid
+  deadlineId String   @db.Uuid
+  daysBefore Int
+  firedAt    DateTime @default(now())
+  deadline   Deadline @relation(fields: [deadlineId], references: [id])
+
+  @@unique([deadlineId, daysBefore]) // idempotencia
+}
+
+model Document {
+  id               String   @id @default(uuid()) @db.Uuid
+  caseId           String   @db.Uuid
+  version          Int      @default(1)
+  templateName     String
+  templateVersion  String
+  status           String   @default("PRELIMINAR") // PRELIMINAR | FINAL | FIRMADO
+  originalKey      String   // clave de objeto en storage (nunca URL pública)
+  signedKey        String?
+  originalSha256   String
+  signedSha256     String?
+  signatureStatus  String   @default("NO_REQUERIDA") // NO_REQUERIDA|PENDIENTE|EN_PROCESO|FIRMADO|RECHAZADO|ERROR|EXPIRADO
+  createdById      String?  @db.Uuid
+  createdAt        DateTime @default(now())
+  case             Case     @relation(fields: [caseId], references: [id])
+  signatureRequests SignatureRequest[]
+
+  @@unique([caseId, version])
+}
+
+model SignatureRequest {
+  id          String   @id @default(uuid()) @db.Uuid
+  documentId  String   @db.Uuid
+  provider    String   // MOCK | FIRMAGOB
+  environment String   // development | test | production
+  externalId  String?
+  status      String   @default("PENDIENTE")
+  idempotencyKey String @unique
+  errorCode   String?
+  createdAt   DateTime @default(now())
+  document    Document @relation(fields: [documentId], references: [id])
+  signers     SignatureSigner[]
+}
+
+model SignatureSigner {
+  id         String   @id @default(uuid()) @db.Uuid
+  requestId  String   @db.Uuid
+  role       String   // FUNCIONARIO | TI | FISCAL | ACTUARIO ...
+  signerRun  String
+  signerName String
+  status     String   @default("PENDIENTE")
+  signedAt   DateTime?
+  request    SignatureRequest @relation(fields: [requestId], references: [id])
+}
+
+/// Append-only: sin UPDATE/DELETE desde la aplicación (se refuerza con trigger en la migración).
+model AuditEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String?  @db.Uuid
+  action    String
+  entity    String
+  entityId  String?
+  diff      Json?
+  requestId String?
+  ip        String?
+  at        DateTime @default(now())
+  actor     User?    @relation(fields: [actorId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([at])
+}
+
+// ============================================================
+// MÓDULO EQUIPAMIENTO TECNOLÓGICO (TI) — REX 5339/2026
+// ============================================================
+
+model Asset {
+  id               String   @id @default(uuid()) @db.Uuid
+  category         String   // NOTEBOOK, MONITOR, TABLET, TECLADO, ...
+  isAccessory      Boolean  @default(false)
+  brand            String?
+  model            String?
+  serial           String?
+  inventoryNumber  String?  @unique // activo fijo, único cuando existe
+  physicalStatus   String   @default("U") // N | U | R | D
+  operationalStatus String  @default("DISPONIBLE") // DISPONIBLE | ASIGNADO | EN_REVISION | EN_REPARACION | NO_OPERATIVO | BAJA
+  location         String?
+  reconciliation   String   @default("PENDIENTE_CONCILIACION") // PENDIENTE_CONCILIACION | CONCILIADO | OBSERVADO
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  assignments AssetAssignment[]
+  items       MovementItem[]
+  inspections TechnicalInspection[]
+
+  @@index([serial])
+  @@index([operationalStatus])
+}
+
+model AssetAssignment {
+  id         String    @id @default(uuid()) @db.Uuid
+  assetId    String    @db.Uuid
+  userId     String    @db.Uuid
+  movementId String?   @db.Uuid
+  startedAt  DateTime  @default(now())
+  endedAt    DateTime?
+  asset      Asset     @relation(fields: [assetId], references: [id])
+  user       User      @relation(fields: [userId], references: [id])
+  // Única custodia vigente por activo: índice parcial en migración SQL (WHERE "endedAt" IS NULL).
+
+  @@index([userId])
+}
+
+model Movement {
+  id             String   @id @default(uuid()) @db.Uuid
+  caseId         String   @unique @db.Uuid
+  type           String   // MOVEMENT_TYPES
+  status         String   @default("BORRADOR")
+  recipientId    String   @db.Uuid
+  operatorId     String   @db.Uuid
+  // Snapshots para que el acta histórica no cambie
+  recipientName     String
+  recipientRun      String
+  recipientPosition String?
+  recipientUnit     String?
+  recipientEmail    String?
+  observations   String?
+  expectedReturnDate DateTime?
+  relatedMovementId  String? @db.Uuid // reposición: movimiento/equipo anterior
+  idempotencyKey String?  @unique
+  effectiveAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  case      Case     @relation(fields: [caseId], references: [id])
+  recipient User     @relation("MovementRecipient", fields: [recipientId], references: [id])
+  operator  User     @relation("MovementOperator", fields: [operatorId], references: [id])
+  items     MovementItem[]
+}
+
+model MovementItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  movementId  String  @db.Uuid
+  position    Int
+  assetId     String? @db.Uuid
+  description String
+  brandModel  String  @default("")
+  serialOrInventory String @default("")
+  condition   String  // N | U | R | D
+  conditionDetail String?
+  missing     Boolean @default(false) // faltante en devolución
+  movement    Movement @relation(fields: [movementId], references: [id], onDelete: Cascade)
+  asset       Asset?   @relation(fields: [assetId], references: [id])
+
+  @@unique([movementId, position])
+}
+
+model TechnicalInspection {
+  id             String   @id @default(uuid()) @db.Uuid
+  assetId        String   @db.Uuid
+  movementId     String?  @db.Uuid
+  classification String   // TECH_CLASSIFICATIONS
+  checklist      Json
+  inspectorId    String?  @db.Uuid
+  observations   String?
+  at             DateTime @default(now())
+  asset          Asset    @relation(fields: [assetId], references: [id])
+}

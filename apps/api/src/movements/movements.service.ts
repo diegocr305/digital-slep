@@ -1,0 +1,288 @@
+import {
+  BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { CreateMovementInput } from '@slep/shared';
+import { AuditService } from '../audit/audit.service';
+import { AuthUser, READ_ALL, hasAny } from '../auth/auth';
+import { PrismaService } from '../prisma/prisma.service';
+import { ACTA_TEMPLATE, renderActa } from '../documents/acta.pdf';
+import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
+import { SIGNATURE_PROVIDER, SignatureProvider } from '../signatures/signature.provider';
+
+const OUTGOING = ['ENTREGA_INICIAL', 'REPOSICION', 'PRESTAMO_TEMPORAL'];
+
+type Tx = Prisma.TransactionClient;
+
+@Injectable()
+export class MovementsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    @Inject(DOCUMENT_STORAGE) private readonly storage: DocumentStorage,
+    @Inject(SIGNATURE_PROVIDER) private readonly signer: SignatureProvider,
+  ) {}
+
+  // ---------- consultas ----------
+
+  async list(user: AuthUser, q: { status?: string; page?: number; pageSize?: number }) {
+    const page = Math.max(1, Number(q.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(q.pageSize) || 25));
+    const where: Prisma.MovementWhereInput = {};
+    if (q.status) where.status = q.status;
+    if (!hasAny(user, READ_ALL)) where.recipientId = user.id;
+    const [total, data] = await Promise.all([
+      this.prisma.movement.count({ where }),
+      this.prisma.movement.findMany({ where, skip: (page - 1) * pageSize, take: pageSize, orderBy: { createdAt: 'desc' }, include: { items: true } }),
+    ]);
+    return { total, page, pageSize, data };
+  }
+
+  async get(id: string, user: AuthUser) {
+    const m = await this.prisma.movement.findUnique({
+      where: { id },
+      include: { items: { orderBy: { position: 'asc' } }, case: { include: { documents: { orderBy: { version: 'asc' }, select: { id: true, version: true, status: true, signatureStatus: true, originalSha256: true, signedSha256: true, createdAt: true } }, deadlines: true, tasks: true } } },
+    });
+    if (!m) throw new NotFoundException();
+    this.assertCanRead(m.recipientId, user);
+    return m;
+  }
+
+  private assertCanRead(recipientId: string, user: AuthUser) {
+    if (!hasAny(user, READ_ALL) && recipientId !== user.id) throw new ForbiddenException();
+  }
+
+  // ---------- creación ----------
+
+  async createDraft(input: CreateMovementInput, actor: AuthUser, idempotencyKey?: string) {
+    if (idempotencyKey) {
+      const existing = await this.prisma.movement.findUnique({ where: { idempotencyKey } });
+      if (existing) return existing;
+    }
+    const recipient = await this.prisma.user.findUnique({
+      where: { run: input.recipientRun.replace(/\./g, '').toUpperCase() },
+      include: { memberships: { include: { orgUnit: true } } },
+    });
+    if (!recipient || !recipient.active) throw new BadRequestException('El funcionario no existe o está inactivo');
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.validateItems(tx, input, recipient.id);
+      const kase = await tx.case.create({
+        data: { module: 'EQUIPAMIENTO', kind: 'MOVIMIENTO_EQUIPO', status: 'BORRADOR', title: `${input.type} - ${recipient.fullName}` },
+      });
+      const m = await tx.movement.create({
+        data: {
+          caseId: kase.id, type: input.type, recipientId: recipient.id, operatorId: actor.id,
+          recipientName: recipient.fullName, recipientRun: recipient.run, recipientPosition: recipient.position,
+          recipientUnit: recipient.memberships[0]?.orgUnit.name ?? null, recipientEmail: recipient.email,
+          observations: input.observations, expectedReturnDate: input.expectedReturnDate, idempotencyKey,
+          items: {
+            create: input.items.map((i, idx) => ({
+              position: idx + 1, assetId: i.assetId, description: i.description, brandModel: i.brandModel,
+              serialOrInventory: i.serialOrInventory, condition: i.condition, conditionDetail: i.conditionDetail,
+              missing: i.missing ?? false,
+            })),
+          },
+        },
+        include: { items: true },
+      });
+      await this.audit.record({ actorId: actor.id, action: 'movement.create', entity: 'Movement', entityId: m.id, diff: { type: m.type, items: m.items.length } }, tx);
+      return m;
+    });
+  }
+
+  private async validateItems(tx: Tx, input: CreateMovementInput, recipientId: string) {
+    const ids = input.items.map((i) => i.assetId).filter((x): x is string => !!x);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Activo repetido en el movimiento');
+    for (const i of input.items) {
+      if (!i.assetId) continue;
+      const asset = await tx.asset.findUnique({ where: { id: i.assetId }, include: { assignments: { where: { endedAt: null } } } });
+      if (!asset) throw new BadRequestException(`Activo ${i.assetId} no existe`);
+      if (OUTGOING.includes(input.type)) {
+        if (asset.assignments.length) throw new ConflictException(`El activo ${asset.serial ?? asset.id} ya tiene custodia vigente`);
+        if (asset.operationalStatus !== 'DISPONIBLE') throw new ConflictException(`El activo ${asset.serial ?? asset.id} no está disponible (${asset.operationalStatus})`);
+      } else if (input.type === 'DEVOLUCION' && !i.missing) {
+        if (!asset.assignments.some((a) => a.userId === recipientId)) throw new ConflictException(`El activo ${asset.serial ?? asset.id} no está asignado a este funcionario`);
+      }
+    }
+  }
+
+  // ---------- flujo ----------
+
+  private async transition(id: string, from: string[], to: string, actor: AuthUser, action: string) {
+    const m = await this.prisma.movement.findUnique({ where: { id } });
+    if (!m) throw new NotFoundException();
+    if (!from.includes(m.status)) throw new ConflictException(`Transición no permitida desde ${m.status}`);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.movement.update({ where: { id }, data: { status: to } });
+      await tx.case.update({ where: { id: m.caseId }, data: { status: to } });
+      await this.audit.record({ actorId: actor.id, action, entity: 'Movement', entityId: id, diff: { from: m.status, to } }, tx);
+    });
+    return this.prisma.movement.findUnique({ where: { id } });
+  }
+
+  submit(id: string, actor: AuthUser) {
+    return this.transition(id, ['BORRADOR', 'OBSERVADO'], 'EN_REVISION', actor, 'movement.submit');
+  }
+  approve(id: string, actor: AuthUser) {
+    return this.transition(id, ['EN_REVISION'], 'LISTO_PARA_FIRMA', actor, 'movement.approve');
+  }
+  observe(id: string, actor: AuthUser) {
+    return this.transition(id, ['EN_REVISION', 'LISTO_PARA_FIRMA'], 'OBSERVADO', actor, 'movement.observe');
+  }
+  cancel(id: string, actor: AuthUser) {
+    return this.transition(id, ['BORRADOR', 'EN_REVISION', 'LISTO_PARA_FIRMA', 'OBSERVADO', 'INCIDENCIA_FIRMA'], 'ANULADO', actor, 'movement.cancel');
+  }
+  close(id: string, actor: AuthUser) {
+    return this.transition(id, ['FIRMADO'], 'CERRADO', actor, 'movement.close');
+  }
+
+  // ---------- documentos ----------
+
+  private async nextVersion(caseId: string) {
+    const last = await this.prisma.document.findFirst({ where: { caseId }, orderBy: { version: 'desc' } });
+    return (last?.version ?? 0) + 1;
+  }
+
+  private async buildPdf(id: string, watermark: string | null, version: number) {
+    const m = await this.prisma.movement.findUniqueOrThrow({ where: { id }, include: { items: { orderBy: { position: 'asc' } }, operator: true } });
+    return {
+      m,
+      pdf: await renderActa({
+        actaId: m.id, version, createdAt: new Date(), type: m.type as never,
+        recipient: { name: m.recipientName, run: m.recipientRun, position: m.recipientPosition, unit: m.recipientUnit, email: m.recipientEmail },
+        operatorName: m.operator.fullName, items: m.items, observations: m.observations, expectedReturnDate: m.expectedReturnDate, watermark,
+      }),
+    };
+  }
+
+  private keyFor(m: { id: string; createdAt: Date }, version: number, file: string) {
+    const d = m.createdAt;
+    return `documentos/actas/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${m.id}/v${version}/${file}`;
+  }
+
+  async preview(id: string, actor: AuthUser) {
+    const m0 = await this.prisma.movement.findUnique({ where: { id } });
+    if (!m0) throw new NotFoundException();
+    if (['FIRMA_EN_PROCESO', 'FIRMADO', 'CERRADO', 'ANULADO'].includes(m0.status)) throw new ConflictException('El documento ya no admite nuevas versiones preliminares');
+    const version = await this.nextVersion(m0.caseId);
+    const { m, pdf } = await this.buildPdf(id, 'BORRADOR - SIN VALIDEZ DE FIRMA', version);
+    const obj = await this.storage.put(this.keyFor(m, version, 'acta-original.pdf'), pdf, 'application/pdf');
+    const doc = await this.prisma.document.create({
+      data: {
+        caseId: m.caseId, version, templateName: ACTA_TEMPLATE.name, templateVersion: ACTA_TEMPLATE.version,
+        originalKey: obj.key, originalSha256: obj.sha256, createdById: actor.id,
+      },
+    });
+    await this.audit.record({ actorId: actor.id, action: 'document.preview', entity: 'Document', entityId: doc.id, diff: { sha256: obj.sha256 } });
+    return { id: doc.id, version, sha256: obj.sha256 };
+  }
+
+  async download(documentId: string, user: AuthUser, which: 'original' | 'signed' = 'original') {
+    const doc = await this.prisma.document.findUnique({ where: { id: documentId }, include: { case: { include: { movement: true } } } });
+    const mov = doc?.case.movement;
+    if (!doc || !mov) throw new NotFoundException();
+    this.assertCanRead(mov.recipientId, user);
+    const key = which === 'signed' ? doc.signedKey : doc.originalKey;
+    const expected = which === 'signed' ? doc.signedSha256 : doc.originalSha256;
+    if (!key || !expected) throw new NotFoundException();
+    const data = await this.storage.get(key);
+    if (sha256(data) !== expected) throw new ConflictException('Integridad del documento no verificada');
+    await this.audit.record({ actorId: user.id, action: 'document.download', entity: 'Document', entityId: doc.id, diff: { which } });
+    return data;
+  }
+
+  // ---------- firma ----------
+
+  /** Inicia la firma. Con el proveedor mock (solo dev/test) el resultado es una SIMULACIÓN sin validez. */
+  async sign(id: string, actor: AuthUser, idempotencyKey: string) {
+    const m0 = await this.prisma.movement.findUnique({ where: { id }, include: { operator: true } });
+    if (!m0) throw new NotFoundException();
+    const prior = await this.prisma.signatureRequest.findUnique({ where: { idempotencyKey } });
+    if (prior) return prior;
+    if (m0.status !== 'LISTO_PARA_FIRMA') throw new ConflictException(`El movimiento debe estar LISTO_PARA_FIRMA (actual: ${m0.status})`);
+
+    const version = await this.nextVersion(m0.caseId);
+    const watermark = this.signer.legallyValid ? null : 'SIMULACIÓN - SIN VALIDEZ DE FIRMA';
+    const { m, pdf } = await this.buildPdf(id, watermark, version);
+    const obj = await this.storage.put(this.keyFor(m, version, 'acta-original.pdf'), pdf, 'application/pdf');
+    const doc = await this.prisma.document.create({
+      data: { caseId: m.caseId, version, templateName: ACTA_TEMPLATE.name, templateVersion: ACTA_TEMPLATE.version, status: 'FINAL', originalKey: obj.key, originalSha256: obj.sha256, signatureStatus: 'EN_PROCESO', createdById: actor.id },
+    });
+    const request = await this.prisma.signatureRequest.create({
+      data: {
+        documentId: doc.id, provider: this.signer.name, environment: process.env.NODE_ENV ?? 'development', idempotencyKey,
+        signers: { create: [
+          { role: 'FUNCIONARIO', signerRun: m.recipientRun, signerName: m.recipientName },
+          { role: 'TI', signerRun: m0.operator.run, signerName: m0.operator.fullName },
+        ] },
+      },
+    });
+    await this.prisma.movement.update({ where: { id }, data: { status: 'FIRMA_EN_PROCESO' } });
+    await this.prisma.case.update({ where: { id: m.caseId }, data: { status: 'FIRMA_EN_PROCESO' } });
+
+    let outcome;
+    try {
+      outcome = await this.signer.requestSignature({
+        documentId: doc.id, pdf, idempotencyKey,
+        signers: [{ role: 'FUNCIONARIO', run: m.recipientRun, name: m.recipientName }, { role: 'TI', run: m0.operator.run, name: m0.operator.fullName }],
+      });
+    } catch (e) {
+      await this.prisma.signatureRequest.update({ where: { id: request.id }, data: { status: 'ERROR', errorCode: 'PROVIDER_ERROR' } });
+      await this.prisma.document.update({ where: { id: doc.id }, data: { signatureStatus: 'ERROR' } });
+      await this.prisma.movement.update({ where: { id }, data: { status: 'INCIDENCIA_FIRMA' } });
+      await this.prisma.case.update({ where: { id: m.caseId }, data: { status: 'INCIDENCIA_FIRMA' } });
+      await this.audit.record({ actorId: actor.id, action: 'signature.error', entity: 'Document', entityId: doc.id });
+      throw new ConflictException('El proveedor de firma no confirmó la firma');
+    }
+
+    if (outcome.status !== 'FIRMADO' || !outcome.signedPdf) return this.prisma.signatureRequest.update({ where: { id: request.id }, data: { status: outcome.status, externalId: outcome.externalId } });
+
+    // Estado de firma: solo FIRMADO si el proveedor tiene validez; en simulación queda SIMULADO.
+    const sigStatus = this.signer.legallyValid ? 'FIRMADO' : 'SIMULADO';
+    const signed = await this.storage.put(this.keyFor(m, version, 'acta-firmada.pdf'), outcome.signedPdf, 'application/pdf');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.document.update({ where: { id: doc.id }, data: { signatureStatus: sigStatus, status: 'FIRMADO', signedKey: signed.key, signedSha256: signed.sha256 } });
+      await tx.signatureRequest.update({ where: { id: request.id }, data: { status: sigStatus, externalId: outcome.externalId } });
+      await tx.signatureSigner.updateMany({ where: { requestId: request.id }, data: { status: sigStatus, signedAt: new Date() } });
+      await this.applySignedMovement(tx, id);
+      await this.audit.record({ actorId: actor.id, action: 'signature.complete', entity: 'Document', entityId: doc.id, diff: { provider: this.signer.name, status: sigStatus } }, tx);
+    });
+    return this.prisma.signatureRequest.findUnique({ where: { id: request.id } });
+  }
+
+  /** Efectos de custodia tras la firma. Reutiliza el índice único parcial como defensa ante concurrencia. */
+  private async applySignedMovement(tx: Tx, id: string) {
+    const m = await tx.movement.findUniqueOrThrow({ where: { id }, include: { items: true } });
+    const now = new Date();
+    for (const item of m.items) {
+      if (!item.assetId) continue;
+      if (OUTGOING.includes(m.type)) {
+        try {
+          await tx.assetAssignment.create({ data: { assetId: item.assetId, userId: m.recipientId, movementId: m.id } });
+        } catch (e) {
+          if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('El activo ya tiene una custodia vigente');
+          throw e;
+        }
+        await tx.asset.update({ where: { id: item.assetId }, data: { operationalStatus: 'ASIGNADO', reconciliation: 'PENDIENTE_CONCILIACION' } });
+      } else if (m.type === 'DEVOLUCION' && !item.missing) {
+        await tx.assetAssignment.updateMany({ where: { assetId: item.assetId, userId: m.recipientId, endedAt: null }, data: { endedAt: now } });
+        // Queda en revisión técnica: no se puede reasignar hasta clasificarlo.
+        await tx.asset.update({ where: { id: item.assetId }, data: { operationalStatus: 'EN_REVISION', reconciliation: 'PENDIENTE_CONCILIACION' } });
+      }
+    }
+    if (m.type === 'DEVOLUCION') {
+      for (const item of m.items.filter((i) => i.missing)) {
+        await tx.caseTask.create({
+          data: { caseId: m.caseId, title: `Gestionar bien pendiente de devolución: ${item.description} ${item.serialOrInventory}`.trim(), description: 'REX 5339/2026 punto 6: registrar, informar a jefatura y Personas, gestionar fecha y mecanismo de devolución.' },
+        });
+      }
+    }
+    if (m.type === 'PRESTAMO_TEMPORAL' && m.expectedReturnDate) {
+      await tx.deadline.create({ data: { caseId: m.caseId, label: 'Devolución de préstamo temporal', dueAt: m.expectedReturnDate, alertDaysBefore: [3, 1, 0] } });
+    }
+    await tx.movement.update({ where: { id }, data: { status: 'FIRMADO', effectiveAt: now } });
+    await tx.case.update({ where: { id: m.caseId }, data: { status: 'FIRMADO' } });
+  }
+}
+

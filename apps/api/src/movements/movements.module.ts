@@ -1,0 +1,81 @@
+import {
+  Body, ConflictException, Controller, Get, Header, Headers, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res,
+} from '@nestjs/common';
+import { createMovementSchema } from '@slep/shared';
+import type { Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import { AuthUser, CurrentUser, Roles, TI_STAFF } from '../auth/auth';
+import { parse } from '../common/zod';
+import { MovementsService } from './movements.service';
+
+@Controller('api/v1/movements')
+export class MovementsController {
+  constructor(private readonly svc: MovementsService) {}
+
+  @Get()
+  list(@CurrentUser() u: AuthUser, @Query() q: { status?: string; page?: number; pageSize?: number }) {
+    return this.svc.list(u, q);
+  }
+
+  @Post() @Roles(...TI_STAFF)
+  create(@Body() body: unknown, @CurrentUser() u: AuthUser, @Headers('idempotency-key') key?: string) {
+    return this.svc.createDraft(parse(createMovementSchema, body), u, key);
+  }
+
+  @Get(':id')
+  get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.get(id, u);
+  }
+
+  @Post(':id/submit') @Roles(...TI_STAFF) @HttpCode(200)
+  submit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.submit(id, u);
+  }
+
+  @Post(':id/approve') @Roles('ADMIN_PLATAFORMA', 'ADMIN_TI') @HttpCode(200)
+  approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.approve(id, u);
+  }
+
+  @Post(':id/observe') @Roles('ADMIN_PLATAFORMA', 'ADMIN_TI') @HttpCode(200)
+  observe(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.observe(id, u);
+  }
+
+  @Post(':id/cancel') @Roles('ADMIN_PLATAFORMA', 'ADMIN_TI') @HttpCode(200)
+  cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.cancel(id, u);
+  }
+
+  @Post(':id/close') @Roles(...TI_STAFF) @HttpCode(200)
+  close(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.close(id, u);
+  }
+
+  @Post(':id/documents/preview') @Roles(...TI_STAFF)
+  preview(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.preview(id, u);
+  }
+
+  /** Inicia la firma con el proveedor configurado (en dev/test es una simulación sin validez). */
+  @Post(':id/signatures') @Roles(...TI_STAFF)
+  sign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Headers('idempotency-key') key?: string) {
+    if (!key) throw new ConflictException('Se requiere la cabecera Idempotency-Key');
+    return this.svc.sign(id, u, key);
+  }
+}
+
+@Controller('api/v1/documents')
+export class DocumentsController {
+  constructor(private readonly svc: MovementsService) {}
+
+  @Get(':id/download') @Header('Content-Type', 'application/pdf') @Header('Cache-Control', 'private, no-store')
+  async download(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('signed') signed: string | undefined, @Res() res: Response) {
+    const data = await this.svc.download(id, u, signed === 'true' ? 'signed' : 'original');
+    res.setHeader('Content-Disposition', `inline; filename="acta-${randomUUID().slice(0, 8)}.pdf"`);
+    res.send(data);
+  }
+}
+
+@Module({ controllers: [MovementsController, DocumentsController], providers: [MovementsService], exports: [MovementsService] })
+export class MovementsModule {}

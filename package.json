@@ -1,0 +1,15 @@
+{
+  "name": "slep-digital",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "db:start": "powershell -File infra/scripts/db-start.ps1",
+    "db:stop": "powershell -File infra/scripts/db-stop.ps1",
+    "build": "npm run build -w @slep/shared && npm run build -w @slep/api && npm run build -w @slep/web",
+    "test": "npm run test -w @slep/shared && npm run test -w @slep/api",
+    "dev:api": "npm run start:dev -w @slep/api",
+    "dev:web": "npm run dev -w @slep/web"
+  }
+}

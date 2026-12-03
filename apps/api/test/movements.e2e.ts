@@ -1,0 +1,248 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
+import { computeRunDv } from '@slep/shared';
+import { createHash, randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { loadEnv } from '../src/config/env';
+
+const run = (n: number) => `${n}-${computeRunDv(n)}`;
+const ADMIN = run(10000001);
+const OPERATOR = run(10000002);
+const FUNC = run(10000003);
+const OTHER = run(10000005);
+
+let app: INestApplication;
+const prisma = new PrismaClient();
+const http = () => request(app.getHttpServer());
+const as = (r: string) => ({ 'x-dev-run': r });
+
+async function reset() {
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE "AuditEvent","SignatureSigner","SignatureRequest","Document","DeadlineAlert","Deadline","CaseTask","TechnicalInspection","MovementItem","Movement","AssetAssignment","Asset","Case","TeamMember","Team","UserRole","OrgMembership","OrgUnit","User" CASCADE',
+  );
+  const mk = async (n: number, name: string, roles: string[]) => {
+    const u = await prisma.user.create({ data: { run: run(n), fullName: name, email: `${n}@ejemplo.invalid`, position: 'Cargo' } });
+    for (const r of roles) await prisma.userRole.create({ data: { userId: u.id, role: r } });
+    return u;
+  };
+  await mk(10000001, 'Admin TI', ['ADMIN_TI']);
+  await mk(10000002, 'Operador TI', ['OPERADOR_TI']);
+  await mk(10000003, 'Funcionaria Uno', ['FUNCIONARIO']);
+  await mk(10000005, 'Funcionario Dos', ['FUNCIONARIO']);
+}
+
+async function newAsset(serial: string) {
+  const r = await http().post('/api/v1/assets').set(as(OPERATOR)).send({ category: 'NOTEBOOK', brand: 'X', model: 'Y', serial });
+  expect(r.status).toBe(201);
+  return r.body.id as string;
+}
+
+const delivery = (assetId: string, recipientRun = FUNC) => ({
+  type: 'ENTREGA_INICIAL', recipientRun,
+  items: [{ assetId, description: 'Notebook', brandModel: 'X Y', serialOrInventory: 'S', condition: 'N' }],
+});
+
+async function toReadyForSign(body: object) {
+  const c = await http().post('/api/v1/movements').set(as(OPERATOR)).send(body);
+  expect(c.status).toBe(201);
+  const id = c.body.id as string;
+  expect((await http().post(`/api/v1/movements/${id}/submit`).set(as(OPERATOR))).status).toBe(200);
+  expect((await http().post(`/api/v1/movements/${id}/approve`).set(as(ADMIN))).status).toBe(200);
+  return id;
+}
+const sign = (id: string) => http().post(`/api/v1/movements/${id}/signatures`).set(as(OPERATOR)).set('Idempotency-Key', randomUUID()).send();
+
+beforeAll(async () => {
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = mod.createNestApplication();
+  await app.init();
+});
+afterAll(async () => {
+  await app.close();
+  await prisma.$disconnect();
+});
+beforeEach(reset);
+
+describe('acceso', () => {
+  it('rechaza sin identidad (401) y usuario no habilitado (401)', async () => {
+    expect((await http().get('/api/v1/assets')).status).toBe(401);
+    expect((await http().get('/api/v1/assets').set(as(run(99999999)))).status).toBe(401);
+  });
+  it('funcionario sin permisos no crea ni lista activos (403)', async () => {
+    expect((await http().get('/api/v1/assets').set(as(FUNC))).status).toBe(403);
+    expect((await http().post('/api/v1/movements').set(as(FUNC)).send({})).status).toBe(403);
+  });
+  it('valida entrada con error estable (400)', async () => {
+    const r = await http().post('/api/v1/movements').set(as(OPERATOR)).send({ type: 'PRESTAMO_TEMPORAL', recipientRun: FUNC, items: [{ description: 'x', condition: 'N' }] });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('activos', () => {
+  it('inventario único: segundo activo con mismo número da 409', async () => {
+    const body = { category: 'MONITOR', inventoryNumber: 'INV-1' };
+    expect((await http().post('/api/v1/assets').set(as(OPERATOR)).send(body)).status).toBe(201);
+    expect((await http().post('/api/v1/assets').set(as(OPERATOR)).send(body)).status).toBe(409);
+  });
+});
+
+describe('entrega con acta y firma simulada', () => {
+  it('genera PDF con hash verificable, firma simulada (nunca FIRMADO) y asigna custodia', async () => {
+    const assetId = await newAsset('SN-1');
+    const id = await toReadyForSign(delivery(assetId));
+
+    const pv = await http().post(`/api/v1/movements/${id}/documents/preview`).set(as(OPERATOR));
+    expect(pv.status).toBe(201);
+    const dl = await http().get(`/api/v1/documents/${pv.body.id}/download`).set(as(OPERATOR)).buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    expect(dl.status).toBe(200);
+    expect((dl.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
+    expect(createHash('sha256').update(dl.body as Buffer).digest('hex')).toBe(pv.body.sha256);
+
+    const s = await sign(id);
+    expect(s.status).toBe(201);
+    expect(s.body.status).toBe('SIMULADO');
+
+    const m = await http().get(`/api/v1/movements/${id}`).set(as(OPERATOR));
+    expect(m.body.status).toBe('FIRMADO');
+    const finalDoc = m.body.case.documents.at(-1);
+    expect(finalDoc.signatureStatus).toBe('SIMULADO');
+    expect(finalDoc.signatureStatus).not.toBe('FIRMADO');
+
+    const a = await http().get(`/api/v1/assets/${assetId}`).set(as(OPERATOR));
+    expect(a.body.operationalStatus).toBe('ASIGNADO');
+    expect(a.body.reconciliation).toBe('PENDIENTE_CONCILIACION');
+    expect(a.body.assignments.filter((x: { endedAt: unknown }) => !x.endedAt)).toHaveLength(1);
+  });
+
+  it('sign es idempotente con la misma Idempotency-Key', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-2')));
+    const key = randomUUID();
+    const a = await http().post(`/api/v1/movements/${id}/signatures`).set(as(OPERATOR)).set('Idempotency-Key', key);
+    const b = await http().post(`/api/v1/movements/${id}/signatures`).set(as(OPERATOR)).set('Idempotency-Key', key);
+    expect(a.status).toBe(201);
+    expect(b.body.id).toBe(a.body.id);
+  });
+
+  it('firma exige estado LISTO_PARA_FIRMA', async () => {
+    const c = await http().post('/api/v1/movements').set(as(OPERATOR)).send(delivery(await newAsset('SN-3')));
+    expect((await sign(c.body.id)).status).toBe(409);
+  });
+});
+
+describe('control de doble asignación', () => {
+  it('no permite un borrador sobre un activo con custodia vigente (409)', async () => {
+    const assetId = await newAsset('SN-4');
+    const id = await toReadyForSign(delivery(assetId));
+    await sign(id);
+    const r = await http().post('/api/v1/movements').set(as(OPERATOR)).send(delivery(assetId, OTHER));
+    expect(r.status).toBe(409);
+  });
+
+  it('con borradores simultáneos sobre el mismo activo, solo una firma obtiene la custodia', async () => {
+    const assetId = await newAsset('SN-5');
+    const id1 = await toReadyForSign(delivery(assetId, FUNC));
+    const id2 = await toReadyForSign(delivery(assetId, OTHER));
+    const results = await Promise.all([sign(id1), sign(id2)]);
+    const active = await prisma.assetAssignment.count({ where: { assetId, endedAt: null } });
+    expect(active).toBe(1);
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+  });
+});
+
+describe('préstamo y devolución', () => {
+  it('préstamo genera plazo con alertas', async () => {
+    const assetId = await newAsset('SN-6');
+    const due = new Date(Date.now() + 7 * 864e5).toISOString();
+    const id = await toReadyForSign({ ...delivery(assetId), type: 'PRESTAMO_TEMPORAL', expectedReturnDate: due });
+    await sign(id);
+    const m = await http().get(`/api/v1/movements/${id}`).set(as(OPERATOR));
+    expect(m.body.case.deadlines).toHaveLength(1);
+    expect(m.body.case.deadlines[0].alertDaysBefore).toEqual([3, 1, 0]);
+  });
+
+  it('devolución deja el equipo EN_REVISION, impide reasignarlo y la revisión técnica lo habilita', async () => {
+    const assetId = await newAsset('SN-7');
+    await sign(await toReadyForSign(delivery(assetId)));
+
+    const ret = { type: 'DEVOLUCION', recipientRun: FUNC, items: [{ assetId, description: 'Notebook', condition: 'U' }] };
+    await sign(await toReadyForSign(ret));
+    let a = await http().get(`/api/v1/assets/${assetId}`).set(as(OPERATOR));
+    expect(a.body.operationalStatus).toBe('EN_REVISION');
+
+    // reasignación prematura bloqueada
+    expect((await http().post('/api/v1/movements').set(as(OPERATOR)).send(delivery(assetId, OTHER))).status).toBe(409);
+
+    const insp = await http().post(`/api/v1/assets/${assetId}/technical-inspections`).set(as(OPERATOR)).send({ classification: 'OPERATIVO', checklist: { pantalla: true } });
+    expect(insp.status).toBe(201);
+    a = await http().get(`/api/v1/assets/${assetId}`).set(as(OPERATOR));
+    expect(a.body.operationalStatus).toBe('DISPONIBLE');
+    expect((await http().post('/api/v1/movements').set(as(OPERATOR)).send(delivery(assetId, OTHER))).status).toBe(201);
+  });
+
+  it('faltante en devolución crea tarea de seguimiento y conserva la custodia', async () => {
+    const assetId = await newAsset('SN-8');
+    await sign(await toReadyForSign(delivery(assetId)));
+    const id = await toReadyForSign({ type: 'DEVOLUCION', recipientRun: FUNC, items: [{ assetId, description: 'Notebook', condition: 'U', missing: true }] });
+    await sign(id);
+    const m = await http().get(`/api/v1/movements/${id}`).set(as(OPERATOR));
+    expect(m.body.case.tasks).toHaveLength(1);
+    expect(await prisma.assetAssignment.count({ where: { assetId, endedAt: null } })).toBe(1);
+  });
+
+  it('clasificación de revisión solo aplica a equipos EN_REVISION', async () => {
+    const assetId = await newAsset('SN-9');
+    const r = await http().post(`/api/v1/assets/${assetId}/technical-inspections`).set(as(OPERATOR)).send({ classification: 'OPERATIVO' });
+    expect(r.status).toBe(409);
+  });
+});
+
+describe('documentos y privacidad', () => {
+  it('otro funcionario no ve ni descarga actas ajenas; el titular sí', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-10')));
+    const pv = await http().post(`/api/v1/movements/${id}/documents/preview`).set(as(OPERATOR));
+    expect((await http().get(`/api/v1/movements/${id}`).set(as(OTHER))).status).toBe(403);
+    expect((await http().get(`/api/v1/documents/${pv.body.id}/download`).set(as(OTHER))).status).toBe(403);
+    expect((await http().get(`/api/v1/documents/${pv.body.id}/download`).set(as(FUNC))).status).toBe(200);
+    const list = await http().get('/api/v1/movements').set(as(OTHER));
+    expect(list.body.data).toHaveLength(0);
+  });
+
+  it('detecta alteración del archivo almacenado (hash)', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-11')));
+    const pv = await http().post(`/api/v1/movements/${id}/documents/preview`).set(as(OPERATOR));
+    const doc = await prisma.document.findUniqueOrThrow({ where: { id: pv.body.id } });
+    const { promises: fs } = await import('node:fs');
+    const path = await import('node:path');
+    await fs.appendFile(path.resolve('./storage-test', doc.originalKey), 'x');
+    expect((await http().get(`/api/v1/documents/${doc.id}/download`).set(as(OPERATOR))).status).toBe(409);
+  });
+});
+
+describe('auditoría', () => {
+  it('registra eventos y es append-only', async () => {
+    await toReadyForSign(delivery(await newAsset('SN-12')));
+    const ev = await prisma.auditEvent.findMany();
+    expect(ev.map((e) => e.action)).toEqual(expect.arrayContaining(['asset.create', 'movement.create', 'movement.submit', 'movement.approve']));
+    await expect(prisma.auditEvent.updateMany({ data: { action: 'x' } })).rejects.toThrow();
+    await expect(prisma.auditEvent.deleteMany()).rejects.toThrow();
+  });
+  it('solo ADMIN_PLATAFORMA/AUDITOR consultan la auditoría', async () => {
+    expect((await http().get('/api/v1/audit/events').set(as(OPERATOR))).status).toBe(403);
+  });
+});
+
+describe('configuración', () => {
+  it('prohíbe modos de simulación en producción', () => {
+    const base = { NODE_ENV: 'production', DATABASE_URL: 'x', SESSION_SECRET: 'x'.repeat(40) };
+    expect(() => loadEnv({ ...base, IDENTITY_PROVIDER: 'dev' } as never)).toThrow();
+    expect(() => loadEnv({ ...base, IDENTITY_PROVIDER: 'claveunica', SIGNATURE_PROVIDER: 'mock' } as never)).toThrow();
+    expect(() => loadEnv({ ...base, IDENTITY_PROVIDER: 'claveunica', SIGNATURE_PROVIDER: 'firmagob', STORAGE_PROVIDER: 'local' } as never)).toThrow();
+  });
+});
