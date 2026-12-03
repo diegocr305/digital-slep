@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
@@ -18,6 +19,10 @@ const target = { target: 'http://localhost:3000', xfwd: true };
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    // La web consume el código fuente TypeScript de @slep/shared (ESM). El dist CommonJS es para la API.
+    alias: { '@slep/shared': fileURLToPath(new URL('../../packages/shared/src/index.ts', import.meta.url)) },
+  },
   server: {
     port: httpsHost ? 443 : 5173,
     strictPort: true,

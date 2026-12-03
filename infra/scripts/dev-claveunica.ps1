@@ -22,8 +22,8 @@ if ($cfg -notmatch [regex]::Escape("https://$host_/auth/claveunica/callback")) {
 
 & (Join-Path $PSScriptRoot 'db-start.ps1') 2>$null | Out-Null
 
-Write-Host "API:  http://localhost:3000 (nueva ventana)"
-Start-Process powershell -ArgumentList '-NoExit', '-Command', "cd '$root'; npm run build -w @slep/shared; npm run start:dev -w @slep/api" | Out-Null
+Write-Host "API:  se abre en otra ventana titulada 'SLEP Digital - API'. No la cierres mientras pruebas."
+Start-Process powershell -ArgumentList '-NoExit', '-Command', "`$Host.UI.RawUI.WindowTitle='SLEP Digital - API ($Ambiente) - no cerrar'; cd '$root'; npm run build -w @slep/shared; npm run start:dev -w @slep/api" | Out-Null
 
 $env:DEV_HTTPS_HOST = $host_
 $env:DEV_HTTPS_CERT = Join-Path $tools 'certs\digital-test.pem'
