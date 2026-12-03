@@ -19,13 +19,15 @@ const schema = z.object({
   CLAVEUNICA_LOGOUT_REDIRECT_URI: z.string().url().optional(),
   /** mock = simulación (solo dev/test) | disabled = sin firma electrónica, solo firma manuscrita digitalizada | firmagob */
   SIGNATURE_PROVIDER: z.enum(['mock', 'disabled', 'firmagob']).default('mock'),
-  FIRMAGOB_ENABLED: z.coerce.boolean().default(false),
+  FIRMAGOB_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
   STORAGE_LOCAL_DIR: z.string().default('./storage-dev'),
   /** Bucket privado de Lightsail (API compatible S3). Credenciales: cadena por defecto del SDK o claves de acceso. */
   S3_BUCKET: z.string().optional(),
   S3_REGION: z.string().default('us-east-1'),
   S3_ENDPOINT: z.string().url().optional(),
+  /** Solo para servicios compatibles que lo exigen (p. ej. MinIO en pruebas locales). Lightsail no lo necesita. */
+  S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   /** Tamaño máximo de PDF subido (firma manuscrita digitalizada). */

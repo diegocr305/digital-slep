@@ -1,0 +1,38 @@
+# Prueba LOCAL del stack de producción (no usar en el servidor).
+# Reemplaza la base administrada por PostgreSQL 18 (misma versión que slepv-pg-prod) y el bucket por un simulador S3.
+# Lo usa infra/scripts/local-stack-test.ps1.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${LT_SUPER_PW}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 30
+    networks: [internal]
+
+  # Simulador S3 (API compatible con el bucket de Lightsail). Crea el bucket al iniciar.
+  s3:
+    image: adobe/s3mock:latest
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: slep-localtest
+    networks: [internal]
+
+  api:
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ${LT_DIR}/rds-dummy.pem:/app/certs/rds-global-bundle.pem:ro
+
+  migrate:
+    volumes:
+      - ${LT_DIR}/rds-dummy.pem:/app/certs/rds-global-bundle.pem:ro
+
+  web:
+    ports: !override
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      - ${LT_DIR}/certs:/etc/nginx/certs:ro

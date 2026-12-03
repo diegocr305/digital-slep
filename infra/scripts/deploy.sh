@@ -51,6 +51,10 @@ echo "== Migraciones (forward-only)"
 docker run --rm --env-file "$BASE/.env.migrate" -v "$BASE/certs/rds-global-bundle.pem:/certs/rds-global-bundle.pem:ro" \
   -v "$APP/infra/sql:/sql:ro" "$PG_IMAGE" psql -v ON_ERROR_STOP=1 -q -f /sql/02-post-migracion.sql
 
+echo "== Preflight dentro del contenedor (base con el usuario de la aplicación y escritura/lectura en el bucket)"
+"${COMPOSE[@]}" run --rm --no-deps api node dist/scripts/preflight.js \
+  || fail "preflight con fallas (si falla el bucket por credenciales, ver docs/deployment.md paso 2.4)"
+
 echo "== Arranque"
 "${COMPOSE[@]}" up -d --no-build api web
 

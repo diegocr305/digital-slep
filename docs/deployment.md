@@ -139,5 +139,5 @@ Con el sitio publicado y las credenciales de producción configuradas, seguir `d
 | Scripts SQL de roles | Ejecutados en PostgreSQL 17 con un maestro no superusuario; privilegios verificados |
 | Scripts bash | Sintaxis (`bash -n`) |
 | API en modo producción | Arranque con ClaveÚnica, firma deshabilitada y bucket; cookie `Secure` detrás del proxy |
-| Imágenes Docker y Compose | **No construidas**: en este equipo no hay Docker. Se validan en el primer despliegue |
-| Acceso al bucket desde contenedores | **Por verificar** en la instancia (paso 2.4) |
+| Imágenes Docker y Compose | Construidas y probadas de extremo a extremo con `infra/scripts/local-stack-test.ps1`: PostgreSQL 18.7 con maestro no superusuario, scripts SQL, migraciones, preflight, primer administrador, healthchecks, Nginx (redirecciones, cabeceras, cookie `Secure`) y endurecimiento del contenedor (22 de 22 OK). En reposo: API 57 MB, Nginx 9 MB |
+| Acceso al bucket desde contenedores | Probado contra un simulador S3. En la instancia lo verifica `preflight.js` durante `deploy.sh`, antes de arrancar |
