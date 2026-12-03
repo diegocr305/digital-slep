@@ -44,7 +44,7 @@ npm test                              # shared (vitest) + API e2e contra la BD s
 npm run test -w @slep/web             # componentes
 ```
 
-La suite e2e usa la base `slep_digital_test` (crear con `CREATE DATABASE slep_digital_test` y `prisma migrate deploy` con su `DATABASE_URL`). Cubre: acceso 401/403, validación, inventario único, acta PDF con hash verificable, firma simulada, idempotencia, concurrencia de custodia, préstamo con alertas, devolución con revisión técnica, faltantes, privacidad de actas, detección de alteración de archivos, auditoría append-only y configuración de producción.
+Antes de la primera ejecución: `copy apps\api\.env.test.example apps\api\.env.test` y completar `TEST_DATABASE_URL` (no se versiona). La suite e2e usa la base `slep_digital_test` (crear con `CREATE DATABASE slep_digital_test` y `prisma migrate deploy` con su `DATABASE_URL`). Cubre: acceso 401/403, validación, inventario único, acta PDF con hash verificable, firma simulada, idempotencia, concurrencia de custodia, préstamo con alertas, devolución con revisión técnica, faltantes, privacidad de actas, detección de alteración de archivos, auditoría append-only y configuración de producción.
 
 ## Estructura
 

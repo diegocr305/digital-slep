@@ -1,5 +1,10 @@
 import swc from 'unplugin-swc';
+import { existsSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
+
+// Credenciales de la base de pruebas: fuera del repositorio, en apps/api/.env.test (ver .env.test.example).
+if (existsSync('.env.test')) process.loadEnvFile('.env.test');
+if (!process.env.TEST_DATABASE_URL) throw new Error('Defina TEST_DATABASE_URL en apps/api/.env.test (ver .env.test.example)');
 
 export default defineConfig({
   test: {
@@ -12,7 +17,7 @@ export default defineConfig({
       NODE_ENV: 'test',
       // Fijado explícitamente: las pruebas no deben depender del .env local (Prisma lo carga al importar).
       APP_BASE_URL: 'http://127.0.0.1',
-      DATABASE_URL: 'postgresql://slep_app:dev_app_only@localhost:5433/slep_digital_test?schema=public',
+      DATABASE_URL: process.env.TEST_DATABASE_URL,
       SESSION_SECRET: 'test-only-secret-0123456789abcdef0123456789',
       IDENTITY_PROVIDER: 'dev',
       SIGNATURE_PROVIDER: 'mock',
