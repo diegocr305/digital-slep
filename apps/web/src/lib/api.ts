@@ -2,6 +2,8 @@
  * Cliente de API. Con ClaveÚnica la identidad viaja en la cookie de sesión HttpOnly (el frontend no la ve).
  * En modo de desarrollo "dev" se usa la cabecera x-dev-run, que el backend ignora en modo claveunica.
  */
+import { useQuery } from '@tanstack/react-query';
+
 const KEY = 'slep.dev.run';
 /** Debe coincidir con CSRF_HEADER / CSRF_VALUE del backend (apps/api/src/app.setup.ts). */
 export const CSRF_HEADERS = { 'x-requested-with': 'slep-digital' };
@@ -12,19 +14,35 @@ export const devSession = {
   clear: () => sessionStorage.removeItem(KEY),
 };
 
+export interface ApiIssue { path: string; message: string }
 export class ApiError extends Error {
-  constructor(public status: number, public body: { code?: string; message?: string; issues?: { path: string; message: string }[] }) {
-    super(body?.message ?? `Error ${status}`);
+  constructor(public status: number, public body: { code?: string; message?: string | string[]; issues?: ApiIssue[]; [k: string]: unknown }) {
+    super(Array.isArray(body?.message) ? body.message.join('; ') : (body?.message ?? `Error ${status}`));
   }
 }
 
-async function request<T>(url: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+/** Mensaje legible para mostrar al usuario a partir de cualquier error de la API. */
+export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.body.issues?.length) return e.body.issues.map((i) => i.message).join('; ');
+    if (e.status === 413) return 'El archivo supera el tamaño máximo permitido.';
+    if (e.status === 403) return 'No tiene permisos para esta acción.';
+    return e.message;
+  }
+  return 'Ocurrió un error inesperado. Intente nuevamente.';
+}
+
+function headersFor(init: RequestInit & { json?: unknown }) {
   const headers = new Headers(init.headers);
   for (const [k, v] of Object.entries(CSRF_HEADERS)) headers.set(k, v);
   const run = import.meta.env.DEV ? devSession.get() : null;
   if (run) headers.set('x-dev-run', run);
   if (init.json !== undefined) headers.set('content-type', 'application/json');
-  const res = await fetch(url, { ...init, headers, body: init.json !== undefined ? JSON.stringify(init.json) : init.body, credentials: 'same-origin' });
+  return headers;
+}
+
+async function request<T>(url: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const res = await fetch(url, { ...init, headers: headersFor(init), body: init.json !== undefined ? JSON.stringify(init.json) : init.body, credentials: 'same-origin' });
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
   return res.json() as Promise<T>;
 }
@@ -32,5 +50,34 @@ async function request<T>(url: string, init: RequestInit & { json?: unknown } = 
 export const api = <T>(path: string, init?: RequestInit & { json?: unknown }) => request<T>(`/api/v1${path}`, init);
 export const authApi = <T>(path: string, init?: RequestInit & { json?: unknown }) => request<T>(`/auth${path}`, init);
 
+/** Envía un archivo como multipart/form-data (campo "file"). */
+export function upload<T>(path: string, file: File, query = '') {
+  const form = new FormData();
+  form.append('file', file);
+  return api<T>(`${path}${query}`, { method: 'POST', body: form });
+}
+
+/** Descarga un PDF autorizado y lo guarda con el nombre indicado. */
+export async function downloadDocument(documentId: string, signed: boolean, filename: string) {
+  const res = await fetch(`/api/v1/documents/${documentId}/download${signed ? '?signed=true' : ''}`, { headers: headersFor({}), credentials: 'same-origin' });
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export interface Me { id: string; run: string; fullName: string; roles: string[] }
 export interface AuthConfig { identityProvider: 'dev' | 'claveunica'; claveunicaEnv: 'sandbox' | 'qa' | 'production' | null }
+export interface AppConfig { signature: { provider: 'MOCK' | 'FIRMAGOB' | 'DISABLED'; enabled: boolean; legallyValid: boolean } }
+
+export const useAppConfig = () => useQuery({ queryKey: ['app-config'], queryFn: () => api<AppConfig>('/config'), staleTime: 5 * 60_000 });
+
+export const TI_STAFF = ['ADMIN_PLATAFORMA', 'ADMIN_TI', 'OPERADOR_TI'];
+export const TI_ADMINS = ['ADMIN_PLATAFORMA', 'ADMIN_TI'];
+export const READ_ALL = [...TI_STAFF, 'AUDITOR', 'CONSULTA_SERVICIOS_GENERALES'];
+export const hasAny = (me: Me | null, roles: string[]) => !!me?.roles.some((r) => roles.includes(r));

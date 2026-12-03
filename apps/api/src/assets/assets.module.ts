@@ -23,11 +23,12 @@ const updateAsset = assetBase.partial();
 export class AssetsService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
-  async list(q: { query?: string; status?: string; page?: number; pageSize?: number }) {
+  async list(q: { query?: string; status?: string; custodianId?: string; page?: number; pageSize?: number }) {
     const page = Math.max(1, Number(q.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(q.pageSize) || 25));
     const where: Prisma.AssetWhereInput = {};
     if (q.status) where.operationalStatus = q.status;
+    if (q.custodianId) where.assignments = { some: { endedAt: null, userId: q.custodianId } };
     if (q.query) {
       where.OR = [
         { serial: { contains: q.query, mode: 'insensitive' } },
@@ -92,7 +93,7 @@ export class AssetsController {
   constructor(private readonly svc: AssetsService) {}
 
   @Get() @Roles(...READ_ALL)
-  list(@Query() q: { query?: string; status?: string; page?: number; pageSize?: number }) {
+  list(@Query() q: { query?: string; status?: string; custodianId?: string; page?: number; pageSize?: number }) {
     return this.svc.list(q);
   }
   @Post() @Roles(...TI_STAFF)

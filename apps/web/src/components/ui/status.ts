@@ -1,0 +1,41 @@
+/** Nombres legibles y tono visual de los estados. El estado siempre se muestra con texto, no solo con color. */
+export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+
+export const STATUS: Record<string, { label: string; tone: Tone }> = {
+  // Activos
+  DISPONIBLE: { label: 'Disponible', tone: 'success' },
+  ASIGNADO: { label: 'Asignado', tone: 'info' },
+  EN_REVISION: { label: 'En revisión', tone: 'warning' },
+  EN_REPARACION: { label: 'En reparación', tone: 'warning' },
+  NO_OPERATIVO: { label: 'No operativo', tone: 'danger' },
+  BAJA: { label: 'Baja', tone: 'neutral' },
+  PENDIENTE_CONCILIACION: { label: 'Pendiente de conciliación', tone: 'warning' },
+  CONCILIADO: { label: 'Conciliado', tone: 'success' },
+  OBSERVADO: { label: 'Observado', tone: 'warning' },
+  // Movimientos
+  BORRADOR: { label: 'Borrador', tone: 'neutral' },
+  LISTO_PARA_FIRMA: { label: 'Listo para firma', tone: 'info' },
+  FIRMA_EN_PROCESO: { label: 'Firma en proceso', tone: 'info' },
+  FIRMADO: { label: 'Firmado', tone: 'success' },
+  CERRADO: { label: 'Cerrado', tone: 'neutral' },
+  RECHAZADO: { label: 'Rechazado', tone: 'danger' },
+  ANULADO: { label: 'Anulado', tone: 'danger' },
+  INCIDENCIA_FIRMA: { label: 'Incidencia de firma', tone: 'danger' },
+  // Documentos / firma
+  PRELIMINAR: { label: 'Preliminar', tone: 'neutral' },
+  FINAL: { label: 'Final', tone: 'info' },
+  NO_REQUERIDA: { label: 'Sin firma (borrador)', tone: 'neutral' },
+  PENDIENTE: { label: 'Pendiente', tone: 'warning' },
+  EN_PROCESO: { label: 'En proceso', tone: 'info' },
+  PENDIENTE_FIRMA_MANUSCRITA: { label: 'Pendiente de firma manuscrita', tone: 'warning' },
+  FIRMA_MANUSCRITA: { label: 'Firma manuscrita digitalizada', tone: 'success' },
+  SIMULADO: { label: 'Simulación (sin validez)', tone: 'warning' },
+  ERROR: { label: 'Error', tone: 'danger' },
+  // Tareas
+  EN_CURSO: { label: 'En curso', tone: 'info' },
+  COMPLETADA: { label: 'Completada', tone: 'success' },
+  VIGENTE: { label: 'Vigente', tone: 'info' },
+  VENCIDO: { label: 'Vencido', tone: 'danger' },
+};
+
+export const statusLabel = (s: string) => STATUS[s]?.label ?? s.replaceAll('_', ' ').toLowerCase();

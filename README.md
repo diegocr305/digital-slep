@@ -9,9 +9,9 @@ Plataforma institucional modular. Primer módulo: Gestión de Equipamiento Tecno
 | Núcleo común (casos, tareas, plazos, documentos, firma, auditoría) | Esquema creado. Solo se usa lo que necesita Equipamiento. |
 | Equipamiento: activos, movimientos, acta PDF, devolución, revisión técnica | Implementado con datos ficticios |
 | Identidad | ClaveÚnica (OIDC) implementado y probado con el servicio simulado; falta probar con credenciales sandbox. Modo `dev` (cabecera `x-dev-run`) solo para desarrollo. Ver `docs/claveunica-certificacion.md` |
-| Firma | `MockSignatureProvider` (resultado `SIMULADO`, sin validez). FirmaGob: pendiente de credenciales |
-| Almacenamiento | `LocalDevStorage`. Bucket Lightsail: no creado |
-| Despliegue en AWS | No realizado |
+| Firma | Producción: `SIGNATURE_PROVIDER=disabled` con firma manuscrita digitalizada (acta final, firma en papel, escaneo). Desarrollo: `mock` (`SIMULADO`, sin validez). FirmaGob: pendiente de credenciales |
+| Almacenamiento | `S3CompatibleStorage` (bucket Lightsail privado) en producción, `LocalDevStorage` en desarrollo. Bucket: por crear |
+| Despliegue en AWS | Archivos listos (Docker Compose, Nginx, respaldos, roles SQL): ver `docs/deployment.md`. No realizado |
 
 El sistema no muestra ningún documento como `FIRMADO` por una simulación, y `loadEnv` rechaza al iniciar los modos de simulación en `production`.
 

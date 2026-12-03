@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Breadcrumb, DataTable, FormField, StatusChip } from '../../components/ui';
 import { api } from '../../lib/api';
 
@@ -9,9 +10,11 @@ interface Asset {
 }
 
 export function AssetsPage() {
+  const [params] = useSearchParams();
+  const status = params.get('status') ?? '';
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const q = useQuery({ queryKey: ['assets', query, page], queryFn: () => api<{ total: number; pageSize: number; data: Asset[] }>(`/assets?query=${encodeURIComponent(query)}&page=${page}`) });
+  const q = useQuery({ queryKey: ['assets', query, status, page], queryFn: () => api<{ total: number; pageSize: number; data: Asset[] }>(`/assets?query=${encodeURIComponent(query)}&status=${status}&page=${page}`) });
 
   return (
     <>

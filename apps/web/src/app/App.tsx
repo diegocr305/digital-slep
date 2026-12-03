@@ -1,38 +1,49 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
-import { AppHeader, EmptyState, Sidebar } from '../components/ui';
+import { Alert, AppHeader, EmptyState, Sidebar } from '../components/ui';
+import { UsersPage } from '../features/admin/UsersPage';
 import { AssetsPage } from '../features/assets/AssetsPage';
 import { AuthProvider, LoginPage, RequireAuth, useMe } from '../features/auth/auth';
+import { HomePage } from '../features/home/HomePage';
+import { MovementDetailPage } from '../features/movements/MovementDetailPage';
 import { MovementsPage } from '../features/movements/MovementsPage';
 import { NewMovementPage } from '../features/movements/NewMovementPage';
+import { ReturnsPage } from '../features/returns/ReturnsPage';
+import { READ_ALL, TI_STAFF, hasAny } from '../lib/api';
 
-const NAV = [
+/** Menú según rol. La autorización real la hace el servidor; esto solo evita mostrar opciones no disponibles. */
+const NAV: { to: string; label: string; roles?: string[] }[] = [
   { to: '/inicio', label: 'Inicio' },
-  { to: '/equipamiento', label: 'Equipamiento' },
-  { to: '/equipamiento/activos', label: 'Activos' },
+  { to: '/equipamiento/activos', label: 'Activos', roles: READ_ALL },
   { to: '/equipamiento/movimientos', label: 'Movimientos y actas' },
-  { to: '/equipamiento/devoluciones', label: 'Devoluciones' },
-  { to: '/administracion/usuarios', label: 'Administración' },
-  { to: '/auditoria', label: 'Auditoría' },
+  { to: '/equipamiento/devoluciones', label: 'Devoluciones', roles: TI_STAFF },
+  { to: '/administracion/usuarios', label: 'Usuarios', roles: ['ADMIN_PLATAFORMA'] },
+  { to: '/auditoria', label: 'Auditoría', roles: ['ADMIN_PLATAFORMA', 'AUDITOR'] },
 ];
 
 function Shell() {
   const { me, logout } = useMe();
   const [open, setOpen] = useState(false);
+  const items = NAV.filter((n) => !n.roles || hasAny(me, n.roles));
   return (
     <>
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
       <AppHeader userName={me?.fullName} onLogout={logout} onMenu={() => setOpen(!open)} />
       <div className="flex flex-col gap-4 p-4 md:flex-row">
-        <Sidebar items={NAV} open={open} onClose={() => setOpen(false)} />
+        <Sidebar items={items} open={open} onClose={() => setOpen(false)} />
         <main id="contenido" className="min-w-0 flex-1"><Outlet /></main>
       </div>
     </>
   );
 }
 
-const Pending = ({ title }: { title: string }): ReactNode => (
+function RequireRole({ roles, children }: { roles: string[]; children: ReactNode }) {
+  const { me } = useMe();
+  return hasAny(me, roles) ? <>{children}</> : <Alert tone="warning">No tiene permisos para acceder a esta sección.</Alert>;
+}
+
+const Pending = ({ title }: { title: string }) => (
   <>
     <h1 className="mb-4 text-2xl font-bold text-[var(--color-ink)]">{title}</h1>
     <EmptyState title="Pantalla pendiente">Se implementa en una fase posterior.</EmptyState>
@@ -40,7 +51,7 @@ const Pending = ({ title }: { title: string }): ReactNode => (
 );
 
 export function App() {
-  const [qc] = useState(() => new QueryClient());
+  const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } }));
   return (
     <QueryClientProvider client={qc}>
       <BrowserRouter>
@@ -49,14 +60,16 @@ export function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route element={<RequireAuth><Shell /></RequireAuth>}>
               <Route index element={<Navigate to="/inicio" replace />} />
-              <Route path="/inicio" element={<Pending title="Inicio" />} />
-              <Route path="/equipamiento" element={<Navigate to="/equipamiento/activos" replace />} />
-              <Route path="/equipamiento/activos" element={<AssetsPage />} />
+              <Route path="/inicio" element={<HomePage />} />
+              <Route path="/equipamiento" element={<Navigate to="/equipamiento/movimientos" replace />} />
+              <Route path="/equipamiento/activos" element={<RequireRole roles={READ_ALL}><AssetsPage /></RequireRole>} />
               <Route path="/equipamiento/movimientos" element={<MovementsPage />} />
-              <Route path="/equipamiento/movimientos/nuevo" element={<NewMovementPage />} />
-              <Route path="/equipamiento/devoluciones" element={<Pending title="Devoluciones" />} />
-              <Route path="/administracion/usuarios" element={<Pending title="Usuarios" />} />
-              <Route path="/auditoria" element={<Pending title="Auditoría" />} />
+              <Route path="/equipamiento/movimientos/nuevo" element={<RequireRole roles={TI_STAFF}><NewMovementPage /></RequireRole>} />
+              <Route path="/equipamiento/movimientos/:id" element={<MovementDetailPage />} />
+              <Route path="/equipamiento/devoluciones" element={<RequireRole roles={TI_STAFF}><ReturnsPage /></RequireRole>} />
+              <Route path="/administracion/usuarios" element={<RequireRole roles={['ADMIN_PLATAFORMA']}><UsersPage /></RequireRole>} />
+              <Route path="/auditoria" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'AUDITOR']}><Pending title="Auditoría" /></RequireRole>} />
+              <Route path="*" element={<EmptyState title="Página no encontrada" />} />
             </Route>
           </Routes>
         </AuthProvider>

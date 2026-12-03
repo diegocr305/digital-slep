@@ -310,6 +310,38 @@ describe('firma manuscrita digitalizada', () => {
   });
 });
 
+describe('inicio y consultas de apoyo', () => {
+  it('panel institucional para TI y personal para el funcionario', async () => {
+    const assetId = await newAsset('SN-D1');
+    await sign(await toReadyForSign(delivery(assetId)));
+    const due = new Date(Date.now() + 2 * 864e5).toISOString();
+    await sign(await toReadyForSign({ ...delivery(await newAsset('SN-D2')), type: 'PRESTAMO_TEMPORAL', expectedReturnDate: due }));
+    await http().post('/api/v1/movements').set(as(OPERATOR)).send(delivery(await newAsset('SN-D3')));
+
+    const ti = await http().get('/api/v1/dashboard').set(as(OPERATOR));
+    expect(ti.body.scope).toBe('institucional');
+    expect(ti.body.assets.byStatus).toMatchObject({ ASIGNADO: 2, DISPONIBLE: 1 });
+    expect(ti.body.movements.pendingByStatus).toMatchObject({ BORRADOR: 1 });
+    expect(ti.body.loans.dueSoon).toHaveLength(1);
+
+    const f = await http().get('/api/v1/dashboard').set(as(FUNC));
+    expect(f.body.scope).toBe('personal');
+    expect(f.body.assets).toBeUndefined();
+    expect(f.body.mine.assets).toHaveLength(2);
+  });
+
+  it('filtra activos por custodio y busca funcionarios por nombre o RUN', async () => {
+    const assetId = await newAsset('SN-C1');
+    await newAsset('SN-C2');
+    await sign(await toReadyForSign(delivery(assetId)));
+    const funcId = (await prisma.user.findUniqueOrThrow({ where: { run: FUNC } })).id;
+    const r = await http().get(`/api/v1/assets?custodianId=${funcId}`).set(as(OPERATOR));
+    expect(r.body.data.map((a: { serial: string }) => a.serial)).toEqual(['SN-C1']);
+    expect((await http().get('/api/v1/users?query=funcionaria').set(as(OPERATOR))).body).toHaveLength(1);
+    expect((await http().get(`/api/v1/users?query=${FUNC}`).set(as(OPERATOR))).body[0].run).toBe(FUNC);
+  });
+});
+
 describe('CSRF', () => {
   it('rechaza operaciones de escritura sin la cabecera propia del frontend (403)', async () => {
     const r = await http().post('/api/v1/assets').set('x-dev-run', OPERATOR).send({ category: 'MONITOR' });

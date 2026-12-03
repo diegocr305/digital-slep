@@ -12,7 +12,7 @@ describe('componentes base', () => {
 
   it('StatusChip muestra texto, no solo color', () => {
     render(<StatusChip status="EN_REVISION" />);
-    expect(screen.getByText('EN REVISION')).toBeInTheDocument();
+    expect(screen.getByText('En revisión')).toBeInTheDocument();
   });
 
   it('DataTable usa caption y encabezados con scope', () => {

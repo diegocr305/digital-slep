@@ -22,7 +22,7 @@ export function MovementsPage() {
           rows={q.data.data}
           rowKey={(m) => m.id}
           columns={[
-            { header: 'Tipo', cell: (m) => MOVEMENT_TYPE_LABEL[m.type] },
+            { header: 'Tipo', cell: (m) => <Link className="underline" to={`/equipamiento/movimientos/${m.id}`}>{MOVEMENT_TYPE_LABEL[m.type]}</Link> },
             { header: 'Funcionario', cell: (m) => m.recipientName },
             { header: 'Ítems', cell: (m) => m.items.length },
             { header: 'Estado', cell: (m) => <StatusChip status={m.status} /> },

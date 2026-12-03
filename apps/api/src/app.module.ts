@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Module } from '@nestjs/common';
+import { Controller, Get, Inject, Module, Query } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AssetsModule } from './assets/assets.module';
 import { AuditModule } from './audit/audit.service';
@@ -8,6 +8,7 @@ import { MovementsModule } from './movements/movements.module';
 import { PrismaModule, PrismaService } from './prisma/prisma.service';
 import { SIGNATURE_PROVIDER, SignatureModule, SignatureProvider } from './signatures/signature.provider';
 import { UsersModule } from './users/users.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { StorageModule } from './storage/storage';
 
 @Controller()
@@ -31,8 +32,10 @@ export class CoreController {
   }
 
   @Get('api/v1/users') @Roles(...READ_ALL)
-  users() {
-    return this.prisma.user.findMany({ where: { active: true }, select: { id: true, run: true, fullName: true, email: true, position: true }, orderBy: { fullName: 'asc' }, take: 200 });
+  users(@Query('query') query?: string) {
+    const s = query?.trim();
+    const where = { active: true, ...(s ? { OR: [{ fullName: { contains: s, mode: 'insensitive' as const } }, { run: { contains: s.replace(/\./g, '').toUpperCase() } }] } : {}) };
+    return this.prisma.user.findMany({ where, select: { id: true, run: true, fullName: true, email: true, position: true }, orderBy: { fullName: 'asc' }, take: 200 });
   }
 
   @Get('api/v1/audit/events') @Roles('ADMIN_PLATAFORMA', 'AUDITOR')
@@ -42,7 +45,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule],
+  imports: [PrismaModule, AuditModule, AuthModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule, DashboardModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })
