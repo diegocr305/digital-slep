@@ -130,7 +130,15 @@ export class MovementsService {
   observe(id: string, actor: AuthUser) {
     return this.transition(id, ['EN_REVISION', 'LISTO_PARA_FIRMA'], 'OBSERVADO', actor, 'movement.observe');
   }
-  cancel(id: string, actor: AuthUser) {
+  async cancel(id: string, actor: AuthUser) {
+    const m = await this.prisma.movement.findUnique({ where: { id } });
+    if (m?.status === 'FIRMA_EN_PROCESO') {
+      // Solo se puede anular si espera una firma manuscrita (no hay solicitud abierta con un proveedor de firma).
+      const doc = await this.prisma.document.findFirst({ where: { caseId: m.caseId }, orderBy: { version: 'desc' } });
+      if (doc?.signatureStatus !== 'PENDIENTE_FIRMA_MANUSCRITA') throw new ConflictException('Hay una firma electrónica en curso; no se puede anular');
+      await this.prisma.document.update({ where: { id: doc.id }, data: { signatureStatus: 'ANULADO' } });
+      return this.transition(id, ['FIRMA_EN_PROCESO'], 'ANULADO', actor, 'movement.cancel');
+    }
     return this.transition(id, ['BORRADOR', 'EN_REVISION', 'LISTO_PARA_FIRMA', 'OBSERVADO', 'INCIDENCIA_FIRMA'], 'ANULADO', actor, 'movement.cancel');
   }
   close(id: string, actor: AuthUser) {
@@ -198,6 +206,9 @@ export class MovementsService {
   async sign(id: string, actor: AuthUser, idempotencyKey: string) {
     const m0 = await this.prisma.movement.findUnique({ where: { id }, include: { operator: true } });
     if (!m0) throw new NotFoundException();
+    if (!this.signer.enabled) {
+      throw new ConflictException({ code: 'FIRMA_ELECTRONICA_NO_HABILITADA', message: 'La firma electrónica está pendiente de integración. Use el flujo de firma manuscrita.' });
+    }
     const prior = await this.prisma.signatureRequest.findUnique({ where: { idempotencyKey } });
     if (prior) return prior;
     if (m0.status !== 'LISTO_PARA_FIRMA') throw new ConflictException(`El movimiento debe estar LISTO_PARA_FIRMA (actual: ${m0.status})`);
@@ -249,6 +260,53 @@ export class MovementsService {
       await this.audit.record({ actorId: actor.id, action: 'signature.complete', entity: 'Document', entityId: doc.id, diff: { provider: this.signer.name, status: sigStatus } }, tx);
     });
     return this.prisma.signatureRequest.findUnique({ where: { id: request.id } });
+  }
+
+  // ---------- firma manuscrita digitalizada ----------
+
+  /**
+   * Paso 1: genera el acta FINAL (sin marca de agua) para imprimir y firmar a mano.
+   * El documento queda congelado: cambios posteriores exigen anular y crear un nuevo movimiento.
+   */
+  async finalizeForManualSignature(id: string, actor: AuthUser) {
+    const m0 = await this.prisma.movement.findUnique({ where: { id } });
+    if (!m0) throw new NotFoundException();
+    if (m0.status !== 'LISTO_PARA_FIRMA') throw new ConflictException(`El movimiento debe estar LISTO_PARA_FIRMA (actual: ${m0.status})`);
+    const version = await this.nextVersion(m0.caseId);
+    const { m, pdf } = await this.buildPdf(id, null, version);
+    const obj = await this.storage.put(this.keyFor(m, version, 'acta-original.pdf'), pdf, 'application/pdf');
+    const doc = await this.prisma.$transaction(async (tx) => {
+      const d = await tx.document.create({
+        data: {
+          caseId: m.caseId, version, templateName: ACTA_TEMPLATE.name, templateVersion: ACTA_TEMPLATE.version, status: 'FINAL',
+          originalKey: obj.key, originalSha256: obj.sha256, signatureStatus: 'PENDIENTE_FIRMA_MANUSCRITA', createdById: actor.id,
+        },
+      });
+      await tx.movement.update({ where: { id }, data: { status: 'FIRMA_EN_PROCESO' } });
+      await tx.case.update({ where: { id: m.caseId }, data: { status: 'FIRMA_EN_PROCESO' } });
+      await this.audit.record({ actorId: actor.id, action: 'document.finalize_manual', entity: 'Document', entityId: d.id, diff: { sha256: obj.sha256 } }, tx);
+      return d;
+    });
+    return { id: doc.id, version, sha256: obj.sha256 };
+  }
+
+  /** Paso 2: recibe el PDF escaneado con las firmas manuscritas y aplica los efectos de custodia. */
+  async uploadManualSignature(id: string, actor: AuthUser, file: Buffer | undefined) {
+    if (!file?.length) throw new BadRequestException('Adjunte el PDF escaneado del acta firmada');
+    if (file.subarray(0, 5).toString('latin1') !== '%PDF-') throw new BadRequestException('El archivo debe ser un PDF');
+    const m = await this.prisma.movement.findUnique({ where: { id } });
+    if (!m) throw new NotFoundException();
+    if (m.status !== 'FIRMA_EN_PROCESO') throw new ConflictException(`El movimiento debe estar FIRMA_EN_PROCESO (actual: ${m.status})`);
+    const doc = await this.prisma.document.findFirst({ where: { caseId: m.caseId }, orderBy: { version: 'desc' } });
+    if (!doc || doc.signatureStatus !== 'PENDIENTE_FIRMA_MANUSCRITA') throw new ConflictException('No hay un acta final pendiente de firma manuscrita');
+
+    const signed = await this.storage.put(this.keyFor(m, doc.version, 'acta-firmada-manuscrita.pdf'), file, 'application/pdf');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.document.update({ where: { id: doc.id }, data: { status: 'FIRMADO', signatureStatus: 'FIRMA_MANUSCRITA', signedKey: signed.key, signedSha256: signed.sha256 } });
+      await this.applySignedMovement(tx, id);
+      await this.audit.record({ actorId: actor.id, action: 'signature.manual_upload', entity: 'Document', entityId: doc.id, diff: { sha256: signed.sha256, bytes: file.length } }, tx);
+    });
+    return this.prisma.document.findUnique({ where: { id: doc.id }, select: { id: true, version: true, status: true, signatureStatus: true, signedSha256: true } });
   }
 
   /** Efectos de custodia tras la firma. Reutiliza el índice único parcial como defensa ante concurrencia. */

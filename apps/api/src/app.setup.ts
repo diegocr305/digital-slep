@@ -5,6 +5,7 @@ import session from 'express-session';
 import helmet from 'helmet';
 import { Pool } from 'pg';
 import { Env } from './config/env';
+import { pgPoolConfig } from './config/pg-pool';
 
 declare module 'express-session' {
   interface SessionData {
@@ -30,7 +31,7 @@ export function configureApp(app: INestApplication, env: Env) {
   app.use(helmet());
 
   const PgStore = connectPgSimple(session);
-  const pool = new Pool({ connectionString: env.DATABASE_URL, max: 3 });
+  const pool = new Pool(pgPoolConfig(env.DATABASE_URL, env.DATABASE_CA_FILE));
   app.use(
     session({
       name: SESSION_COOKIE,

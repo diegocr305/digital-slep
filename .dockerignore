@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+**/storage-dev
+**/storage-test
+**/*.log
+.git
+docs
+infra/compose
+infra/scripts
+infra/sql

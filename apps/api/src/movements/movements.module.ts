@@ -1,6 +1,7 @@
 import {
-  Body, ConflictException, Controller, Get, Header, Headers, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res,
+  Body, ConflictException, Controller, Get, Header, Headers, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { createMovementSchema } from '@slep/shared';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -57,6 +58,18 @@ export class MovementsController {
     return this.svc.preview(id, u);
   }
 
+  /** Firma manuscrita, paso 1: genera el acta final para imprimir y firmar. */
+  @Post(':id/documents/finalize') @Roles(...TI_STAFF)
+  finalize(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.finalizeForManualSignature(id, u);
+  }
+
+  /** Firma manuscrita, paso 2: sube el PDF escaneado con las firmas (campo multipart "file"). */
+  @Post(':id/documents/signed-scan') @Roles(...TI_STAFF)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: Number(process.env.UPLOAD_MAX_MB ?? 10) * 1024 * 1024, files: 1 } }))
+  uploadSigned(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @UploadedFile() file?: Express.Multer.File) {
+    return this.svc.uploadManualSignature(id, u, file?.buffer);
+  }
   /** Inicia la firma con el proveedor configurado (en dev/test es una simulación sin validez). */
   @Post(':id/signatures') @Roles(...TI_STAFF)
   sign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Headers('idempotency-key') key?: string) {

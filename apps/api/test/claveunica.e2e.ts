@@ -222,6 +222,6 @@ describe('modo claveunica', () => {
     expect(() => loadEnv(full as never)).not.toThrow();
     expect(() => loadEnv({ ...full, CLAVEUNICA_REDIRECT_URI: 'https://x.gob.cl/cb?a=1' } as never)).toThrow(/query/);
     expect(() => loadEnv({ ...full, CLAVEUNICA_REDIRECT_URI: 'https://10.0.0.1/cb' } as never)).toThrow(/IP/);
-    expect(() => loadEnv({ ...full, NODE_ENV: 'production', SIGNATURE_PROVIDER: 'firmagob', STORAGE_PROVIDER: 's3', APP_BASE_URL: 'https://x.gob.cl', CLAVEUNICA_REDIRECT_URI: 'http://x.gob.cl/cb' } as never)).toThrow(/HTTPS/);
+    expect(() => loadEnv({ ...full, NODE_ENV: 'production', SIGNATURE_PROVIDER: 'firmagob', STORAGE_PROVIDER: 's3', S3_BUCKET: 'b', APP_BASE_URL: 'https://x.gob.cl', CLAVEUNICA_REDIRECT_URI: 'http://x.gob.cl/cb' } as never)).toThrow(/HTTPS/);
   });
 });

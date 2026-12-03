@@ -242,6 +242,74 @@ describe('auditoría', () => {
   });
 });
 
+describe('firma manuscrita digitalizada', () => {
+  const fakeScan = Buffer.from('%PDF-1.4\n% acta escaneada de prueba\n%%EOF\n');
+
+  it('finaliza, recibe el escaneo firmado, aplica custodia y guarda el firmado aparte con hash', async () => {
+    const assetId = await newAsset('SN-M1');
+    const id = await toReadyForSign(delivery(assetId));
+
+    const fin = await http().post(`/api/v1/movements/${id}/documents/finalize`).set(as(OPERATOR));
+    expect(fin.status).toBe(201);
+    let m = await http().get(`/api/v1/movements/${id}`).set(as(OPERATOR));
+    expect(m.body.status).toBe('FIRMA_EN_PROCESO');
+    expect(m.body.case.documents.at(-1).signatureStatus).toBe('PENDIENTE_FIRMA_MANUSCRITA');
+    // la custodia todavía no cambia
+    expect((await http().get(`/api/v1/assets/${assetId}`).set(as(OPERATOR))).body.operationalStatus).toBe('DISPONIBLE');
+
+    const notPdf = await http().post(`/api/v1/movements/${id}/documents/signed-scan`).set(as(OPERATOR)).attach('file', Buffer.from('hola'), 'acta.pdf');
+    expect(notPdf.status).toBe(400);
+
+    const up = await http().post(`/api/v1/movements/${id}/documents/signed-scan`).set(as(OPERATOR)).attach('file', fakeScan, { filename: 'acta.pdf', contentType: 'application/pdf' });
+    expect(up.status).toBe(201);
+    expect(up.body.signatureStatus).toBe('FIRMA_MANUSCRITA');
+    expect(up.body.signatureStatus).not.toBe('FIRMADO');
+
+    m = await http().get(`/api/v1/movements/${id}`).set(as(OPERATOR));
+    expect(m.body.status).toBe('FIRMADO');
+    expect((await http().get(`/api/v1/assets/${assetId}`).set(as(OPERATOR))).body.operationalStatus).toBe('ASIGNADO');
+
+    const dl = await http().get(`/api/v1/documents/${fin.body.id}/download?signed=true`).set(as(OPERATOR)).buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    expect(dl.status).toBe(200);
+    expect(Buffer.compare(dl.body as Buffer, fakeScan)).toBe(0);
+    // el original sigue disponible por separado
+    expect((await http().get(`/api/v1/documents/${fin.body.id}/download`).set(as(OPERATOR))).status).toBe(200);
+  });
+
+  it('no acepta un segundo escaneo ni subir sin finalizar', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-M2')));
+    expect((await http().post(`/api/v1/movements/${id}/documents/signed-scan`).set(as(OPERATOR)).attach('file', fakeScan, 'a.pdf')).status).toBe(409);
+    await http().post(`/api/v1/movements/${id}/documents/finalize`).set(as(OPERATOR));
+    expect((await http().post(`/api/v1/movements/${id}/documents/signed-scan`).set(as(OPERATOR)).attach('file', fakeScan, 'a.pdf')).status).toBe(201);
+    expect((await http().post(`/api/v1/movements/${id}/documents/signed-scan`).set(as(OPERATOR)).attach('file', fakeScan, 'a.pdf')).status).toBe(409);
+  });
+
+  it('permite anular mientras espera la firma manuscrita', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-M3')));
+    await http().post(`/api/v1/movements/${id}/documents/finalize`).set(as(OPERATOR));
+    const c = await http().post(`/api/v1/movements/${id}/cancel`).set(as(ADMIN));
+    expect(c.status).toBe(200);
+    expect(c.body.status).toBe('ANULADO');
+  });
+
+  it('rechaza archivos sobre el límite (413)', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-M4')));
+    await http().post(`/api/v1/movements/${id}/documents/finalize`).set(as(OPERATOR));
+    const big = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(11 * 1024 * 1024)]);
+    expect((await http().post(`/api/v1/movements/${id}/documents/signed-scan`).set(as(OPERATOR)).attach('file', big, 'a.pdf')).status).toBe(413);
+  });
+
+  it('funcionario no puede subir actas firmadas', async () => {
+    const id = await toReadyForSign(delivery(await newAsset('SN-M5')));
+    await http().post(`/api/v1/movements/${id}/documents/finalize`).set(as(OPERATOR));
+    expect((await http().post(`/api/v1/movements/${id}/documents/signed-scan`).set(as(FUNC)).attach('file', fakeScan, 'a.pdf')).status).toBe(403);
+  });
+});
+
 describe('CSRF', () => {
   it('rechaza operaciones de escritura sin la cabecera propia del frontend (403)', async () => {
     const r = await http().post('/api/v1/assets').set('x-dev-run', OPERATOR).send({ category: 'MONITOR' });

@@ -1,4 +1,4 @@
-import { Controller, Get, Module } from '@nestjs/common';
+import { Controller, Get, Inject, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AssetsModule } from './assets/assets.module';
 import { AuditModule } from './audit/audit.service';
@@ -6,16 +6,23 @@ import { AuthGuard, AuthModule, AuthUser, CurrentUser, Public, READ_ALL, Roles }
 import { InspectionsModule } from './inspections/inspections.module';
 import { MovementsModule } from './movements/movements.module';
 import { PrismaModule, PrismaService } from './prisma/prisma.service';
-import { SignatureModule } from './signatures/signature.provider';
+import { SIGNATURE_PROVIDER, SignatureModule, SignatureProvider } from './signatures/signature.provider';
+import { UsersModule } from './users/users.module';
 import { StorageModule } from './storage/storage';
 
 @Controller()
 export class CoreController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Inject(SIGNATURE_PROVIDER) private readonly signer: SignatureProvider) {}
 
   @Public() @Get('api/v1/health')
   health() {
     return { status: 'ok' };
+  }
+
+  /** Capacidades activas, para que la interfaz no ofrezca acciones no disponibles. */
+  @Get('api/v1/config')
+  config() {
+    return { signature: { provider: this.signer.name, enabled: this.signer.enabled, legallyValid: this.signer.legallyValid } };
   }
 
   @Get('api/v1/me')
@@ -35,7 +42,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule],
+  imports: [PrismaModule, AuditModule, AuthModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })
