@@ -1,6 +1,6 @@
 # Gestión de Personas: diseño de módulos
 
-Estado: **base jerárquica implementada**; flujos de permisos y rectificación de asistencia **en diseño** (faltan insumos de GDP).
+Estado: **base jerárquica y lector del libro de asistencia implementados**; flujos de permisos y rectificación **en diseño**.
 
 ## 1. Base común: jerarquía de derivación (implementada)
 
@@ -15,9 +15,30 @@ Estado: **base jerárquica implementada**; flujos de permisos y rectificación d
   - **Gestión de Personas:** usuarios con rol `GESTION_PERSONAS` (no depende de la cadena).
 - `GET /api/v1/me/approval-chain` muestra al funcionario a quién se derivará antes de enviar.
 
-## 2. Solicitudes de permisos (siguiente)
+## 2. Formato del libro de asistencia (implementado: `apps/api/src/attendance/libro-asistencia.ts`)
 
-Tipos: día administrativo (completo o medio día), horas compensadas, permiso administrativo.
+Archivo `C-AUSEN` del sistema de control horario (CSV, Windows-1252). Una línea por funcionario:
+datos (Código, N.Tarjeta, Nombre, R.U.T, Departamento, Dirección, Sección), un bloque de 14 celdas por día
+(`DD|Ddd`, Entrada, Sal.Col, Ent.Col, Salida, N°Días, Permisos, Desde, Hasta, **Atrasos**, 25 %, 50 %) y totales.
+
+- **Atrasos = tiempo no cumplido de la jornada** calculado por el sistema: jornada completa (09:00 lun-jue, 08:00 vie) si falta una marca, o la diferencia si fue incompleta. La plataforma usa ese valor; no recalcula horarios.
+- **Permisos** justifican el día: LICENCIA MEDICA, FERIADO LEGAL, PERMISO ADMINISTRATIV, TIEMPO COMPENSADO, P.S.G.R., FESTIVO.
+- **Días a justificar** (lun-vie sin permiso): sin marcas, falta entrada, falta salida, jornada incompleta (Atrasos > tolerancia).
+- Octubre 2026: 74 funcionarios, 62 con días a justificar (24 sin marcas, 43 sin entrada, 82 sin salida, 61 jornada incompleta; con tolerancia 5 min: 44).
+- Validar un archivo nuevo sin mostrar datos personales: `npx tsx src/scripts/libro-asistencia-resumen.ts <archivo> [tolerancia]`.
+- El archivo trae el departamento con nombres inconsistentes (`SUBDEPTO` / `SUBDEPARTAMENTO GESTION DE PERSONAS Y DO`): el área del memo se toma de la unidad del usuario en la plataforma.
+
+## 3. Solicitudes de permisos (siguiente)
+
+Digitaliza los tres formularios en papel de GDP (`sources/formatos-permisos`), con el mismo diseño (logos, textos y bloques de V°B°):
+
+| Formulario | Datos | V°B° en el papel | Regla |
+|---|---|---|---|
+| Solicitud de Permiso Administrativo | motivo, N° días (1 o 0,5), a contar de | GDP verifica días disponibles → Jefe Directo → Director Ejecutivo | 48 h de anticipación; saldo anual (6 días) |
+| Solicitud de Feriado Legal | N° días hábiles, desde, hasta | GDP verifica días disponibles → Jefatura Directa → Jefatura de Subdirección | saldo anual (15/20/25 días hábiles, art. 103); una fracción ≥ 10 días (art. 104) |
+| Solicitud de Permiso Compensatorio | motivo, N° días u horas, a contar de, horario | Jefe Directo → Director Ejecutivo | saldo de horas compensatorias |
+
+**Saldos** (días administrativos, feriado legal, horas compensatorias): GDP los carga a inicio de año y los actualiza importando un archivo; la plataforma descuenta lo aprobado después de cada carga y muestra el disponible al solicitar.
 
 ```
 Funcionario solicita (FES) -> Jefatura directa aprueba/rechaza (FES) -> Gestión de Personas registra (FES) -> PDF final con QR
@@ -27,7 +48,7 @@ Funcionario solicita (FES) -> Jefatura directa aprueba/rechaza (FES) -> Gestión
 - Reglas sencillas en la primera versión: fechas válidas, sin solapamiento con otra solicitud vigente, motivo obligatorio cuando corresponda.
 - Futuro: saldo de días y horas informado por GDP para mostrarlo al solicitar.
 
-## 3. Rectificación de asistencia (necesita el TXT de GDP)
+## 4. Rectificación de asistencia
 
 ```
 GDP carga el TXT del mes -> el sistema detecta por funcionario los días a justificar
@@ -40,12 +61,11 @@ Alertas diarias: funcionario y jefatura directa, mientras haya pendientes.
 - El lector del TXT se guardará como módulo del repositorio con pruebas (ETL documentado).
 - El TXT y la base de funcionarios contienen datos personales: se procesan en la plataforma y **no** se suben a Git.
 
-## Pendiente de GDP
+## Pendiente
 
 | Insumo | Para qué |
 |---|---|
-| TXT de marcaciones de un mes (anonimizado o en `../sources/gdp/`) | Formato, tipos de incidencia (salida anticipada, sin marca de entrada/salida, atraso) |
 | Base de funcionarios: RUN, nombre, correo, unidad, cargo, RUN de jefatura | Cargar la jerarquía (columna `jefatura_run`) |
+| Archivo de saldos de GDP (formato actual) | Importar días administrativos, feriado legal y horas compensatorias disponibles |
 | Memorándum de asistencia de un mes anterior | Plantilla del memo tipo |
-| Formularios actuales de permisos (si existen) | Campos y textos que GDP ya usa |
-| Reglas: tope de días administrativos, fraccionamiento, horas compensadas | Validaciones de la primera versión |
+| Envío de correos (relay de Google Workspace o Amazon SES) | Avisos y alertas diarias |

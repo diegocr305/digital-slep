@@ -22,6 +22,7 @@ Instalar una vez: `cd tools/documentos && npm install`.
 | `apps/api/src/scripts/preflight.ts` | Verifica configuración, base, privilegios y bucket antes de arrancar |
 | `apps/api/src/scripts/create-admin.ts` | Crea o habilita el primer Administrador de Plataforma |
 | `apps/api/src/scripts/firmagob-test.ts` | Prueba de firma contra FirmaGob TEST |
+| `apps/api/src/scripts/libro-asistencia-resumen.ts <csv> [tol]` | ETL del Libro de Asistencia (C-AUSEN) de GDP: valida el archivo y resume días a justificar sin datos personales |
 | `infra/scripts/local-stack-test.ps1` | Prueba de extremo a extremo del stack de servidor (prod + QA) en Docker Desktop |
 | `infra/scripts/setup-database.sh <prod\|qa> <endpoint>` | Crea base y roles de un ambiente y genera sus `.env` sin exponer contraseñas |
 | `infra/scripts/rds-ca.sh <endpoint>` | Extrae del bundle de AWS la CA exacta de la base (Prisma solo lee el primer certificado de `sslcert`) |
