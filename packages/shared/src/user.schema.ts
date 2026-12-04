@@ -10,7 +10,17 @@ export const ROLE_LABEL: Record<(typeof ROLES)[number], string> = {
   JEFATURA: 'Jefatura',
   CONSULTA_SERVICIOS_GENERALES: 'Consulta Servicios Generales',
   AUDITOR: 'Auditor (solo lectura)',
+  SUBDIRECTOR: 'Subdirector(a)',
+  GESTION_PERSONAS: 'Gestión de Personas',
 };
+
+/**
+ * RUN de la jefatura directa. undefined = sin cambios; null = sin jefatura (vacío en formulario o CSV).
+ * La cadena de jefaturas define a quién se derivan solicitudes y justificaciones (ver apps/api/src/org/hierarchy.ts).
+ */
+const managerRun = z
+  .union([z.literal('').transform(() => null), z.null(), z.string().trim().refine(isValidRun, 'RUN de jefatura inválido').transform(normalizeRun)])
+  .optional();
 
 const optionalText = z.string().trim().max(200).optional().transform((v) => (v ? v : undefined));
 
@@ -21,6 +31,7 @@ export const userUpsertSchema = z.object({
   email: z.string().trim().email('Correo inválido').max(200).optional().or(z.literal('').transform(() => undefined)),
   position: optionalText,
   unitName: optionalText,
+  managerRun,
   roles: z.array(z.enum(ROLES)).min(1, 'Asigne al menos un rol'),
   active: z.boolean().default(true),
 });
@@ -29,5 +40,8 @@ export type UserUpsertInput = z.infer<typeof userUpsertSchema>;
 export const userUpdateSchema = userUpsertSchema.omit({ run: true }).partial();
 export type UserUpdateInput = z.infer<typeof userUpdateSchema>;
 
-/** Columnas de la plantilla CSV (encabezado obligatorio). Roles separados por "|". */
-export const USER_CSV_COLUMNS = ['run', 'nombre', 'correo', 'cargo', 'unidad', 'roles', 'activo'] as const;
+/**
+ * Columnas de la plantilla CSV (encabezado obligatorio: run, nombre, roles). Roles separados por "|".
+ * jefatura_run: RUN de la jefatura directa (puede ser otra fila del mismo archivo). Si la columna no viene, no se modifica.
+ */
+export const USER_CSV_COLUMNS = ['run', 'nombre', 'correo', 'cargo', 'unidad', 'roles', 'activo', 'jefatura_run'] as const;

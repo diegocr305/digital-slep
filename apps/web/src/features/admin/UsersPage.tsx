@@ -6,6 +6,7 @@ import { ApiError, api, errorMessage, upload } from '../../lib/api';
 
 interface AdminUser {
   id: string; run: string; fullName: string; email?: string | null; position?: string | null; unitName?: string | null;
+  managerRun?: string | null; managerName?: string | null;
   roles: RoleName[]; active: boolean; source: string;
 }
 interface ImportResult {
@@ -13,8 +14,8 @@ interface ImportResult {
   summary: { total: number; crear: number; actualizar: number; sin_cambios: number; errores: number };
   rows: { line: number; run: string; fullName: string; action: string; errors: string[] }[];
 }
-type FormState = { id?: string; run: string; fullName: string; email: string; position: string; unitName: string; roles: RoleName[]; active: boolean };
-const EMPTY: FormState = { run: '', fullName: '', email: '', position: '', unitName: '', roles: ['FUNCIONARIO'], active: true };
+type FormState = { id?: string; run: string; fullName: string; email: string; position: string; unitName: string; managerRun: string; roles: RoleName[]; active: boolean };
+const EMPTY: FormState = { run: '', fullName: '', email: '', position: '', unitName: '', managerRun: '', roles: ['FUNCIONARIO'], active: true };
 
 function UserForm({ initial, onDone }: { initial: FormState; onDone: (msg: string) => void }) {
   const qc = useQueryClient();
@@ -23,7 +24,7 @@ function UserForm({ initial, onDone }: { initial: FormState; onDone: (msg: strin
   const units = useQuery({ queryKey: ['org-units'], queryFn: () => api<{ id: string; name: string }[]>('/admin/org-units') });
   const save = useMutation({
     mutationFn: () => {
-      const body = { fullName: f.fullName, email: f.email, position: f.position || undefined, unitName: f.unitName || undefined, roles: f.roles, active: f.active };
+      const body = { fullName: f.fullName, email: f.email, position: f.position || undefined, unitName: f.unitName || undefined, managerRun: f.managerRun.trim(), roles: f.roles, active: f.active };
       return f.id ? api(`/admin/users/${f.id}`, { method: 'PATCH', json: body }) : api('/admin/users', { method: 'POST', json: { ...body, run: f.run } });
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-users'] }); onDone(f.id ? 'Usuario actualizado.' : 'Usuario creado.'); },
@@ -43,6 +44,7 @@ function UserForm({ initial, onDone }: { initial: FormState; onDone: (msg: strin
             <FormField label="Subdirección / Área" list="org-units" value={f.unitName} onChange={(e) => setF({ ...f, unitName: e.target.value })} hint="Elige una existente o escribe una nueva" />
             <datalist id="org-units">{units.data?.map((u) => <option key={u.id} value={u.name} />)}</datalist>
           </div>
+          <FormField label="RUN de la jefatura directa" value={f.managerRun} onChange={(e) => setF({ ...f, managerRun: e.target.value })} hint="A quién se derivan sus solicitudes y justificaciones. Vacío = sin jefatura" />
           <SelectField label="Estado" value={f.active ? 'si' : 'no'} onChange={(e) => setF({ ...f, active: e.target.value === 'si' })}>
             <option value="si">Activo (puede ingresar)</option>
             <option value="no">Inactivo (no puede ingresar)</option>
@@ -82,7 +84,7 @@ function CsvImport() {
     },
   });
   const template = () => {
-    const csv = `${USER_CSV_COLUMNS.join(';')}\r\n12.345.678-5;Nombre Apellido Apellido;nombre.apellido@slepvalparaiso.cl;Analista;Área de Tecnología e Informática;FUNCIONARIO;si\r\n`;
+    const csv = `${USER_CSV_COLUMNS.join(';')}\r\n12.345.678-5;Nombre Apellido Apellido;nombre.apellido@slepvalparaiso.cl;Analista;Área de Tecnología e Informática;FUNCIONARIO;si;11.111.111-1\r\n`;
     const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url; a.download = 'plantilla-usuarios-slep-digital.csv'; a.click();
@@ -98,7 +100,7 @@ function CsvImport() {
   return (
     <Card title="Carga masiva desde CSV">
       <p className="mb-2 text-sm text-[var(--color-muted)]">
-        Columnas: <code>{USER_CSV_COLUMNS.join(';')}</code>. Separador ";" o ",". Varios roles se separan con "|" (ej. <code>JEFATURA|FUNCIONARIO</code>).
+        Columnas: <code>{USER_CSV_COLUMNS.join(';')}</code>. Separador ";" o ",". Varios roles se separan con "|" (ej. <code>JEFATURA|FUNCIONARIO</code>). <code>jefatura_run</code> es el RUN de la jefatura directa (puede estar más abajo en el mismo archivo); si la columna no viene, no se modifica.
         Roles válidos: {ROLES.join(', ')}. La carga es todo o nada: si una fila tiene error, no se importa ninguna.
       </p>
       <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -174,11 +176,12 @@ export function UsersPage() {
                 { header: 'Nombre', cell: (u) => u.fullName },
                 { header: 'RUN', cell: (u) => u.run },
                 { header: 'Unidad', cell: (u) => u.unitName ?? '—' },
+                { header: 'Jefatura directa', cell: (u) => u.managerName ?? '—' },
                 { header: 'Roles', cell: (u) => u.roles.map((r) => ROLE_LABEL[r]).join(', ') },
                 { header: 'Estado', cell: (u) => (u.active ? 'Activo' : <StatusChip status="BAJA" />) },
                 {
                   header: 'Acciones', cell: (u) => (
-                    <button className="underline" aria-label={`Editar ${u.fullName}`} onClick={() => { setMsg(''); setEditing({ id: u.id, run: u.run, fullName: u.fullName, email: u.email ?? '', position: u.position ?? '', unitName: u.unitName ?? '', roles: u.roles, active: u.active }); window.scrollTo({ top: 0 }); }}>
+                    <button className="underline" aria-label={`Editar ${u.fullName}`} onClick={() => { setMsg(''); setEditing({ id: u.id, run: u.run, fullName: u.fullName, email: u.email ?? '', position: u.position ?? '', unitName: u.unitName ?? '', managerRun: u.managerRun ?? '', roles: u.roles, active: u.active }); window.scrollTo({ top: 0 }); }}>
                       Editar
                     </button>
                   ),

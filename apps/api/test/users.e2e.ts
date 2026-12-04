@@ -127,6 +127,57 @@ describe('carga CSV', () => {
     expect(u.fullName).toBe('Ñandú Ibáñez');
   });
 
+  it('carga jefaturas aunque la jefatura aparezca después en el archivo, y deriva a la subdirección', async () => {
+    const [FUNC, JEFE, SUB] = [run(40000001), run(40000002), run(40000003)];
+    const withManagers = [
+      'run;nombre;correo;roles;jefatura_run',
+      `${FUNC};Funcionaria Uno;f1@ejemplo.invalid;FUNCIONARIO;${JEFE}`,
+      `${JEFE};Jefe Área;;JEFATURA|FUNCIONARIO;${SUB}`,
+      `${SUB};Subdirectora;;SUBDIRECTOR|FUNCIONARIO;`,
+    ].join('\n');
+    const prev = await importCsv(withManagers, true);
+    expect(prev.body.summary).toMatchObject({ crear: 3, errores: 0 });
+    expect((await importCsv(withManagers, false)).body.applied).toBe(true);
+
+    const u = await http().get('/api/v1/admin/users?query=Funcionaria').set(as(ADMIN));
+    expect(u.body.data[0]).toMatchObject({ managerRun: JEFE, managerName: 'Jefe Área' });
+    const chain = await http().get('/api/v1/me/approval-chain').set(as(FUNC));
+    expect(chain.status).toBe(200);
+    expect(chain.body).toMatchObject({ manager: { run: JEFE, fullName: 'Jefe Área' }, subdirector: { run: SUB } });
+    expect((await importCsv(withManagers, true)).body.summary.sin_cambios).toBe(3);
+
+    // Sin la columna jefatura_run no se borran las jefaturas existentes.
+    await importCsv(`run;nombre;correo;roles\n${FUNC};Funcionaria Uno Editada;f1@ejemplo.invalid;FUNCIONARIO`, false);
+    expect((await prisma.user.findUniqueOrThrow({ where: { run: FUNC }, include: { manager: true } })).manager?.run).toBe(JEFE);
+  });
+
+  it('rechaza jefaturas inexistentes, propias o en ciclo', async () => {
+    const [A, B] = [run(40000011), run(40000012)];
+    const bad = [
+      'run;nombre;roles;jefatura_run',
+      `${A};Persona A;FUNCIONARIO;${B}`,
+      `${B};Persona B;FUNCIONARIO;${A}`,
+      `${run(40000013)};Persona C;FUNCIONARIO;${run(40000099)}`,
+      `${run(40000014)};Persona D;FUNCIONARIO;${run(40000014)}`,
+    ].join('\n');
+    const r = await importCsv(bad, true);
+    expect(r.body.summary.errores).toBe(3);
+    const errs = r.body.rows.flatMap((x: { errors: string[] }) => x.errors).join(' | ');
+    expect(errs).toContain('ciclo');
+    expect(errs).toContain('no existe');
+    expect(errs).toContain('propia jefatura');
+  });
+
+  it('formulario: asigna, valida ciclo y quita la jefatura', async () => {
+    const jefe = await http().post('/api/v1/admin/users').set(as(ADMIN)).send({ run: run(40000021), fullName: 'Jefa Formulario', roles: ['JEFATURA'] });
+    const f = await http().post('/api/v1/admin/users').set(as(ADMIN)).send({ run: run(40000022), fullName: 'Func Formulario', roles: ['FUNCIONARIO'], managerRun: run(40000021) });
+    expect(f.status).toBe(201);
+    expect(f.body.managerRun).toBe(run(40000021));
+    const cycle = await http().patch(`/api/v1/admin/users/${jefe.body.id}`).set(as(ADMIN)).send({ managerRun: run(40000022) });
+    expect(cycle.status).toBe(400);
+    expect((await http().patch(`/api/v1/admin/users/${f.body.id}`).set(as(ADMIN)).send({ managerRun: '' })).body.managerRun).toBeNull();
+  });
+
   it('exige columnas obligatorias y no permite auto-bloqueo por CSV', async () => {
     expect((await importCsv('run;correo\n1-9;x@y.cl', true)).status).toBe(400);
     const self = await importCsv(`run;nombre;roles;activo\n${ADMIN};Admin Plataforma;ADMIN_PLATAFORMA;no`, true);

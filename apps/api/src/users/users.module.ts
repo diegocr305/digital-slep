@@ -8,6 +8,7 @@ import { ROLES, RoleName, USER_CSV_COLUMNS, UserUpdateInput, UserUpsertInput, us
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, CurrentUser, Roles } from '../auth/auth';
 import { parse } from '../common/zod';
+import { findCycle } from '../org/hierarchy';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseCsv } from './csv';
 
@@ -22,7 +23,7 @@ export function decodeCsv(buf: Buffer): string {
   }
 }
 const MAX_ROWS = 3000;
-const userInclude = { roles: true, memberships: { include: { orgUnit: true } } } as const;
+const userInclude = { roles: true, memberships: { include: { orgUnit: true } }, manager: { select: { run: true, fullName: true } } } as const;
 type UserFull = Prisma.UserGetPayload<{ include: typeof userInclude }>;
 
 export interface ImportRow {
@@ -37,6 +38,8 @@ function view(u: UserFull) {
   return {
     id: u.id, run: u.run, fullName: u.fullName, email: u.email, position: u.position, active: u.active, source: u.source,
     unitName: u.memberships[0]?.orgUnit.name ?? null,
+    managerRun: u.manager?.run ?? null,
+    managerName: u.manager?.fullName ?? null,
     roles: u.roles.filter((r) => !r.orgUnitId).map((r) => r.role as RoleName).sort(),
     updatedAt: u.updatedAt,
   };
@@ -85,7 +88,27 @@ export class UsersService {
   }
 
   /** Aplica datos, unidad principal y roles globales. Devuelve true si hubo cambios. */
-  private async apply(tx: Tx, userId: string | null, input: UserUpsertInput | (UserUpdateInput & { run?: string }), source: string): Promise<{ id: string; changed: boolean }> {
+  /** Asigna la jefatura directa validando que exista, no sea la misma persona y no forme un ciclo. */
+  private async setManager(tx: Tx, userId: string, userRun: string, managerRun: string | null) {
+    if (!managerRun) {
+      await tx.user.update({ where: { id: userId }, data: { managerId: null } });
+      return;
+    }
+    if (managerRun === userRun) throw new BadRequestException('Una persona no puede ser su propia jefatura');
+    const manager = await tx.user.findUnique({ where: { run: managerRun }, select: { id: true } });
+    if (!manager) throw new BadRequestException(`No existe un usuario con el RUN de jefatura ${managerRun}`);
+    // Subir desde la nueva jefatura: si se llega al usuario, se formaría un ciclo.
+    let cur: string | null = manager.id;
+    for (let i = 0; cur && i < 50; i++) {
+      if (cur === userId) throw new BadRequestException('La jefatura indicada depende de esta persona: se formaría un ciclo');
+      cur = (await tx.user.findUnique({ where: { id: cur }, select: { managerId: true } }))?.managerId ?? null;
+    }
+    await tx.user.update({ where: { id: userId }, data: { managerId: manager.id } });
+  }
+
+  private async apply(
+    tx: Tx, userId: string | null, input: UserUpsertInput | (UserUpdateInput & { run?: string }), source: string, opts = { withManager: true },
+  ): Promise<{ id: string; changed: boolean }> {
     let user: UserFull | null = userId ? await tx.user.findUnique({ where: { id: userId }, include: userInclude }) : null;
     let changed = false;
     if (!user) {
@@ -112,6 +135,11 @@ export class UsersService {
         }
         changed = true;
       }
+    }
+
+    if (opts.withManager && input.managerRun !== undefined && (input.managerRun ?? null) !== (user.manager?.run ?? null)) {
+      await this.setManager(tx, user.id, user.run, input.managerRun ?? null);
+      changed = true;
     }
 
     if (input.roles) {
@@ -175,6 +203,8 @@ export class UsersService {
         email: col(r.cells, 'correo') || undefined,
         position: col(r.cells, 'cargo') || undefined,
         unitName: col(r.cells, 'unidad') || undefined,
+        // Columna ausente = sin cambios; vacía = sin jefatura.
+        managerRun: header.includes('jefatura_run') ? (col(r.cells, 'jefatura_run') ?? '') : undefined,
         roles: rolesRaw.split('|').map((x) => x.trim().toUpperCase()).filter((x) => (ROLES as readonly string[]).includes(x)),
         active: !['no', 'false', '0'].includes(activoRaw),
       });
@@ -193,7 +223,8 @@ export class UsersService {
           if (existing) {
             const v = view(existing);
             const same = v.fullName === parsed.data.fullName && (v.email ?? undefined) === parsed.data.email && (v.position ?? undefined) === parsed.data.position
-              && (v.unitName ?? undefined) === parsed.data.unitName && v.active === parsed.data.active && v.roles.join() === [...new Set(parsed.data.roles)].sort().join();
+              && (v.unitName ?? undefined) === parsed.data.unitName && v.active === parsed.data.active && v.roles.join() === [...new Set(parsed.data.roles)].sort().join()
+              && (parsed.data.managerRun === undefined || (parsed.data.managerRun ?? null) === v.managerRun);
             if (same) row.action = 'sin_cambios';
           }
         } catch (e) {
@@ -201,6 +232,24 @@ export class UsersService {
         }
       }
       results.push(row);
+    }
+
+    // Jefaturas: deben existir (en la base o en el archivo) y no formar ciclos con el estado resultante.
+    if (valid.some((v) => v.input.managerRun !== undefined)) {
+      const managerOf = new Map<string, string | null>();
+      for (const u of await this.prisma.user.findMany({ select: { run: true, manager: { select: { run: true } } } })) managerOf.set(u.run, u.manager?.run ?? null);
+      const known = new Set([...managerOf.keys(), ...seen]);
+      const reject = (v: (typeof valid)[number], msg: string) => { v.row.errors.push(msg); v.row.action = 'error'; };
+      for (const v of valid) {
+        const m = v.input.managerRun;
+        if (m === undefined) continue;
+        if (m === v.input.run) reject(v, 'Una persona no puede ser su propia jefatura');
+        else if (m && !known.has(m)) reject(v, `jefatura_run ${m} no existe en la base ni en el archivo`);
+        else managerOf.set(v.input.run, m);
+      }
+      const cycle = findCycle(managerOf);
+      if (cycle) for (const v of valid.filter((x) => x.input.run === cycle)) reject(v, 'Las jefaturas del archivo forman un ciclo');
+      valid.splice(0, valid.length, ...valid.filter((v) => v.row.action !== 'error'));
     }
 
     const summary = {
@@ -214,7 +263,16 @@ export class UsersService {
     if (summary.errores) throw new UnprocessableEntityException({ code: 'IMPORT_HAS_ERRORS', message: 'Corrija los errores antes de importar', summary, rows: results });
 
     await this.prisma.$transaction(async (tx) => {
-      for (const v of valid) if (v.row.action !== 'sin_cambios') await this.apply(tx, v.existingId, v.input, 'import');
+      // Dos pasadas: primero todas las personas, luego las jefaturas (una fila puede apuntar a otra posterior).
+      const ids = new Map<string, string>();
+      for (const v of valid) {
+        if (v.row.action !== 'sin_cambios') ids.set(v.input.run, (await this.apply(tx, v.existingId, v.input, 'import', { withManager: false })).id);
+      }
+      for (const v of valid) {
+        if (v.row.action === 'sin_cambios' || v.input.managerRun === undefined) continue;
+        const u = await tx.user.findUniqueOrThrow({ where: { id: ids.get(v.input.run)! }, select: { id: true, run: true, manager: { select: { run: true } } } });
+        if ((u.manager?.run ?? null) !== (v.input.managerRun ?? null)) await this.setManager(tx, u.id, u.run, v.input.managerRun ?? null);
+      }
       await this.audit.record({ actorId: actor.id, action: 'user.import', entity: 'User', diff: summary }, tx);
     }, { timeout: 60_000 });
     return { dryRun: false, applied: true, summary, rows: results };

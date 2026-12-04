@@ -20,8 +20,13 @@ model User {
   active       Boolean  @default(true)
   source       String   @default("manual") // manual | import | gdp
   lastSyncedAt DateTime?
+  /// Jefatura directa: define la derivación jerárquica (jefatura -> subdirección -> Gestión de Personas).
+  managerId    String?  @db.Uuid
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  manager      User?    @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports      User[]   @relation("Manager")
 
   memberships OrgMembership[]
   roles       UserRole[]
@@ -31,6 +36,8 @@ model User {
   movementsAsRecipient Movement[] @relation("MovementRecipient")
   movementsAsOperator  Movement[] @relation("MovementOperator")
   auditEvents AuditEvent[]
+
+  @@index([managerId])
 }
 
 model OrgUnit {

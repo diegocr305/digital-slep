@@ -17,6 +17,7 @@ export type TechClassification = (typeof TECH_CLASSIFICATIONS)[number];
 
 export const ROLES = [
   'ADMIN_PLATAFORMA', 'ADMIN_TI', 'OPERADOR_TI', 'FUNCIONARIO', 'JEFATURA', 'CONSULTA_SERVICIOS_GENERALES', 'AUDITOR',
+  'SUBDIRECTOR', 'GESTION_PERSONAS',
 ] as const;
 export type RoleName = (typeof ROLES)[number];
 
