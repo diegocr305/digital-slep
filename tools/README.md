@@ -24,6 +24,7 @@ Instalar una vez: `cd tools/documentos && npm install`.
 | `apps/api/src/scripts/firmagob-test.ts` | Prueba de firma contra FirmaGob TEST |
 | `infra/scripts/local-stack-test.ps1` | Prueba de extremo a extremo del stack de servidor (prod + QA) en Docker Desktop |
 | `infra/scripts/setup-database.sh <prod\|qa> <endpoint>` | Crea base y roles de un ambiente y genera sus `.env` sin exponer contraseñas |
+| `infra/scripts/rds-ca.sh <endpoint>` | Extrae del bundle de AWS la CA exacta de la base (Prisma solo lee el primer certificado de `sslcert`) |
 | `infra/scripts/certs-letsencrypt.sh <correo>` | Certificado TLS de origen (Let's Encrypt) con renovación automática |
 | `infra/scripts/backup-db.sh`, `restore-test.sh` | Respaldo y prueba de restauración por ambiente |
 

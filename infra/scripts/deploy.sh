@@ -31,6 +31,19 @@ for e in "${ENVS[@]}"; do need_secret_file "$BASE/env/$e.env"; need_secret_file 
 for f in gobcl.pem gobcl.key; do [[ -s "$BASE/certs/nginx/$f" ]] || fail "falta el certificado $BASE/certs/nginx/$f (ejecutar infra/scripts/certs-letsencrypt.sh)"; done
 install -d -m 0755 "$BASE/certbot"
 [[ -s "$BASE/certs/rds-global-bundle.pem" ]] || fail "falta $BASE/certs/rds-global-bundle.pem"
+# Prisma solo lee el primer certificado de sslcert: se usa un archivo con la CA exacta de la base (ver rds-ca.sh).
+if [[ ! -s "$BASE/certs/rds-ca.pem" ]]; then
+  db_host="$(grep -E '^PGHOST=' "$BASE/env/prod.migrate.env" | cut -d= -f2-)"
+  bash "$APP/infra/scripts/rds-ca.sh" "$db_host" || fail "no se pudo obtener la CA de la base"
+fi
+for e in "${ENVS[@]}"; do
+  for f in "$BASE/env/$e.env" "$BASE/env/$e.migrate.env"; do
+    if grep -q '/app/certs/rds-global-bundle.pem' "$f"; then
+      sed -i 's|/app/certs/rds-global-bundle.pem|/app/certs/rds-ca.pem|g' "$f"
+      echo "Actualizado $f: la aplicación usa /app/certs/rds-ca.pem"
+    fi
+  done
+done
 avail_kb=$(df --output=avail / | tail -1); (( avail_kb > 3000000 )) || fail "menos de 3 GB libres en disco"
 git diff --quiet || fail "hay cambios locales sin confirmar en $APP"
 

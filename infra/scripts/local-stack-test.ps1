@@ -21,7 +21,7 @@ $results = @()
 $utf = New-Object Text.UTF8Encoding($false)
 function W($path, $text) { [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), $utf) }
 
-# ---- Estructura igual a /opt/slep-digital: env/, certs/nginx/, certs/rds-global-bundle.pem ----
+# ---- Estructura igual a /opt/slep-digital: env/, certs/nginx/, certs/rds-global-bundle.pem, certs/rds-ca.pem ----
 Remove-Item $lt -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$lt\env", "$lt\certs\nginx", "$lt\certbot\.well-known\acme-challenge" | Out-Null
 W "$lt\certbot\.well-known\acme-challenge\desafio-local" "token-local"
@@ -29,6 +29,7 @@ $env:SLEP_BASE = $lt -replace '\\', '/'
 $env:LT_SUPER_PW = Pw
 & "$tools\mkcert.exe" -cert-file "$lt\certs\nginx\gobcl.pem" -key-file "$lt\certs\nginx\gobcl.key" digital.slepvalparaiso.gob.cl www.digital.slepvalparaiso.gob.cl digital-qa.slepvalparaiso.gob.cl 2>$null | Out-Null
 W "$lt\certs\rds-global-bundle.pem" ''
+W "$lt\certs\rds-ca.pem" ''
 
 $masterPw = Pw
 $pw = @{ prod_owner = (Pw); prod_app = (Pw); qa_owner = (Pw); qa_app = (Pw) }

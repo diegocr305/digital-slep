@@ -23,8 +23,8 @@ x-api: &api
     NODE_ENV: production
     PORT: "3000"
   volumes:
-    # Bundle de CA de AWS RDS para verificar TLS de la base administrada (ver docs/deployment.md).
-    - ${SLEP_BASE:-/opt/slep-digital}/certs/rds-global-bundle.pem:/app/certs/rds-global-bundle.pem:ro
+    # CA de AWS RDS que firmó la base administrada (infra/scripts/rds-ca.sh). Un solo certificado: Prisma no lee bundles.
+    - ${SLEP_BASE:-/opt/slep-digital}/certs/rds-ca.pem:/app/certs/rds-ca.pem:ro
   read_only: true
   tmpfs:
     - /tmp:size=64m
@@ -45,7 +45,7 @@ x-migrate: &migrate
     target: migrator
   image: slep-digital-migrator:${RELEASE:-latest}
   volumes:
-    - ${SLEP_BASE:-/opt/slep-digital}/certs/rds-global-bundle.pem:/app/certs/rds-global-bundle.pem:ro
+    - ${SLEP_BASE:-/opt/slep-digital}/certs/rds-ca.pem:/app/certs/rds-ca.pem:ro
   mem_limit: 512m
   networks: [internal]
   logging: *logging
