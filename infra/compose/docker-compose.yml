@@ -77,6 +77,8 @@ services:
       - "443:443"
     volumes:
       - ${SLEP_BASE:-/opt/slep-digital}/certs/nginx:/etc/nginx/certs:ro
+      # Desafíos HTTP-01 de Let's Encrypt (los escribe certbot en el host; ver infra/scripts/certs-letsencrypt.sh).
+      - ${SLEP_BASE:-/opt/slep-digital}/certbot:/var/www/certbot:ro
     tmpfs:
       - /var/cache/nginx:size=32m
       - /tmp:size=16m

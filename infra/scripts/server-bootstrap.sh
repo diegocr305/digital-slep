@@ -59,7 +59,7 @@ cat <<EOF
 
 Listo. Pasos siguientes (docs/deployment.md):
   1. Clonar el repositorio en $BASE/app
-  2. Copiar los Origin Certificates de Cloudflare a $BASE/certs/nginx/{gobcl,cl}.{pem,key} (permisos 600)
+  2. Certificado TLS (Let's Encrypt): sudo bash $BASE/app/infra/scripts/certs-letsencrypt.sh correo@slepvalparaiso.cl
   3. Crear las bases y roles de producción y QA: infra/sql/01-crear-base-y-roles.sql (usuario maestro, una vez por ambiente)
   4. Crear $BASE/env/{prod,qa}.env y {prod,qa}.migrate.env desde infra/env/*.example (permisos 600)
   5. Desplegar: sudo bash $BASE/app/infra/scripts/deploy.sh

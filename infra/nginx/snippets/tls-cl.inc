@@ -1,8 +1,0 @@
-# TLS zona slepvalparaiso.cl (Cloudflare Origin Certificate). Modo Cloudflare: Full (strict).
-ssl_certificate     /etc/nginx/certs/cl.pem;
-ssl_certificate_key /etc/nginx/certs/cl.key;
-ssl_protocols TLSv1.2 TLSv1.3;
-ssl_prefer_server_ciphers off;
-ssl_session_cache shared:SSL:10m;
-ssl_session_timeout 1d;
-ssl_session_tickets off;

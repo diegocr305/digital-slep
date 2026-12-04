@@ -28,7 +28,8 @@ pg() { # pg <ambiente> <args psql...>
 
 echo "== Verificación previa"
 for e in "${ENVS[@]}"; do need_secret_file "$BASE/env/$e.env"; need_secret_file "$BASE/env/$e.migrate.env"; done
-for f in gobcl.pem gobcl.key cl.pem cl.key; do [[ -s "$BASE/certs/nginx/$f" ]] || fail "falta el certificado $BASE/certs/nginx/$f"; done
+for f in gobcl.pem gobcl.key; do [[ -s "$BASE/certs/nginx/$f" ]] || fail "falta el certificado $BASE/certs/nginx/$f (ejecutar infra/scripts/certs-letsencrypt.sh)"; done
+install -d -m 0755 "$BASE/certbot"
 [[ -s "$BASE/certs/rds-global-bundle.pem" ]] || fail "falta $BASE/certs/rds-global-bundle.pem"
 avail_kb=$(df --output=avail / | tail -1); (( avail_kb > 3000000 )) || fail "menos de 3 GB libres en disco"
 git diff --quiet || fail "hay cambios locales sin confirmar en $APP"

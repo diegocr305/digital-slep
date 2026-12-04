@@ -38,12 +38,29 @@ Claves: `documentos/actas/AAAA/MM/{movimiento}/vN/...` y `backups/db/AAAA/MM/`. 
 
 ## 3. Cloudflare y certificados
 
-- DNS con proxy activo hacia la IP de la instancia: `digital` y `digital-qa` en `slepvalparaiso.gob.cl`, y `digital` en `slepvalparaiso.cl`.
-- SSL/TLS en modo **Full (strict)**, con "Always Use HTTPS".
-- Un **Origin Certificate** por zona, copiado a la instancia (permisos 600):
-  - `/opt/slep-digital/certs/nginx/gobcl.pem` y `gobcl.key`: `digital.slepvalparaiso.gob.cl`, `www.digital.slepvalparaiso.gob.cl`, `digital-qa.slepvalparaiso.gob.cl`
-  - `/opt/slep-digital/certs/nginx/cl.pem` y `cl.key`: `digital.slepvalparaiso.cl`, `www.digital.slepvalparaiso.cl`
-- **Variantes `www.digital.*`**: el certificado universal de Cloudflare no cubre subdominios de segundo nivel. Requieren un Advanced Certificate (o Total TLS). La redirección 301 ya está configurada en Nginx.
+Cloudflare lo administra el proveedor (Andestic). Estado verificado:
+
+| Nombre | DNS | Comportamiento |
+|---|---|---|
+| `digital.slepvalparaiso.gob.cl` | Proxy de Cloudflare | HTTP llega al origen sin forzar HTTPS en el borde |
+| `digital-qa.slepvalparaiso.gob.cl` | Proxy de Cloudflare | Igual que producción |
+| `www.digital.slepvalparaiso.gob.cl` | Directo a 44.213.220.49 (sin proxy) | Nginx redirige con 301 al canónico |
+| `digital.slepvalparaiso.cl` | Proxy de Cloudflare | Cloudflare redirige en el borde a `.gob.cl`; no necesita certificado en el origen |
+
+**Certificado de origen: Let's Encrypt** (validación HTTP-01, funciona detrás del proxy):
+
+```bash
+sudo bash /opt/slep-digital/app/infra/scripts/certs-letsencrypt.sh correo@slepvalparaiso.cl
+```
+
+- Emite un certificado para `digital`, `www.digital` y `digital-qa` `.slepvalparaiso.gob.cl`, y lo deja en `/opt/slep-digital/certs/nginx/gobcl.{pem,key}` (600).
+- Antes de pedirlo, comprueba que el desafío llega al servidor por cada nombre.
+- La primera vez, sin Nginx arriba, levanta un Nginx temporal en el puerto 80. Después, el Nginx de la aplicación sirve `/.well-known/acme-challenge/` desde `/opt/slep-digital/certbot`.
+- Renovación automática con `certbot.timer`; el hook copia el certificado nuevo y recarga Nginx. Probar con `sudo certbot renew --dry-run`.
+- `STAGING=1` prueba contra el entorno de pruebas de Let's Encrypt.
+
+**Modo SSL/TLS de Cloudflare: pedir al proveedor Full (strict).** Con *Flexible*, Cloudflare llama al origen por HTTP y la redirección 80→443 de Nginx produce un bucle. El certificado que muestra el navegador (Google Trust Services, `slepvalparaiso.gob.cl`) es el del borde de Cloudflare; no sirve en el origen porque su clave privada la tiene Cloudflare.
+
 - **HSTS**: activarlo en `infra/nginx/snippets/security-headers.inc` solo cuando todas las variantes respondan por HTTPS válido.
 
 ## 4. Preparar la instancia
@@ -152,7 +169,7 @@ Con producción publicada y sus credenciales configuradas, seguir `docs/claveuni
 | Elemento | Validación |
 |---|---|
 | Configuración Nginx | `nginx -t` con nginx 1.30.8 |
-| Stack completo (dos ambientes) | `infra/scripts/local-stack-test.ps1`, **37 de 37 OK**: PostgreSQL 18.7 con maestro no superusuario, scripts SQL por ambiente, migraciones, preflight, primer administrador solo en prod, bases aisladas (el dueño de QA no puede conectarse a prod), enrutamiento por host, `noindex` solo en QA, CSP, redirect_uri de ClaveÚnica por ambiente, cookie `Secure`, redirecciones 301, bloqueo de `/.env`, endurecimiento de contenedores. En reposo: api-prod 64 MB, api-qa 59 MB, Nginx 9 MB |
+| Stack completo (dos ambientes) | `infra/scripts/local-stack-test.ps1`, **39 de 39 OK**: PostgreSQL 18.7 con maestro no superusuario, scripts SQL por ambiente, migraciones, preflight, primer administrador solo en prod, bases aisladas (el dueño de QA no puede conectarse a prod), enrutamiento por host, `noindex` solo en QA, CSP, redirect_uri de ClaveÚnica por ambiente, cookie `Secure`, redirecciones 301, desafío Let's Encrypt por HTTP, bloqueo de `/.env`, endurecimiento de contenedores. En reposo: api-prod 64 MB, api-qa 59 MB, Nginx 9 MB |
 | Scripts bash | Sintaxis (`bash -n`) |
 | Acceso al bucket desde contenedores | Probado contra un simulador S3. En la instancia lo verifica `preflight.js` durante `deploy.sh` |
-| No validado | Base administrada real, Resource access del bucket, certificados de Cloudflare: se verifican en el primer `deploy.sh` |
+| No validado | Base administrada real, Resource access del bucket, certificado Let's Encrypt: se verifican en el servidor (`certs-letsencrypt.sh` y primer `deploy.sh`) |

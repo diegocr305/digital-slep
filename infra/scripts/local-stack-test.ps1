@@ -23,11 +23,11 @@ function W($path, $text) { [IO.File]::WriteAllText($path, $text.Replace("`r`n", 
 
 # ---- Estructura igual a /opt/slep-digital: env/, certs/nginx/, certs/rds-global-bundle.pem ----
 Remove-Item $lt -Recurse -Force -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force "$lt\env", "$lt\certs\nginx" | Out-Null
+New-Item -ItemType Directory -Force "$lt\env", "$lt\certs\nginx", "$lt\certbot\.well-known\acme-challenge" | Out-Null
+W "$lt\certbot\.well-known\acme-challenge\desafio-local" "token-local"
 $env:SLEP_BASE = $lt -replace '\\', '/'
 $env:LT_SUPER_PW = Pw
 & "$tools\mkcert.exe" -cert-file "$lt\certs\nginx\gobcl.pem" -key-file "$lt\certs\nginx\gobcl.key" digital.slepvalparaiso.gob.cl www.digital.slepvalparaiso.gob.cl digital-qa.slepvalparaiso.gob.cl 2>$null | Out-Null
-& "$tools\mkcert.exe" -cert-file "$lt\certs\nginx\cl.pem" -key-file "$lt\certs\nginx\cl.key" digital.slepvalparaiso.cl www.digital.slepvalparaiso.cl 2>$null | Out-Null
 W "$lt\certs\rds-global-bundle.pem" ''
 
 $masterPw = Pw
@@ -148,9 +148,10 @@ try {
   $r = HttpCheck $P '/auth/claveunica/login'; Check 'cookie de sesión Secure detrás de Nginx' ([bool]($r.Raw -match '^set-cookie: slep\.sid=.*Secure'))
   $r = HttpCheck $P '/api/v1/me'; Check '/api/v1/me sin sesión = 401' ($r.Status -match ' 401') $r.Status
   $r = HttpCheck 'www.digital.slepvalparaiso.gob.cl' '/x?y=1'; Check 'www .gob.cl -> 301 canónico' ($r.Location -eq 'Location: https://digital.slepvalparaiso.gob.cl/x?y=1') $r.Location
-  $r = HttpCheck 'digital.slepvalparaiso.cl' '/inicio'; Check '.cl -> 301 canónico' ($r.Location -eq 'Location: https://digital.slepvalparaiso.gob.cl/inicio') $r.Location
+  $r = HttpCheck 'digital.slepvalparaiso.cl' '/inicio' 8080 'http'; Check '.cl por HTTP -> 301 canónico' ($r.Location -eq 'Location: https://digital.slepvalparaiso.gob.cl/inicio') $r.Location
   $r = HttpCheck $P '/login' 8080 'http'; Check 'HTTP prod -> 301 HTTPS' ($r.Location -eq 'Location: https://digital.slepvalparaiso.gob.cl/login') $r.Location
   $r = HttpCheck $Q '/login' 8080 'http'; Check 'HTTP QA -> 301 HTTPS QA' ($r.Location -eq 'Location: https://digital-qa.slepvalparaiso.gob.cl/login') $r.Location
+  foreach ($h in $P, $Q) { $r = HttpCheck $h '/.well-known/acme-challenge/desafio-local' 8080 'http'; Check "$h desafío Let's Encrypt por HTTP (sin redirección)" ($r.Status -match ' 200' -and "$($r.Raw)" -match 'token-local') $r.Status }
   $r = HttpCheck $P '/.env'; Check '/.env bloqueado' ($r.Status -match ' 403') $r.Status
   $r = HttpCheck $P '/verificar/ABCD-EFGH-JKMN-PQRS'; Check 'página pública /verificar (SPA)' ($r.Status -match ' 200') $r.Status
   $r = HttpCheck $P '/api/v1/public/verify/0000-0000-0000-0000'; Check 'verificación pública sin sesión (404 si no existe)' ($r.Status -match ' 404') $r.Status
