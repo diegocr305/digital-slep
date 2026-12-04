@@ -1,0 +1,31 @@
+# Herramientas reutilizables
+
+Scripts de apoyo que no forman parte de la aplicación. Se guardan aquí para reutilizarlos. Ninguno contiene credenciales ni datos personales; los archivos que procesan (manuales, fuentes, planillas de GDP) quedan **fuera del repositorio** (`../sources`, `../manuales`).
+
+Regla: cada script o ETL que se use más de una vez se guarda aquí (o en `apps/api/src/scripts` si corre en el servidor), con un comentario de uso al inicio y una entrada en esta tabla.
+
+## `tools/documentos` (PDF e imágenes)
+
+Instalar una vez: `cd tools/documentos && npm install`.
+
+| Script | Para qué | Uso |
+|---|---|---|
+| `pdf2txt.cjs` | Extrae el texto de todos los PDF de una carpeta (REX, manuales, normativa) a `.txt` | `node pdf2txt.cjs ../../../manuales` |
+| `pdf2png.cjs` | Convierte páginas de un PDF a PNG para revisar actas o constancias | `node pdf2png.cjs acta.pdf salida/acta 1,2 1400` |
+| `pdf-links.cjs` | Lista los enlaces de un PDF (anexos citados en manuales) | `node pdf-links.cjs manual.pdf` |
+| `resize.cjs` | Redimensiona logos manteniendo la proporción | `node resize.cjs logo.png logo-400.png 400` |
+
+## Scripts de la aplicación (corren en el servidor o en local)
+
+| Script | Para qué |
+|---|---|
+| `apps/api/src/scripts/preflight.ts` | Verifica configuración, base, privilegios y bucket antes de arrancar |
+| `apps/api/src/scripts/create-admin.ts` | Crea o habilita el primer Administrador de Plataforma |
+| `apps/api/src/scripts/firmagob-test.ts` | Prueba de firma contra FirmaGob TEST |
+| `infra/scripts/local-stack-test.ps1` | Prueba de extremo a extremo del stack de servidor (prod + QA) en Docker Desktop |
+| `infra/scripts/backup-db.sh`, `restore-test.sh` | Respaldo y prueba de restauración por ambiente |
+
+## Notas para Windows PowerShell 5.1
+
+- Las variables no distinguen mayúsculas: `$c` y `$C` son la misma variable.
+- Al pasar argumentos a programas nativos (`docker`, `psql`), se pierden las comillas dobles internas. Para SQL con identificadores entre comillas (`"User"`), enviar la consulta por stdin: `'select count(*) from "User";' | docker run -i ... psql`.

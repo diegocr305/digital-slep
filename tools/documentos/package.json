@@ -1,0 +1,16 @@
+{
+  "name": "slep-tools-documentos",
+  "private": true,
+  "description": "Utilidades de linea de comandos para procesar PDF e imagenes (fuera de los workspaces de la app).",
+  "scripts": {
+    "pdf2txt": "node pdf2txt.cjs",
+    "pdf2png": "node pdf2png.cjs",
+    "pdf-links": "node pdf-links.cjs",
+    "resize": "node resize.cjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "pdf-parse": "^1.1.1",
+    "pdfjs-dist": "^6.5.438"
+  }
+}
