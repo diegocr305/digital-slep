@@ -72,39 +72,36 @@ sudo bash /opt/slep-digital/app/infra/scripts/server-bootstrap.sh
 
 Si el repositorio es privado, usar una deploy key de solo lectura. El script muestra el estado (SO, RAM, disco, puertos) y pide confirmación. Luego instala Docker desde su repositorio oficial, crea 2 GB de swap como margen para la compilación (pico medido: 1,7 GB) y descarga el bundle de CA de AWS RDS.
 
-## 5. Bases y roles (una vez por ambiente, con el usuario maestro)
+## 5. Bases, roles y archivos de entorno (una vez por ambiente)
+
+Base administrada: `slepv-pg-prod` (PostgreSQL 18.6, us-east-1a). Endpoint: Lightsail → Databases → slepv-pg-prod → Connect.
 
 ```bash
-cd /opt/slep-digital/app/infra/sql
-CONN="host=ENDPOINT_PRIVADO port=5432 dbname=postgres user=dbmasteruser sslmode=verify-full sslrootcert=/opt/slep-digital/certs/rds-global-bundle.pem"
-# Producción (contraseñas: openssl rand -base64 32; se escriben sin eco)
-read -rs OWNER_PW; read -rs APP_PW
-psql "$CONN" -v db=slep_digital -v owner=slep_owner -v app=slep_app \
-     -v owner_pw="'$OWNER_PW'" -v app_pw="'$APP_PW'" -f 01-crear-base-y-roles.sql
-# QA (contraseñas DISTINTAS)
-read -rs OWNER_PW; read -rs APP_PW
-psql "$CONN" -v db=slep_digital_qa -v owner=slep_qa_owner -v app=slep_qa_app \
-     -v owner_pw="'$OWNER_PW'" -v app_pw="'$APP_PW'" -f 01-crear-base-y-roles.sql
-unset OWNER_PW APP_PW
+cd /opt/slep-digital/app
+EP=<endpoint de la base>
+sudo bash infra/scripts/setup-database.sh prod $EP
+sudo bash infra/scripts/setup-database.sh qa   $EP
 ```
+
+`setup-database.sh`:
+- pide la contraseña de `dbmasteruser` (no se guarda) y ejecuta `infra/sql/01-crear-base-y-roles.sql` con TLS verificado;
+- genera contraseñas distintas para cada rol y un `SESSION_SECRET` por ambiente, y las escribe solo en `/opt/slep-digital/env/<amb>.env` y `<amb>.migrate.env` (600). Nadie las ve ni las copia;
+- no sobrescribe archivos existentes. Si falla después de crear los roles, hay que borrarlos con el maestro antes de reintentar.
 
 | Rol | Uso | Puede |
 |---|---|---|
 | `slep_owner` / `slep_qa_owner` | Migraciones, respaldos | Crear y alterar tablas solo en su base |
 | `slep_app` / `slep_qa_app` | Aplicación en ejecución | Leer y escribir datos. No crea tablas, no modifica ni borra la auditoría |
 
-Cada base revoca `CONNECT` a `PUBLIC`, así que los roles de QA no pueden conectarse a producción y viceversa. El usuario maestro no se usa en la aplicación. El script no toca otras bases.
+Cada base revoca `CONNECT` a `PUBLIC`, así que los roles de QA no pueden conectarse a producción y viceversa. El usuario maestro no se usa en la aplicación. No se tocan otras bases.
 
-## 6. Variables de entorno
+## 6. Credenciales de ClaveÚnica y Google
+
+El script deja en `CAMBIAR` solo `CLAVEUNICA_CLIENT_ID/SECRET` y `GOOGLE_CLIENT_ID/SECRET`:
 
 ```bash
-sudo mkdir -p /opt/slep-digital/env
-for f in prod.env prod.migrate.env qa.env qa.migrate.env; do
-  sudo cp infra/env/$f.example /opt/slep-digital/env/$f
-done
-sudo chmod 600 /opt/slep-digital/env/*
-sudo nano /opt/slep-digital/env/prod.env   # ClaveÚnica PRODUCCIÓN, Google, endpoint, contraseñas, SESSION_SECRET
-sudo nano /opt/slep-digital/env/qa.env     # ClaveÚnica QA, Google, SESSION_SECRET distinto
+sudo nano /opt/slep-digital/env/prod.env   # ClaveÚnica PRODUCCIÓN + Google
+sudo nano /opt/slep-digital/env/qa.env     # ClaveÚnica QA + Google
 ```
 
 Los secretos se escriben directamente en el servidor; nunca se suben a Git ni se envían por chat. `deploy.sh` se niega a desplegar si quedan valores `CAMBIAR` o si los permisos no son 600.
