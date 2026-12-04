@@ -59,8 +59,12 @@ export class VerificationService {
       valid: true,
       code: formatVerificationCode(code),
       environment: {
-        production: env.NODE_ENV === 'production' && !simulated && !signers.some((s) => isTestAuth(s.authMethod)),
-        note: simulated ? 'Documento de ambiente de pruebas con identidad simulada: sin validez de firma.' : null,
+        production: env.DEPLOYMENT_ENV === 'production' && !simulated && !signers.some((s) => isTestAuth(s.authMethod)),
+        note: simulated
+          ? 'Documento de ambiente de pruebas con identidad simulada: sin validez de firma.'
+          : env.DEPLOYMENT_ENV !== 'production' || signers.some((s) => isTestAuth(s.authMethod))
+            ? `Documento de ambiente de pruebas (${env.DEPLOYMENT_ENV === 'production' ? 'ClaveÚnica de pruebas' : env.DEPLOYMENT_ENV.toUpperCase()}): sin validez de firma.`
+            : null,
       },
       institution: 'Servicio Local de Educación Pública de Valparaíso',
       document: {

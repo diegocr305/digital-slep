@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { mockApi, renderApp } from '../../test-utils';
+import { EnvironmentBanner } from '../../app/App';
 import { ClaveUnicaButton, GoogleButton, LoginPage } from './auth';
 
 afterEach(() => vi.restoreAllMocks());
@@ -58,5 +59,19 @@ describe('Pantalla de ingreso', () => {
     renderApp(<LoginPage />);
     expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /ClaveÚnica/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Aviso de ambiente', () => {
+  it('QA muestra el aviso; producción no', async () => {
+    mockApi({ '/auth/config': { identityProvider: 'session', deploymentEnv: 'qa', loginMethods: ['google'], claveunicaEnv: null } });
+    const { unmount } = renderApp(<EnvironmentBanner />);
+    expect(await screen.findByRole('note')).toHaveTextContent('Ambiente QA');
+    unmount();
+    vi.restoreAllMocks();
+    mockApi({ '/auth/config': { identityProvider: 'session', deploymentEnv: 'production', loginMethods: ['google'], claveunicaEnv: null } });
+    renderApp(<EnvironmentBanner />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 });

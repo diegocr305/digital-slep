@@ -78,7 +78,13 @@ export class LocalDevStorage implements DocumentStorage {
  * Nunca genera URLs públicas: el backend descarga y entrega el archivo tras validar permisos.
  */
 export class S3CompatibleStorage implements DocumentStorage {
-  constructor(private readonly client: S3Client, private readonly bucket: string) {}
+  /** prefix separa ambientes que comparten el bucket (QA usa "qa/"); la clave lógica guardada en la base no lo incluye. */
+  constructor(private readonly client: S3Client, private readonly bucket: string, private readonly prefix = '') {}
+
+  private k(key: string) {
+    assertSafeKey(key);
+    return this.prefix + key;
+  }
 
   static fromEnv(env: ReturnType<typeof loadEnv>) {
     const client = new S3Client({
@@ -88,30 +94,27 @@ export class S3CompatibleStorage implements DocumentStorage {
       credentials: env.S3_ACCESS_KEY_ID ? { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY! } : undefined,
       maxAttempts: 3,
     });
-    return new S3CompatibleStorage(client, env.S3_BUCKET!);
+    return new S3CompatibleStorage(client, env.S3_BUCKET!, env.STORAGE_PREFIX);
   }
 
   async put(key: string, data: Buffer, contentType: string): Promise<StoredObject> {
-    assertSafeKey(key);
     const hash = sha256(data);
     await this.client.send(new PutObjectCommand({
-      Bucket: this.bucket, Key: key, Body: data, ContentType: contentType, ContentLength: data.length,
+      Bucket: this.bucket, Key: this.k(key), Body: data, ContentType: contentType, ContentLength: data.length,
       Metadata: { sha256: hash }, // el hash autoritativo está en PostgreSQL; este sirve para auditoría del bucket
     }));
     return { key, sha256: hash, size: data.length };
   }
 
   async get(key: string): Promise<Buffer> {
-    assertSafeKey(key);
-    const r = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+    const r = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: this.k(key) }));
     if (!r.Body) throw new Error('Objeto vacío');
     return Buffer.from(await r.Body.transformToByteArray());
   }
 
   async head(key: string) {
-    assertSafeKey(key);
     try {
-      const r = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      const r = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: this.k(key) }));
       return { size: Number(r.ContentLength ?? 0) };
     } catch (e) {
       if (e instanceof S3ServiceException && (e.$metadata.httpStatusCode === 404 || e.name === 'NotFound')) return null;
@@ -120,9 +123,8 @@ export class S3CompatibleStorage implements DocumentStorage {
   }
 
   async delete(key: string) {
-    assertSafeKey(key);
     assertDeletable(key);
-    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: this.k(key) }));
   }
 }
 

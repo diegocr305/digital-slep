@@ -1,6 +1,9 @@
-# SLEP Digital, producción en AWS Lightsail (instancia de 2 GB RAM).
+# SLEP Digital en AWS Lightsail (instancia slep-digital-prod, 4 GB RAM).
+# Dos ambientes en la misma instancia, aislados por base de datos, credenciales y prefijo del bucket:
+#   producción  https://digital.slepvalparaiso.gob.cl     -> api-prod (base slep_digital)
+#   QA          https://digital-qa.slepvalparaiso.gob.cl  -> api-qa   (base slep_digital_qa, prefijo qa/ en el bucket)
 # PostgreSQL es la base ADMINISTRADA de Lightsail (slepv-pg-prod); aquí NO se ejecuta una base local.
-# Uso (desde /opt/slep-digital/app):  docker compose -f infra/compose/docker-compose.yml --env-file /opt/slep-digital/compose.env up -d
+# Uso (desde /opt/slep-digital/app): sudo bash infra/scripts/deploy.sh
 name: slep-digital
 
 x-logging: &logging
@@ -9,32 +12,54 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
+x-api: &api
+  build:
+    context: ../..
+    dockerfile: apps/api/Dockerfile
+    target: runtime
+  image: slep-digital-api:${RELEASE:-latest}
+  restart: unless-stopped
+  environment:
+    NODE_ENV: production
+    PORT: "3000"
+  volumes:
+    # Bundle de CA de AWS RDS para verificar TLS de la base administrada (ver docs/deployment.md).
+    - ${SLEP_BASE:-/opt/slep-digital}/certs/rds-global-bundle.pem:/app/certs/rds-global-bundle.pem:ro
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  mem_limit: 768m
+  cpus: 1.5
+  # Sin "ports": la API solo es accesible desde nginx en la red interna.
+  networks: [internal]
+  logging: *logging
+
+x-migrate: &migrate
+  profiles: [tools]
+  build:
+    context: ../..
+    dockerfile: apps/api/Dockerfile
+    target: migrator
+  image: slep-digital-migrator:${RELEASE:-latest}
+  volumes:
+    - ${SLEP_BASE:-/opt/slep-digital}/certs/rds-global-bundle.pem:/app/certs/rds-global-bundle.pem:ro
+  mem_limit: 512m
+  networks: [internal]
+  logging: *logging
+
 services:
-  api:
-    build:
-      context: ../..
-      dockerfile: apps/api/Dockerfile
-      target: runtime
-    image: slep-digital-api:${RELEASE:-latest}
-    restart: unless-stopped
-    env_file: ${SLEP_ENV_FILE:-/opt/slep-digital/.env.production}
-    environment:
-      NODE_ENV: production
-      PORT: "3000"
-    volumes:
-      # Bundle de CA de AWS RDS para verificar TLS de la base administrada (ver docs/deployment.md).
-      - /opt/slep-digital/certs/rds-global-bundle.pem:/app/certs/rds-global-bundle.pem:ro
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
-    mem_limit: 768m
-    cpus: 1.5
-    # Sin "ports": la API solo es accesible desde nginx en la red interna.
-    networks: [internal]
-    logging: *logging
+  api-prod:
+    <<: *api
+    env_file: ${SLEP_BASE:-/opt/slep-digital}/env/prod.env
+
+  api-qa:
+    <<: *api
+    env_file: ${SLEP_BASE:-/opt/slep-digital}/env/qa.env
+    mem_limit: 512m
+    cpus: 1.0
 
   web:
     build:
@@ -43,13 +68,15 @@ services:
     image: slep-digital-web:${RELEASE:-latest}
     restart: unless-stopped
     depends_on:
-      api:
+      api-prod:
+        condition: service_healthy
+      api-qa:
         condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - /opt/slep-digital/certs/nginx:/etc/nginx/certs:ro
+      - ${SLEP_BASE:-/opt/slep-digital}/certs/nginx:/etc/nginx/certs:ro
     tmpfs:
       - /var/cache/nginx:size=32m
       - /tmp:size=16m
@@ -60,19 +87,13 @@ services:
     logging: *logging
 
   # Migraciones: se ejecutan a mano (nunca al arrancar), después de un respaldo. Ver infra/scripts/deploy.sh.
-  migrate:
-    profiles: [tools]
-    build:
-      context: ../..
-      dockerfile: apps/api/Dockerfile
-      target: migrator
-    image: slep-digital-migrator:${RELEASE:-latest}
-    env_file: ${SLEP_MIGRATE_ENV_FILE:-/opt/slep-digital/.env.migrate}
-    volumes:
-      - /opt/slep-digital/certs/rds-global-bundle.pem:/app/certs/rds-global-bundle.pem:ro
-    mem_limit: 512m
-    networks: [internal]
-    logging: *logging
+  migrate-prod:
+    <<: *migrate
+    env_file: ${SLEP_BASE:-/opt/slep-digital}/env/prod.migrate.env
+
+  migrate-qa:
+    <<: *migrate
+    env_file: ${SLEP_BASE:-/opt/slep-digital}/env/qa.migrate.env
 
 networks:
   internal:

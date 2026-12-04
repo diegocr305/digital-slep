@@ -104,7 +104,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('configuración', () => {
   it('informa ambos métodos sin exponer credenciales', async () => {
     const r = await request(app.getHttpServer()).get('/auth/config');
-    expect(r.body).toEqual({ identityProvider: 'session', loginMethods: ['claveunica', 'google'], claveunicaEnv: 'qa' });
+    expect(r.body).toEqual({ identityProvider: 'session', deploymentEnv: 'development', loginMethods: ['claveunica', 'google'], claveunicaEnv: 'qa' });
     expect(JSON.stringify(r.body)).not.toContain('secret');
   });
   it('exige dominios permitidos para Google', () => {

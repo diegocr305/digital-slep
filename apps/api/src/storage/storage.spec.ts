@@ -36,6 +36,17 @@ describe('S3CompatibleStorage', () => {
     expect(s3.commandCalls(DeleteObjectCommand)).toHaveLength(0);
   });
 
+  it('con prefijo de ambiente escribe y lee bajo "qa/" sin cambiar la clave lógica', async () => {
+    s3.on(PutObjectCommand).resolves({});
+    s3.on(HeadObjectCommand).resolves({ ContentLength: 3 });
+    const qa = new S3CompatibleStorage(new S3Client({ region: 'us-east-1' }), 'slepv-digital-documentos-prod', 'qa/');
+    const r = await qa.put(key, Buffer.from('abc'), 'application/pdf');
+    expect(r.key).toBe(key);
+    expect(s3.commandCalls(PutObjectCommand)[0].args[0].input.Key).toBe(`qa/${key}`);
+    await qa.head(key);
+    expect(s3.commandCalls(HeadObjectCommand)[0].args[0].input.Key).toBe(`qa/${key}`);
+  });
+
   it('rechaza claves peligrosas', () => {
     for (const k of ['../x', '/abs', 'a//b', 'a/../b', 'a\\b', '']) expect(() => assertSafeKey(k)).toThrow();
     expect(() => assertSafeKey(key)).not.toThrow();

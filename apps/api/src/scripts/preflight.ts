@@ -26,7 +26,7 @@ async function main() {
   let env: ReturnType<typeof loadEnv>;
   try {
     env = loadEnv();
-    console.log(`OK    configuración (NODE_ENV=${env.NODE_ENV}, ingreso=${env.sessionMode ? env.loginMethods.join('+') : 'simulado'}, firma=${env.SIGNATURE_PROVIDER}, almacenamiento=${env.STORAGE_PROVIDER})`);
+    console.log(`OK    configuración (ambiente=${env.DEPLOYMENT_ENV}, NODE_ENV=${env.NODE_ENV}, ingreso=${env.sessionMode ? env.loginMethods.join('+') : 'simulado'}, firma=${env.SIGNATURE_PROVIDER}, almacenamiento=${env.STORAGE_PROVIDER})`);
   } catch (e) {
     console.log(`FALLA configuración: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);

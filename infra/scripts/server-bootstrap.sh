@@ -47,6 +47,7 @@ fi
 
 echo "== Directorios"
 install -d -m 0750 "$BASE" "$BASE/certs" "$BASE/backups"
+install -d -m 0700 "$BASE/env"
 install -d -m 0700 "$BASE/certs/nginx"
 [[ -f "$BASE/certs/rds-global-bundle.pem" ]] || curl -fsSL "$RDS_BUNDLE_URL" -o "$BASE/certs/rds-global-bundle.pem"
 chmod 0644 "$BASE/certs/rds-global-bundle.pem"
@@ -59,8 +60,8 @@ cat <<EOF
 Listo. Pasos siguientes (docs/deployment.md):
   1. Clonar el repositorio en $BASE/app
   2. Copiar los Origin Certificates de Cloudflare a $BASE/certs/nginx/{gobcl,cl}.{pem,key} (permisos 600)
-  3. Crear $BASE/.env.production y $BASE/.env.migrate desde infra/env/*.example (permisos 600)
-  4. Crear la base y los roles: infra/sql/01-crear-base-y-roles.sql (usuario maestro, una vez)
+  3. Crear las bases y roles de producción y QA: infra/sql/01-crear-base-y-roles.sql (usuario maestro, una vez por ambiente)
+  4. Crear $BASE/env/{prod,qa}.env y {prod,qa}.migrate.env desde infra/env/*.example (permisos 600)
   5. Desplegar: sudo bash $BASE/app/infra/scripts/deploy.sh
   6. Programar respaldos: sudo bash $BASE/app/infra/scripts/install-cron.sh
 EOF

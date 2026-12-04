@@ -50,6 +50,7 @@ export class AuthController {
     const env = loadEnv();
     return {
       identityProvider: env.sessionMode ? 'session' : 'dev',
+      deploymentEnv: env.DEPLOYMENT_ENV,
       loginMethods: env.loginMethods,
       claveunicaEnv: env.loginMethods.includes('claveunica') ? env.CLAVEUNICA_ENV : null,
     };

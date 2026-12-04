@@ -427,7 +427,7 @@ export class MovementsService {
           ? 'AMBIENTE DE PRUEBAS: identidad simulada, sin validez de firma.'
           : signers.some((s) => isTestAuth(s.authMethod))
             ? 'AMBIENTE DE PRUEBAS: ClaveÚnica de pruebas, sin validez de firma.'
-            : env.NODE_ENV !== 'production' ? 'AMBIENTE DE PRUEBAS: sin validez de firma.' : null,
+            : env.DEPLOYMENT_ENV !== 'production' ? `AMBIENTE DE PRUEBAS (${env.DEPLOYMENT_ENV.toUpperCase()}): sin validez de firma.` : null,
       });
       const signed = await this.storage.put(this.keyFor(m, doc.version, 'acta-firmada-fes.pdf'), signedPdf, 'application/pdf');
       await this.prisma.$transaction(async (tx) => {

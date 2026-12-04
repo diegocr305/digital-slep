@@ -1,5 +1,6 @@
-# Prueba LOCAL del stack de producción (no usar en el servidor).
+# Prueba LOCAL del stack del servidor (no usar en el servidor): producción + QA.
 # Reemplaza la base administrada por PostgreSQL 18 (misma versión que slepv-pg-prod) y el bucket por un simulador S3.
+# Los archivos de entorno y certificados se generan en SLEP_BASE con la misma estructura que /opt/slep-digital.
 # Lo usa infra/scripts/local-stack-test.ps1.
 services:
   db:
@@ -19,20 +20,17 @@ services:
       COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: slep-localtest
     networks: [internal]
 
-  api:
+  api-prod:
     depends_on:
       db:
         condition: service_healthy
-    volumes:
-      - ${LT_DIR}/rds-dummy.pem:/app/certs/rds-global-bundle.pem:ro
 
-  migrate:
-    volumes:
-      - ${LT_DIR}/rds-dummy.pem:/app/certs/rds-global-bundle.pem:ro
+  api-qa:
+    depends_on:
+      db:
+        condition: service_healthy
 
   web:
     ports: !override
       - "8080:80"
       - "8443:443"
-    volumes:
-      - ${LT_DIR}/certs:/etc/nginx/certs:ro

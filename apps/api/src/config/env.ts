@@ -7,6 +7,8 @@ const csv = z.string().default('').transform((s) => s.split(',').map((x) => x.tr
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  /** Ambiente de despliegue. QA corre con NODE_ENV=production pero sus documentos se declaran de prueba. */
+  DEPLOYMENT_ENV: z.enum(['production', 'qa', 'development']).optional(),
   PORT: z.coerce.number().default(3000),
   /** URL pública de la aplicación (origen único web + API). */
   APP_BASE_URL: z.string().url().default('http://localhost:5173'),
@@ -44,6 +46,8 @@ const schema = z.object({
   STORAGE_LOCAL_DIR: z.string().default('./storage-dev'),
   /** Bucket privado de Lightsail (API compatible S3). Credenciales: cadena por defecto del SDK o claves de acceso. */
   S3_BUCKET: z.string().optional(),
+  /** Prefijo por ambiente dentro del bucket compartido (p. ej. "qa/"). Vacío en producción. */
+  STORAGE_PREFIX: z.string().regex(/^([a-z0-9-]+\/)?$/, 'STORAGE_PREFIX debe ser vacío o del tipo "qa/"').default(''),
   S3_REGION: z.string().default('us-east-1'),
   S3_ENDPOINT: z.string().url().optional(),
   /** Solo para servicios compatibles que lo exigen (p. ej. un simulador S3 en pruebas locales). Lightsail no lo necesita. */
@@ -54,7 +58,8 @@ const schema = z.object({
   UPLOAD_MAX_MB: z.coerce.number().positive().default(10),
 });
 
-export type Env = z.infer<typeof schema> & {
+export type Env = Omit<z.infer<typeof schema>, 'DEPLOYMENT_ENV'> & {
+  DEPLOYMENT_ENV: 'production' | 'qa' | 'development';
   /** Ingreso real con sesión de servidor (no simulado). */
   sessionMode: boolean;
   /** Métodos de ingreso efectivos. */
@@ -78,7 +83,9 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): Env {
   const unknown = methods.filter((m) => !(LOGIN_METHODS as readonly string[]).includes(m));
   if (unknown.length) throw new Error(`LOGIN_METHODS desconocidos: ${unknown.join(', ')}`);
   if (sessionMode && !methods.length) throw new Error('Defina LOGIN_METHODS (claveunica, google)');
-  const env: Env = { ...parsed, sessionMode, loginMethods: sessionMode ? (methods as LoginMethod[]) : [] };
+  const DEPLOYMENT_ENV = parsed.DEPLOYMENT_ENV ?? (production ? 'production' : 'development');
+  if (DEPLOYMENT_ENV === 'production' && !production) throw new Error('DEPLOYMENT_ENV=production requiere NODE_ENV=production');
+  const env: Env = { ...parsed, DEPLOYMENT_ENV, sessionMode, loginMethods: sessionMode ? (methods as LoginMethod[]) : [] };
 
   if (env.loginMethods.includes('claveunica')) {
     const missing = (['CLAVEUNICA_CLIENT_ID', 'CLAVEUNICA_CLIENT_SECRET', 'CLAVEUNICA_REDIRECT_URI', 'CLAVEUNICA_LOGOUT_REDIRECT_URI'] as const).filter((k) => !env[k]);

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Alert, AppHeader, EmptyState, Sidebar } from '../components/ui';
@@ -11,7 +11,7 @@ import { MovementsPage } from '../features/movements/MovementsPage';
 import { NewMovementPage } from '../features/movements/NewMovementPage';
 import { ReturnsPage } from '../features/returns/ReturnsPage';
 import { VerifyPage } from '../features/verify/VerifyPage';
-import { READ_ALL, TI_STAFF, hasAny } from '../lib/api';
+import { AuthConfig, READ_ALL, TI_STAFF, authApi, hasAny } from '../lib/api';
 
 /** Menú según rol. La autorización real la hace el servidor; esto solo evita mostrar opciones no disponibles. */
 const NAV: { to: string; label: string; roles?: string[] }[] = [
@@ -44,6 +44,18 @@ function RequireRole({ roles, children }: { roles: string[]; children: ReactNode
   return hasAny(me, roles) ? <>{children}</> : <Alert tone="warning">No tiene permisos para acceder a esta sección.</Alert>;
 }
 
+/** Aviso permanente en ambientes que no son producción (QA): evita confundir datos o documentos de prueba. */
+export function EnvironmentBanner() {
+  const cfg = useQuery({ queryKey: ['auth-config'], queryFn: () => authApi<AuthConfig>('/config'), retry: false, staleTime: Infinity });
+  const env = cfg.data?.deploymentEnv;
+  if (!env || env === 'production') return null;
+  return (
+    <div role="note" className="bg-[#fff3d6] px-4 py-1.5 text-center text-sm font-semibold text-[var(--color-warning)]">
+      Ambiente {env === 'qa' ? 'QA' : 'de desarrollo'}: datos y documentos de prueba, sin validez.
+    </div>
+  );
+}
+
 const Pending = ({ title }: { title: string }) => (
   <>
     <h1 className="mb-4 text-2xl font-bold text-[var(--color-ink)]">{title}</h1>
@@ -55,6 +67,7 @@ export function App() {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } }));
   return (
     <QueryClientProvider client={qc}>
+      <EnvironmentBanner />
       <BrowserRouter>
         <AuthProvider>
           <Routes>
