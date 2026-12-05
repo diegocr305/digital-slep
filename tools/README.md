@@ -23,6 +23,7 @@ Instalar una vez: `cd tools/documentos && npm install`.
 |---|---|---|
 | `csv-profile.cjs` | Perfil de cualquier CSV: columnas, tipos, vacíos, valores distintos | `node csv-profile.cjs archivo.csv` |
 | `inventario-ti-calidad.cjs` | Calidad de la planilla de inventario TI (series, nombres de equipo, RUN, ubicaciones) y cruce con funcionarios | `node inventario-ti-calidad.cjs planilla.csv [funcionarios.csv]` |
+| `inventario-xlsx-perfil.cjs` | Perfil del Excel de inventario (todas las pestañas): conteos, series repetidas y personas sin ficha de funcionario | `node inventario-xlsx-perfil.cjs inventario.xlsx funcionarios.csv [--nombres]` |
 | `org-integrity.cjs` | Calidad de los CSV de funcionarios y organigrama: RUN, jefaturas, ciclos, consistencia | `node org-integrity.cjs <carpeta>` |
 
 Resultados y plan en `docs/organigrama.md`.
