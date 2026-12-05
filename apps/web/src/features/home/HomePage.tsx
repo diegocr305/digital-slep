@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
 import { Link } from 'react-router-dom';
-import { Alert, Card, DataTable, EmptyState, LinkButton, PageTitle, StatCard, StatusChip } from '../../components/ui';
+import { Alert, Card, DataTable, EmptyState, GreetingCard, LinkButton, QuickAccess, StatCard, StatusChip } from '../../components/ui';
+import { profileOf, quickFor } from '../../app/nav';
 import { api } from '../../lib/api';
 import { useMe } from '../auth/auth';
 
@@ -34,7 +35,8 @@ export function HomePage() {
 
   return (
     <>
-      <PageTitle>Hola, {me?.fullName.split(' ')[0]}</PageTitle>
+      <GreetingCard title={`Hola, ${me?.fullName}`}>SLEP Valparaíso{profileOf(me) ? ` · ${profileOf(me)}` : ''}</GreetingCard>
+      <QuickAccess items={quickFor(me)} />
 
       {!!permits.data?.length && (
         <Card title="Solicitudes de permisos por firmar">

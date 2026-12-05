@@ -14,6 +14,7 @@ Instalar una vez: `cd tools/documentos && npm install`.
 | `pdf2png.cjs` | Convierte páginas de un PDF a PNG para revisar actas o constancias | `node pdf2png.cjs acta.pdf salida/acta 1,2 1400` |
 | `pdf-links.cjs` | Lista los enlaces de un PDF (anexos citados en manuales) | `node pdf-links.cjs manual.pdf` |
 | `trim-resize.cjs` | Recorta los márgenes vacíos de un logo y lo reduce a un ancho máximo | `node trim-resize.cjs logo.png salida.png 640` |
+| `logo-blanco.cjs` | Versión de un logo para fondo oscuro: letras a blanco, isotipo de colores intacto | `node logo-blanco.cjs logo.png logo-blanco.png` |
 | `resize.cjs` | Redimensiona logos manteniendo la proporción | `node resize.cjs logo.png logo-400.png 400` |
 
 ## `tools/etl` (análisis de archivos de GDP, sin imprimir datos personales)
@@ -21,6 +22,7 @@ Instalar una vez: `cd tools/documentos && npm install`.
 | Script | Para qué | Uso |
 |---|---|---|
 | `csv-profile.cjs` | Perfil de cualquier CSV: columnas, tipos, vacíos, valores distintos | `node csv-profile.cjs archivo.csv` |
+| `inventario-ti-calidad.cjs` | Calidad de la planilla de inventario TI (series, nombres de equipo, RUN, ubicaciones) y cruce con funcionarios | `node inventario-ti-calidad.cjs planilla.csv [funcionarios.csv]` |
 | `org-integrity.cjs` | Calidad de los CSV de funcionarios y organigrama: RUN, jefaturas, ciclos, consistencia | `node org-integrity.cjs <carpeta>` |
 
 Resultados y plan en `docs/organigrama.md`.

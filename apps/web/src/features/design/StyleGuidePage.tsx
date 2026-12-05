@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, AppFooter, AppHeader, Breadcrumb, Button, Card, Chip, DataTable, EmptyState, Fields, FormField, LinkButton, Pager, SelectField, Sidebar, StatCard,
+  Alert, AppFooter, AppHeader, Breadcrumb, Button, Card, Chip, DataTable, EmptyState, Fields, FormField, GreetingCard, LinkButton, Pager, QuickAccess, SelectField, Sidebar, StatCard,
   Stepper, StatusChip, Tabs, TextAreaField,
 } from '../../components/ui';
 
@@ -24,17 +24,20 @@ export function StyleGuidePage() {
   const [page, setPage] = useState(1);
   return (
     <div className="bg-[var(--color-bg)]">
-      <AppHeader userName="Diego Cabrera Rios" onLogout={() => undefined} notifications={3} />
+      <AppHeader userName="Diego Cabrera Rios" userRole="Administrador de Plataforma" onLogout={() => undefined} notifications={3} />
       <div className="flex flex-col md:flex-row">
         <Sidebar
           open onClose={() => undefined}
           items={[
-            { to: '/guia-de-estilo', label: 'Inicio', icon: 'home' }, { to: '/x1', label: 'Movimientos y actas', icon: 'assignment' },
-            { to: '/x2', label: 'Permisos y feriados', icon: 'event' }, { to: '/x3', label: 'Gestión de Personas', icon: 'people' }, { to: '/x4', label: 'Auditoría', icon: 'history' },
+            { to: '/guia-de-estilo', label: 'Inicio', icon: 'home', section: 'Trabajo diario' }, { to: '/x1', label: 'Movimientos y actas', icon: 'assignment', section: 'Trabajo diario' },
+            { to: '/x2', label: 'Permisos y feriados', icon: 'event', section: 'Trabajo diario' }, { to: '/x3', label: 'Gestión de Personas', icon: 'people', section: 'Gestión de Personas' },
+            { to: '/x4', label: 'Auditoría', icon: 'history', section: 'Administración' },
           ]}
         />
         <main id="contenido" className="min-w-0 flex-1 p-4 md:p-6">
           <Breadcrumb items={[{ label: 'Inicio', to: '/' }, { label: 'Diseño', to: '/guia-de-estilo' }, { label: 'Guía de estilo' }]} />
+          <GreetingCard title="Hola, Diego Cabrera Rios">SLEP Valparaíso · Administrador de Plataforma</GreetingCard>
+          <QuickAccess items={[{ to: '/x2', label: 'Permisos y feriados', icon: 'event' }, { to: '/x1', label: 'Movimientos y actas', icon: 'assignment' }, { to: '/x3', label: 'Gestión de Personas', icon: 'people' }, { to: '/x5', label: 'Activos', icon: 'laptop' }]} />
           <h1 className="mb-1 text-[1.75rem] text-[var(--color-ink)]">Guía de estilo</h1>
           <p className="mb-6">Componentes de SLEP Digital con la apariencia del UI Kit v3.0.1 del Gobierno de Chile.</p>
 

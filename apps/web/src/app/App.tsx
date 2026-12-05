@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
-import { Alert, AppFooter, AppHeader, EmptyState, IconName, Sidebar } from '../components/ui';
+import { Alert, AppFooter, AppHeader, EmptyState, Sidebar } from '../components/ui';
 import { OrgEtlPage } from '../features/admin/OrgEtlPage';
 import { UsersPage } from '../features/admin/UsersPage';
 import { StyleGuidePage } from '../features/design/StyleGuidePage';
@@ -18,29 +18,18 @@ import { PersonasPage } from '../features/permits/PersonasPage';
 import { ReturnsPage } from '../features/returns/ReturnsPage';
 import { VerifyPage } from '../features/verify/VerifyPage';
 import { AuthConfig, GDP_ROLES, READ_ALL, TI_STAFF, api, authApi, hasAny } from '../lib/api';
+import { navFor, profileOf } from './nav';
 
-/** Menú según rol. La autorización real la hace el servidor; esto solo evita mostrar opciones no disponibles. */
-const NAV: { to: string; label: string; icon: IconName; roles?: string[] }[] = [
-  { to: '/inicio', label: 'Inicio', icon: 'home' },
-  { to: '/equipamiento/activos', label: 'Activos', icon: 'laptop', roles: READ_ALL },
-  { to: '/equipamiento/movimientos', label: 'Movimientos y actas', icon: 'assignment' },
-  { to: '/equipamiento/devoluciones', label: 'Devoluciones', icon: 'swap', roles: TI_STAFF },
-  { to: '/permisos', label: 'Permisos y feriados', icon: 'event' },
-  { to: '/personas', label: 'Gestión de Personas', icon: 'people', roles: GDP_ROLES },
-  { to: '/administracion/usuarios', label: 'Usuarios', icon: 'person', roles: ['ADMIN_PLATAFORMA'] },
-  { to: '/administracion/organigrama', label: 'Cargar organigrama', icon: 'upload', roles: GDP_ROLES },
-  { to: '/auditoria', label: 'Auditoría', icon: 'history', roles: ['ADMIN_PLATAFORMA', 'AUDITOR'] },
-];
 function Shell() {
   const { me, logout } = useMe();
   const [open, setOpen] = useState(false);
-  const items = NAV.filter((n) => !n.roles || hasAny(me, n.roles));
+  const items = navFor(me);
   // La campana avisa cuántas solicitudes esperan la firma de la persona conectada.
   const inbox = useQuery({ queryKey: ['permits', 'inbox'], queryFn: () => api<unknown[]>('/permits/inbox'), retry: false, refetchInterval: 120_000 });
   return (
     <>
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
-      <AppHeader userName={me?.fullName} onLogout={logout} onMenu={() => setOpen(!open)} notifications={inbox.data?.length ?? 0} />
+      <AppHeader userName={me?.fullName} userRole={profileOf(me)} onLogout={logout} onMenu={() => setOpen(!open)} notifications={inbox.data?.length ?? 0} />
       <div className="flex flex-col md:flex-row">
         <Sidebar items={items} open={open} onClose={() => setOpen(false)} />
         <main id="contenido" className="min-w-0 flex-1 p-4 md:p-6"><Outlet /></main>

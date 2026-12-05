@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, createContext, useContext, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Alert, AppFooter, Button, FormField, PublicHeader } from '../../components/ui';
+import { Alert, AppFooter, BrandLogo, Button, FormField, TopStripe } from '../../components/ui';
 import { AuthConfig, Me, api, authApi, devSession } from '../../lib/api';
 
 const Ctx = createContext<{ me: Me | null; loading: boolean; logout: () => void }>({ me: null, loading: true, logout: () => {} });
@@ -73,35 +73,42 @@ export function LoginPage() {
   const devMode = import.meta.env.DEV && cfg.data?.identityProvider === 'dev';
   const methods = cfg.data?.identityProvider === 'session' ? cfg.data.loginMethods : [];
   const message = notice.data?.notice ? NOTICES[notice.data.notice] : null;
-
   return (
-    <div className="min-h-screen bg-[var(--color-bg)]">
-      <PublicHeader />
-      <main className="mx-auto mt-10 max-w-md rounded-[var(--radius-card)] border border-[var(--color-card-border)] bg-white p-6 shadow-[var(--shadow-card)]">
-      <h1 className="mb-1 text-[1.75rem] text-[var(--color-ink)]">Ingreso a SLEP Digital</h1>
-      <p className="mb-5 text-[var(--color-muted)]">Plataforma institucional para funcionarios del Servicio Local de Educación Pública de Valparaíso.</p>
-
-      {message && <Alert tone="warning">{message}</Alert>}
-
-      {methods.length > 0 && (
-        <div className="flex flex-col items-start gap-3">
-          {methods.includes('claveunica') && <ClaveUnicaButton only={methods.length === 1} />}
-          {methods.includes('google') && <GoogleButton />}
-          {methods.includes('google') && <p className="text-sm text-[var(--color-muted)]">Con Google, usa tu cuenta institucional del Servicio Local.</p>}
-          {cfg.data?.claveunicaEnv && cfg.data.claveunicaEnv !== 'production' && (
-            <p className="text-sm text-[var(--color-muted)]">Ambiente de pruebas de ClaveÚnica ({cfg.data.claveunicaEnv}).</p>
-          )}
-        </div>
-      )}
-      {devMode && (
-        <form aria-label="Ingreso simulado de desarrollo" className="border-t border-[var(--color-border)] pt-4"
-          onSubmit={(e) => { e.preventDefault(); devSession.set(run); window.location.assign('/inicio'); }}>
-          <p className="mb-2 text-sm font-semibold text-[var(--color-warning)]">Solo desarrollo: identidad simulada (ClaveÚnica desactivada)</p>
-          <FormField label="RUN de usuario de prueba" value={run} onChange={(e) => setRun(e.target.value)} hint="Ej.: 10000001-6 (administradora ficticia del seed)" />
-          <Button type="submit" variant="secondary">Ingresar (simulado)</Button>
-        </form>
-      )}
-    </main>
+    <div className="flex min-h-screen flex-col bg-[#eef1f6]">
+      <TopStripe />
+      <main id="contenido" className="flex flex-1 flex-col items-center px-4 pt-14">
+        <section className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-[0_8px_30px_rgba(24,37,89,0.18)]">
+          <div className="border-b-4 border-[#e4332c] bg-[#1b2559] px-6 py-8 text-center text-white">
+            <BrandLogo className="mx-auto h-14" />
+            <h1 className="mt-6 font-sans text-3xl font-bold">SLEP Digital</h1>
+            <p className="mt-1 text-sm text-white/80">Plataforma institucional de gestión</p>
+          </div>
+          <div className="p-6">
+            {message && <Alert tone="warning" title="Sesión finalizada">{message}</Alert>}
+            <h2 className="text-center text-lg font-bold text-[var(--color-ink)]">Inicie sesión con su cuenta institucional</h2>
+            <p className="mb-5 mt-1 text-center text-sm text-[var(--color-muted)]">El sistema reconoce su perfil automáticamente según su identidad.</p>
+            {methods.length > 0 && (
+              <div className="flex flex-col items-center gap-3">
+                {methods.includes('claveunica') && <ClaveUnicaButton only={methods.length === 1} />}
+                {methods.includes('google') && <GoogleButton />}
+                {methods.includes('google') && <p className="text-center text-sm text-[var(--color-muted)]">Con Google, use su cuenta institucional @slepvalparaiso.cl.</p>}
+                {cfg.data?.claveunicaEnv && cfg.data.claveunicaEnv !== 'production' && (
+                  <p className="text-center text-sm text-[var(--color-muted)]">Ambiente de pruebas de ClaveÚnica ({cfg.data.claveunicaEnv}).</p>
+                )}
+              </div>
+            )}
+            {devMode && (
+              <form aria-label="Ingreso simulado de desarrollo" className="mt-4 border-t border-[var(--color-border)] pt-4"
+                onSubmit={(e) => { e.preventDefault(); devSession.set(run); window.location.assign('/inicio'); }}>
+                <p className="mb-2 text-sm font-semibold text-[var(--color-warning)]">Solo desarrollo: identidad simulada (ClaveÚnica desactivada)</p>
+                <FormField label="RUN de usuario de prueba" value={run} onChange={(e) => setRun(e.target.value)} hint="Ej.: 10000001-6 (administradora ficticia del seed)" />
+                <Button type="submit" variant="secondary">Ingresar (simulado)</Button>
+              </form>
+            )}
+          </div>
+        </section>
+        <p className="mt-6 text-center text-xs text-[var(--color-muted)]">© {new Date().getFullYear()} Servicio Local de Educación Pública Valparaíso. Todos los derechos reservados.</p>
+      </main>
       <AppFooter />
     </div>
   );

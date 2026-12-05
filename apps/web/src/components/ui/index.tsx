@@ -319,97 +319,161 @@ export function Breadcrumb({ items }: { items: { label: string; to?: string }[] 
   );
 }
 
+export const APP_VERSION = '1.0.0';
 const initialsOf = (name?: string) => (name ?? '').split(/\s+/).filter(Boolean).filter((_, i, a) => i === 0 || i === a.length - 1).map((w) => w[0]).join('').toUpperCase() || '?';
 
-/** Logos institucionales: bloque de Gobierno de Chile y logotipo del SLEP sobre fondo blanco (sirve sobre el encabezado azul marino). */
-export function Brand() {
-  return (
-    <div className="flex items-center gap-3">
-      <img src="/logos/slep-gobierno.png" alt="Gobierno de Chile, Ministerio de Educación" className="h-11 w-auto" />
-      <span className="hidden rounded-sm bg-white px-2 py-1 sm:block"><img src="/logos/slep-valparaiso.png" alt="Servicio Local de Educación Pública Valparaíso | Juan Fernández" className="h-8 w-auto" /></span>
-    </div>
-  );
+/** Franja azul y roja de la identidad institucional (mitad y mitad), arriba del encabezado y del pie. */
+export function TopStripe() {
+  return <div className="flex h-1.5" aria-hidden><span className="w-1/2 bg-[#0f69c4]" /><span className="w-1/2 bg-[#e4332c]" /></div>;
 }
 
-/** Encabezado del kit (producto): azul marino, logos, campana con avisos y persona conectada. */
-export function AppHeader({ userName, onLogout, onMenu, notifications = 0, notificationsTo = '/permisos' }: { userName?: string; onLogout?: () => void; onMenu?: () => void; notifications?: number; notificationsTo?: string }) {
+/** Logotipo de Valparaíso en versión blanca, para fondos azul marino. */
+export function BrandLogo({ className = 'h-9' }: { className?: string }) {
+  return <img src="/logos/slep-valparaiso-blanco.png" alt="Servicio Local de Educación Pública Valparaíso | Juan Fernández" className={`${className} w-auto`} />;
+}
+
+const roundBtn = 'inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#1e5bb8] text-white hover:bg-[#2a6fd6]';
+
+/** Encabezado de producto: franja, logotipo blanco sobre azul marino, persona conectada con su perfil, campana y salida. */
+export function AppHeader({ userName, userRole, onLogout, onMenu, notifications = 0, notificationsTo = '/permisos' }: { userName?: string; userRole?: string; onLogout?: () => void; onMenu?: () => void; notifications?: number; notificationsTo?: string }) {
   return (
     <header className="bg-[var(--color-nav)] text-white">
-      <div className="flex flex-wrap items-center gap-4 px-4 py-2">
+      <TopStripe />
+      <div className="flex items-center gap-4 px-4 py-2">
         {onMenu && <button onClick={onMenu} aria-label="Abrir menú" className="inline-flex min-h-[var(--target-min)] min-w-[var(--target-min)] items-center justify-center md:hidden"><Icon name="menu" size={28} /></button>}
-        <Brand />
-        <p className="hidden flex-1 border-l border-white/30 pl-4 font-[var(--font-heading)] text-xl font-bold lg:block">SLEP Digital</p>
-        <div className="flex-1 lg:hidden" />
+        <BrandLogo />
+        <div className="flex-1" />
         {userName && (
-          <div className="flex items-center gap-4">
-            <Link to={notificationsTo} aria-label={notifications ? `${notifications} solicitudes por firmar` : 'Sin avisos pendientes'} className="relative inline-flex min-h-[var(--target-min)] min-w-[var(--target-min)] items-center justify-center text-white">
-              <Icon name="bell" size={26} />
-              {notifications > 0 && <span className="absolute right-0 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e53935] px-1 text-xs font-bold text-white">{notifications > 99 ? '99+' : notifications}</span>}
-            </Link>
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-avatar)] font-bold" aria-hidden>{initialsOf(userName)}</span>
-            <div className="hidden text-sm leading-tight sm:block">
+          <>
+            <div className="hidden text-right leading-tight sm:block">
               <p className="font-bold">{userName}</p>
-              <p className="text-white/80">SLEP Valparaíso</p>
+              {userRole && <p className="text-xs uppercase tracking-wide text-white/70">{userRole}</p>}
             </div>
-            <button onClick={onLogout} className="inline-flex min-h-[var(--target-min)] items-center gap-2 rounded-[2px] border border-white px-3 font-bold text-white hover:bg-white/10">
-              Cerrar sesión <Icon name="logout" />
-            </button>
-          </div>
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-avatar)] font-bold sm:hidden" aria-hidden>{initialsOf(userName)}</span>
+            <Link to={notificationsTo} aria-label={notifications ? `${notifications} solicitudes por firmar` : 'Sin avisos pendientes'} className={`${roundBtn} relative`}>
+              <Icon name="bell" size={22} />
+              {notifications > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e53935] px-1 text-xs font-bold text-white">{notifications > 99 ? '99+' : notifications}</span>}
+            </Link>
+            <button onClick={onLogout} aria-label="Cerrar sesión" title="Cerrar sesión" className={roundBtn}><Icon name="logout" size={22} /></button>
+          </>
         )}
       </div>
     </header>
   );
 }
 
-/** Encabezado público (ingreso y verificación): mismo azul marino y logos, sin persona conectada. */
+/** Encabezado público (verificación): misma identidad, sin persona conectada. */
 export function PublicHeader({ title }: { title?: string }) {
   return (
     <header className="bg-[var(--color-nav)] text-white">
+      <TopStripe />
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 py-3">
-        <Brand />
-        <p className="border-l border-white/30 pl-4 font-[var(--font-heading)] text-xl font-bold">{title ?? 'SLEP Digital'}</p>
+        <BrandLogo className="h-10" />
+        <p className="border-l border-white/30 pl-4 text-lg font-bold">{title ?? 'SLEP Digital'}</p>
       </div>
     </header>
   );
 }
 
-/** Menú lateral (drawer del kit): azul marino, ícono y texto; la opción activa va en píldora azul. */
-export function Sidebar({ items, open, onClose }: { items: { to: string; label: string; icon?: IconName }[]; open: boolean; onClose: () => void }) {
+export interface NavItem { to: string; label: string; icon?: IconName; section?: string }
+/** Menú lateral por secciones. La opción activa va en azul con borde rojo; "Contraer" deja solo los íconos. */
+export function Sidebar({ items, open, onClose }: { items: NavItem[]; open: boolean; onClose: () => void }) {
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('slep.menu') === '0');
+  useEffect(() => { localStorage.setItem('slep.menu', collapsed ? '0' : '1'); }, [collapsed]);
+  const sections: { name?: string; items: NavItem[] }[] = [];
+  for (const i of items) {
+    const last = sections[sections.length - 1];
+    if (last && last.name === i.section) last.items.push(i); else sections.push({ name: i.section, items: [i] });
+  }
   return (
-    <nav aria-label="Principal" className={`${open ? 'block' : 'hidden'} w-full shrink-0 bg-[var(--color-nav)] p-3 text-white md:block md:min-h-[70vh] md:w-64`}>
-      <ul className="space-y-1">
-        {items.map((i) => (
-          <li key={i.to}>
-            <NavLink to={i.to} onClick={onClose} className={({ isActive }) => `flex min-h-[var(--target-min)] items-center gap-3 rounded-full px-4 py-2 text-white no-underline ${isActive ? 'bg-[var(--color-nav-active)] font-bold' : 'hover:bg-white/10'}`}>
-              {i.icon && <Icon name={i.icon} size={22} />}
-              {i.label}
-            </NavLink>
-          </li>
+    <nav aria-label="Principal" className={`${open ? 'flex' : 'hidden'} w-full shrink-0 flex-col bg-[var(--color-nav)] p-3 text-white md:flex md:min-h-[70vh] ${collapsed ? 'md:w-[72px]' : 'md:w-64'}`}>
+      <div className="flex-1">
+        {sections.map((s, n) => (
+          <div key={s.name ?? n} className="mb-3">
+            {s.name && !collapsed && <p className="mb-1 px-3 text-xs font-bold uppercase tracking-wider text-white/60">{s.name}</p>}
+            <ul className="space-y-1">
+              {s.items.map((i) => (
+                <li key={i.to}>
+                  <NavLink to={i.to} onClick={onClose} title={collapsed ? i.label : undefined}
+                    className={({ isActive }) => `flex min-h-[var(--target-min)] items-center gap-3 rounded-[4px] border-l-4 px-3 py-2 text-white no-underline ${collapsed ? 'justify-center' : ''} ${isActive ? 'border-[#e4332c] bg-[#1565d8] font-bold' : 'border-transparent hover:bg-white/10'}`}>
+                    {i.icon && <Icon name={i.icon} size={22} />}
+                    <span className={collapsed ? 'sr-only' : ''}>{i.label}</span>
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
+      <button type="button" onClick={() => setCollapsed(!collapsed)} aria-pressed={collapsed} className={`hidden min-h-[var(--target-min)] items-center gap-2 border-t border-white/20 px-3 text-sm md:flex ${collapsed ? 'justify-center' : ''}`}>
+        <Icon name={collapsed ? 'chevron_right' : 'chevron_left'} size={22} />
+        <span className={collapsed ? 'sr-only' : ''}>Contraer</span>
+      </button>
     </nav>
   );
 }
 
-/** Pie del kit: azul marino con los datos del Servicio y la franja azul y roja. */
+/** Pie institucional: franja, bloque del Gobierno, soporte, contacto y marco normativo; barra inferior con versión. */
 export function AppFooter() {
+  const h = 'mb-2 text-xs font-bold uppercase tracking-wider text-[#b9c4ec]';
   return (
     <footer className="mt-8 bg-[var(--color-nav)] text-white">
-      <div className="mx-auto grid max-w-6xl gap-6 px-6 py-8 text-sm md:grid-cols-3">
+      <TopStripe />
+      <div className="mx-auto grid max-w-6xl gap-8 px-6 py-8 text-sm md:grid-cols-[auto_1fr_1fr_1fr]">
+        <img src="/logos/slep-gobierno.png" alt="Gobierno de Chile, Ministerio de Educación" className="h-28 w-auto" />
         <div>
-          <p className="font-[var(--font-heading)] text-lg font-bold">SLEP Digital</p>
-          <p className="mt-2 text-white/80">Servicio Local de Educación Pública Valparaíso, Gobierno de Chile.</p>
+          <p className={h}>Soporte del sistema</p>
+          <p className="font-bold">Desarrollado por SLEP Valparaíso</p>
+          <p className="font-bold">Área de Tecnología e Informática</p>
         </div>
         <div>
-          <p className="text-xs uppercase tracking-wider text-white/70">Dirección</p>
-          <p className="mt-1">Blanco 937, segundo piso, Valparaíso</p>
+          <p className={h}>Contacto</p>
+          <p>Blanco 937, 2° piso, Valparaíso</p>
+          <p><a href="mailto:tecnologia@slepvalparaiso.cl" className="text-white underline">tecnologia@slepvalparaiso.cl</a></p>
+          <p>Lun-Jue: 9:00-14:00 / 15:00-17:00</p>
+          <p>Vie: 9:00-14:00</p>
         </div>
         <div>
-          <p className="text-xs uppercase tracking-wider text-white/70">Verificación de documentos</p>
-          <Link to="/verificar" className="mt-1 inline-block font-medium text-white underline">Verificar un documento con su código</Link>
+          <p className={h}>Marco normativo</p>
+          <p>Firma electrónica simple conforme a la Ley N° 19.799. Procedimiento de entrega de equipos, REX 5339/2026.</p>
+          <p className="mt-2"><Link to="/verificar" className="text-white underline">Verificar un documento con su código</Link></p>
         </div>
       </div>
-      <div className="flex h-1.5" aria-hidden><span className="w-24 bg-[#0f69c4]" /><span className="w-24 bg-[#e4332c]" /></div>
+      <div className="bg-[#1b2559]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-6 py-3 text-xs text-white/80">
+          <span>© {new Date().getFullYear()} SLEP Valparaíso · SLEP Digital. Todos los derechos reservados.</span>
+          <span className="font-bold">Versión {APP_VERSION}</span>
+        </div>
+      </div>
     </footer>
+  );
+}
+
+/** Saludo de la página de inicio: tarjeta con borde rojo a la izquierda. */
+export function GreetingCard({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <section className="mb-6 rounded-[4px] border-l-4 border-[#e4332c] bg-white p-4 shadow-[var(--shadow-card)]">
+      <h1 className="text-xl font-bold text-[var(--color-ink)]">{title}</h1>
+      {children && <p className="text-sm text-[var(--color-muted)]">{children}</p>}
+    </section>
+  );
+}
+
+/** Accesos rápidos: tarjetas con ícono y nombre, una por módulo disponible para la persona. */
+export function QuickAccess({ items }: { items: NavItem[] }) {
+  return (
+    <section aria-labelledby="accesos" className="mb-6">
+      <h2 id="accesos" className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--color-muted)]">Accesos rápidos</h2>
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {items.map((i) => (
+          <li key={i.to}>
+            <Link to={i.to} className="flex min-h-[56px] items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--color-card-border)] bg-white px-4 py-3 font-bold text-[var(--color-ink)] no-underline shadow-[var(--shadow-card)] hover:border-[var(--color-primary)]">
+              {i.icon && <Icon name={i.icon} size={24} className="text-[var(--color-primary)]" />}
+              {i.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
