@@ -2,3 +2,4 @@ export * from './run';
 export * from './enums';
 export * from './movement.schema';
 export * from './user.schema';
+export * from './permits';

@@ -12,6 +12,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { VerificationModule } from './verification/verification.module';
 import { StorageModule } from './storage/storage';
 import { OrgModule } from './org/hierarchy';
+import { PermitsModule } from './permits/permits.module';
 
 @Controller()
 export class CoreController {
@@ -48,7 +49,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

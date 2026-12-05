@@ -4,6 +4,8 @@
  * Regla: cada funcionario tiene una jefatura directa (User.managerId, cargada desde el CSV "jefatura_run").
  *   - Jefatura directa: la primera persona ACTIVA subiendo por la cadena (si la jefatura está inactiva, sube a la siguiente).
  *   - Subdirección: la primera persona activa con rol SUBDIRECTOR subiendo por la cadena, sin contar al solicitante.
+ *   - Responsable del centro de responsabilidad: la primera persona activa con rol SUBDIRECTOR o DIRECTOR_EJECUTIVO subiendo
+ *     por la cadena (quienes dependen directamente de Dirección responden ante el Director Ejecutivo).
  * Gestión de Personas no depende de la cadena: son los usuarios con rol GESTION_PERSONAS.
  */
 import { Controller, Get, Global, Injectable, Module } from '@nestjs/common';
@@ -22,7 +24,12 @@ export interface ChainNode {
   roles: string[];
 }
 export interface ChainPerson { id: string; run: string; fullName: string; email: string | null }
-export interface ApprovalChain { manager: ChainPerson | null; subdirector: ChainPerson | null }
+export interface ApprovalChain {
+  manager: ChainPerson | null;
+  subdirector: ChainPerson | null;
+  /** Responsable del centro de responsabilidad: primer SUBDIRECTOR o DIRECTOR_EJECUTIVO activo hacia arriba. */
+  responsible: ChainPerson | null;
+}
 
 const person = (n: ChainNode): ChainPerson => ({ id: n.id, run: n.run, fullName: n.fullName, email: n.email });
 
@@ -45,7 +52,12 @@ export function resolveChain(userId: string, byId: Map<string, ChainNode>): Appr
   const up = ancestors(userId, byId);
   const manager = up.find((n) => n.active);
   const subdirector = up.find((n) => n.active && n.roles.includes('SUBDIRECTOR'));
-  return { manager: manager ? person(manager) : null, subdirector: subdirector ? person(subdirector) : null };
+  const responsible = up.find((n) => n.active && (n.roles.includes('SUBDIRECTOR') || n.roles.includes('DIRECTOR_EJECUTIVO')));
+  return {
+    manager: manager ? person(manager) : null,
+    subdirector: subdirector ? person(subdirector) : null,
+    responsible: responsible ? person(responsible) : null,
+  };
 }
 
 /**

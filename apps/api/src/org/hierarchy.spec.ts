@@ -30,7 +30,7 @@ describe('jerarquía de derivación', () => {
   });
 
   it('sin jefatura ni subdirección: null (el flujo debe avisar al administrador)', () => {
-    expect(resolveChain('dir', base())).toEqual({ manager: null, subdirector: null });
+    expect(resolveChain('dir', base())).toEqual({ manager: null, subdirector: null, responsible: null });
   });
 
   it('no se queda en un ciclo de datos corruptos', () => {
@@ -41,5 +41,14 @@ describe('jerarquía de derivación', () => {
   it('detecta ciclos al cargar jefaturas', () => {
     expect(findCycle(new Map([['1', '2'], ['2', '3'], ['3', null]]))).toBeNull();
     expect(findCycle(new Map([['1', '2'], ['2', '3'], ['3', '1']]))).not.toBeNull();
+  });
+
+  it('responsable del centro de responsabilidad: subdirector o director ejecutivo', () => {
+    const c = resolveChain('func', base());
+    expect(c.responsible?.id).toBe('sub');
+    // un área que depende directamente de Dirección responde ante el Director Ejecutivo
+    const m = map(node('func', 'jefe'), node('jefe', 'dir', { roles: ['JEFATURA'] }), node('dir', null, { roles: ['DIRECTOR_EJECUTIVO'] }));
+    expect(resolveChain('func', m).responsible?.id).toBe('dir');
+    expect(resolveChain('func', m).subdirector).toBeNull();
   });
 });

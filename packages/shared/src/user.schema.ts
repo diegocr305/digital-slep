@@ -11,6 +11,7 @@ export const ROLE_LABEL: Record<(typeof ROLES)[number], string> = {
   CONSULTA_SERVICIOS_GENERALES: 'Consulta Servicios Generales',
   AUDITOR: 'Auditor (solo lectura)',
   SUBDIRECTOR: 'Subdirector(a)',
+  DIRECTOR_EJECUTIVO: 'Director(a) Ejecutivo(a)',
   GESTION_PERSONAS: 'Gestión de Personas',
 };
 

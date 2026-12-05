@@ -17,6 +17,8 @@ export interface SignatureRecordSigner {
 export interface SignatureRecordData {
   documentTitle: string;
   actaId: string;
+  /** Etiqueta del identificador en la constancia (por defecto: acta). */
+  idLabel?: string;
   version: number;
   generatedAt: Date;
   originalSha256: string;
@@ -107,7 +109,7 @@ export async function appendSignatureRecord(original: Buffer, d: SignatureRecord
   }
 
   text('Documento', { size: 10.5, f: bold, color: INK, gap: 6 });
-  text(`Identificador de acta: ${d.actaId}   Versión: ${d.version}`);
+  text(`${d.idLabel ?? 'Identificador de acta'}: ${d.actaId}   Versión: ${d.version}`);
   text(`Generado: ${fmtDateTime(d.generatedAt)}`);
   text(`Firmas completadas: ${fmtDateTime(d.completedAt)}`);
   text(`SHA-256 del documento firmado (sin esta constancia): ${d.originalSha256}`, { size: 8.5, gap: 12 });

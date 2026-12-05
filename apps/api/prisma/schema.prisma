@@ -12,41 +12,43 @@ datasource db {
 // ============================================================
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  run          String   @unique // normalizado "12345678-5"; no es PK
+  id           String    @id @default(uuid()) @db.Uuid
+  run          String    @unique // normalizado "12345678-5"; no es PK
   fullName     String
   email        String?
   position     String?
-  active       Boolean  @default(true)
-  source       String   @default("manual") // manual | import | gdp
+  active       Boolean   @default(true)
+  source       String    @default("manual") // manual | import | gdp
   lastSyncedAt DateTime?
   /// Jefatura directa: define la derivación jerárquica (jefatura -> subdirección -> Gestión de Personas).
-  managerId    String?  @db.Uuid
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  managerId    String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  manager      User?    @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
-  reports      User[]   @relation("Manager")
+  manager       User?          @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports       User[]         @relation("Manager")
+  leaveRequests LeaveRequest[] @relation("LeaveRequester")
+  leaveBalances LeaveBalance[]
 
-  memberships OrgMembership[]
-  roles       UserRole[]
-  teamMembers TeamMember[]
-  tasksAssigned CaseTask[] @relation("TaskAssignee")
-  custodies   AssetAssignment[]
-  movementsAsRecipient Movement[] @relation("MovementRecipient")
-  movementsAsOperator  Movement[] @relation("MovementOperator")
-  auditEvents AuditEvent[]
+  memberships          OrgMembership[]
+  roles                UserRole[]
+  teamMembers          TeamMember[]
+  tasksAssigned        CaseTask[]        @relation("TaskAssignee")
+  custodies            AssetAssignment[]
+  movementsAsRecipient Movement[]        @relation("MovementRecipient")
+  movementsAsOperator  Movement[]        @relation("MovementOperator")
+  auditEvents          AuditEvent[]
 
   @@index([managerId])
 }
 
 model OrgUnit {
-  id        String  @id @default(uuid()) @db.Uuid
-  name      String
-  kind      String  @default("UNIDAD") // SUBDIRECCION | AREA | UNIDAD
-  parentId  String? @db.Uuid
-  parent    OrgUnit?  @relation("OrgTree", fields: [parentId], references: [id])
-  children  OrgUnit[] @relation("OrgTree")
+  id          String          @id @default(uuid()) @db.Uuid
+  name        String
+  kind        String          @default("UNIDAD") // SUBDIRECCION | AREA | UNIDAD
+  parentId    String?         @db.Uuid
+  parent      OrgUnit?        @relation("OrgTree", fields: [parentId], references: [id])
+  children    OrgUnit[]       @relation("OrgTree")
   memberships OrgMembership[]
   userRoles   UserRole[]
 
@@ -54,12 +56,12 @@ model OrgUnit {
 }
 
 model OrgMembership {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @db.Uuid
-  orgUnitId String   @db.Uuid
-  isHead    Boolean  @default(false) // jefatura
-  user      User     @relation(fields: [userId], references: [id])
-  orgUnit   OrgUnit  @relation(fields: [orgUnitId], references: [id])
+  id        String  @id @default(uuid()) @db.Uuid
+  userId    String  @db.Uuid
+  orgUnitId String  @db.Uuid
+  isHead    Boolean @default(false) // jefatura
+  user      User    @relation(fields: [userId], references: [id])
+  orgUnit   OrgUnit @relation(fields: [orgUnitId], references: [id])
 
   @@unique([userId, orgUnitId])
 }
@@ -67,7 +69,7 @@ model OrgMembership {
 model UserRole {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String   @db.Uuid
-  role      String   // ver ROLES en @slep/shared
+  role      String // ver ROLES en @slep/shared
   orgUnitId String?  @db.Uuid // alcance opcional por unidad
   user      User     @relation(fields: [userId], references: [id])
   orgUnit   OrgUnit? @relation(fields: [orgUnitId], references: [id])
@@ -77,9 +79,9 @@ model UserRole {
 
 /// Equipo, comité o grupo de trabajo designado (destinatario de tareas).
 model Team {
-  id      String  @id @default(uuid()) @db.Uuid
-  name    String  @unique
-  kind    String  @default("EQUIPO") // EQUIPO | COMITE | GRUPO_TRABAJO
+  id      String       @id @default(uuid()) @db.Uuid
+  name    String       @unique
+  kind    String       @default("EQUIPO") // EQUIPO | COMITE | GRUPO_TRABAJO
   members TeamMember[]
   tasks   CaseTask[]
 }
@@ -96,22 +98,23 @@ model TeamMember {
 
 /// Expediente / caso genérico. Cada módulo de área lo extiende con sus propias tablas.
 model Case {
-  id        String   @id @default(uuid()) @db.Uuid
-  module    String   // EQUIPAMIENTO | JURIDICA | PLANIFICACION | PRESUPUESTO
-  kind      String   // p.ej. MOVIMIENTO_EQUIPO, SUMARIO, CONVENIO_ADP, SOLICITUD_CDP
-  reference String?  // identificador funcional (no inventar folios oficiales)
-  status    String
-  title     String
-  confidential Boolean @default(false)
-  openedAt  DateTime @default(now())
-  closedAt  DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(uuid()) @db.Uuid
+  module       String // EQUIPAMIENTO | JURIDICA | PLANIFICACION | PRESUPUESTO
+  kind         String // p.ej. MOVIMIENTO_EQUIPO, SUMARIO, CONVENIO_ADP, SOLICITUD_CDP
+  reference    String? // identificador funcional (no inventar folios oficiales)
+  status       String
+  title        String
+  confidential Boolean   @default(false)
+  openedAt     DateTime  @default(now())
+  closedAt     DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   tasks     CaseTask[]
   deadlines Deadline[]
   documents Document[]
   movement  Movement?
+  leave     LeaveRequest?
 
   @@index([module, kind, status])
 }
@@ -137,15 +140,15 @@ model CaseTask {
 
 /// Plazo con alertas por días (sumarios, préstamos, hitos de indicadores, CDP...).
 model Deadline {
-  id          String    @id @default(uuid()) @db.Uuid
-  caseId      String    @db.Uuid
-  label       String
-  dueAt       DateTime
+  id              String          @id @default(uuid()) @db.Uuid
+  caseId          String          @db.Uuid
+  label           String
+  dueAt           DateTime
   alertDaysBefore Int[] // p.ej. [7,3,1]
-  status      String    @default("VIGENTE") // VIGENTE | CUMPLIDO | VENCIDO | CANCELADO
-  createdAt   DateTime  @default(now())
-  case        Case      @relation(fields: [caseId], references: [id])
-  alerts      DeadlineAlert[]
+  status          String          @default("VIGENTE") // VIGENTE | CUMPLIDO | VENCIDO | CANCELADO
+  createdAt       DateTime        @default(now())
+  case            Case            @relation(fields: [caseId], references: [id])
+  alerts          DeadlineAlert[]
 
   @@index([status, dueAt])
 }
@@ -161,59 +164,61 @@ model DeadlineAlert {
 }
 
 model Document {
-  id               String   @id @default(uuid()) @db.Uuid
-  caseId           String   @db.Uuid
-  version          Int      @default(1)
-  templateName     String
-  templateVersion  String
-  status           String   @default("PRELIMINAR") // PRELIMINAR | FINAL | FIRMADO
-  originalKey      String   // clave de objeto en storage (nunca URL pública)
-  signedKey        String?
-  originalSha256   String
-  signedSha256     String?
-  signatureStatus  String   @default("NO_REQUERIDA") // NO_REQUERIDA|PENDIENTE_FES|FIRMA_ELECTRONICA_SIMPLE|PENDIENTE_FIRMA_MANUSCRITA|FIRMA_MANUSCRITA|FIRMADO (FEA)|SIMULADO|ERROR|ANULADO
+  id                String             @id @default(uuid()) @db.Uuid
+  caseId            String             @db.Uuid
+  version           Int                @default(1)
+  templateName      String
+  templateVersion   String
+  status            String             @default("PRELIMINAR") // PRELIMINAR | FINAL | FIRMADO
+  originalKey       String // clave de objeto en storage (nunca URL pública)
+  signedKey         String?
+  originalSha256    String
+  signedSha256      String?
+  signatureStatus   String             @default("NO_REQUERIDA") // NO_REQUERIDA|PENDIENTE_FES|FIRMA_ELECTRONICA_SIMPLE|PENDIENTE_FIRMA_MANUSCRITA|FIRMA_MANUSCRITA|FIRMADO (FEA)|SIMULADO|ERROR|ANULADO
   /// Código público e impredecible del QR de verificación (solo documentos finales).
-  verificationCode String?  @unique
-  createdById      String?  @db.Uuid
-  createdAt        DateTime @default(now())
-  case             Case     @relation(fields: [caseId], references: [id])
+  verificationCode  String?            @unique
+  createdById       String?            @db.Uuid
+  createdAt         DateTime           @default(now())
+  case              Case               @relation(fields: [caseId], references: [id])
   signatureRequests SignatureRequest[]
 
   @@unique([caseId, version])
 }
 
 model SignatureRequest {
-  id          String   @id @default(uuid()) @db.Uuid
-  documentId  String   @db.Uuid
-  provider    String   // MOCK | FIRMAGOB
-  environment String   // development | test | production
-  externalId  String?
-  status      String   @default("PENDIENTE")
-  idempotencyKey String @unique
-  errorCode   String?
-  createdAt   DateTime @default(now())
-  document    Document @relation(fields: [documentId], references: [id])
-  signers     SignatureSigner[]
+  id             String            @id @default(uuid()) @db.Uuid
+  documentId     String            @db.Uuid
+  provider       String // MOCK | FIRMAGOB
+  environment    String // development | test | production
+  externalId     String?
+  status         String            @default("PENDIENTE")
+  idempotencyKey String            @unique
+  errorCode      String?
+  createdAt      DateTime          @default(now())
+  document       Document          @relation(fields: [documentId], references: [id])
+  signers        SignatureSigner[]
 }
 
 model SignatureSigner {
-  id         String   @id @default(uuid()) @db.Uuid
-  requestId  String   @db.Uuid
-  role       String   // FUNCIONARIO | TI | FISCAL | ACTUARIO ...
-  signerRun  String
-  signerName String
+  id             String           @id @default(uuid()) @db.Uuid
+  requestId      String           @db.Uuid
+  role           String // FUNCIONARIO | TI | FISCAL | ACTUARIO ...
+  signerRun      String
+  signerName     String
   /// Usuario habilitado que debe firmar (firma electrónica simple: solo él puede hacerlo).
-  userId     String?  @db.Uuid
-  status     String   @default("PENDIENTE")
-  signedAt   DateTime?
+  userId         String?          @db.Uuid
+  status         String           @default("PENDIENTE")
+  /// Orden de firma (0 = primero). Las actas TI firman en cualquier orden (todas 0); los permisos firman en secuencia.
+  seq            Int              @default(0)
+  signedAt       DateTime?
   // Evidencia de la firma electrónica simple
-  documentSha256 String?   // hash del documento exacto que el firmante revisó y firmó
-  authMethod     String?   // claveunica:<ambiente> | dev-simulado
+  documentSha256 String? // hash del documento exacto que el firmante revisó y firmó
+  authMethod     String? // claveunica:<ambiente> | dev-simulado
   authAt         DateTime? // momento de la autenticación que respaldó la firma
   ip             String?
   userAgent      String?
-  declaration    String?   // texto aceptado por el firmante
-  request    SignatureRequest @relation(fields: [requestId], references: [id])
+  declaration    String? // texto aceptado por el firmante
+  request        SignatureRequest @relation(fields: [requestId], references: [id])
 
   @@index([userId, status])
 }
@@ -240,19 +245,19 @@ model AuditEvent {
 // ============================================================
 
 model Asset {
-  id               String   @id @default(uuid()) @db.Uuid
-  category         String   // NOTEBOOK, MONITOR, TABLET, TECLADO, ...
-  isAccessory      Boolean  @default(false)
-  brand            String?
-  model            String?
-  serial           String?
-  inventoryNumber  String?  @unique // activo fijo, único cuando existe
-  physicalStatus   String   @default("U") // N | U | R | D
-  operationalStatus String  @default("DISPONIBLE") // DISPONIBLE | ASIGNADO | EN_REVISION | EN_REPARACION | NO_OPERATIVO | BAJA
-  location         String?
-  reconciliation   String   @default("PENDIENTE_CONCILIACION") // PENDIENTE_CONCILIACION | CONCILIADO | OBSERVADO
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id                String   @id @default(uuid()) @db.Uuid
+  category          String // NOTEBOOK, MONITOR, TABLET, TECLADO, ...
+  isAccessory       Boolean  @default(false)
+  brand             String?
+  model             String?
+  serial            String?
+  inventoryNumber   String?  @unique // activo fijo, único cuando existe
+  physicalStatus    String   @default("U") // N | U | R | D
+  operationalStatus String   @default("DISPONIBLE") // DISPONIBLE | ASIGNADO | EN_REVISION | EN_REPARACION | NO_OPERATIVO | BAJA
+  location          String?
+  reconciliation    String   @default("PENDIENTE_CONCILIACION") // PENDIENTE_CONCILIACION | CONCILIADO | OBSERVADO
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   assignments AssetAssignment[]
   items       MovementItem[]
@@ -277,45 +282,45 @@ model AssetAssignment {
 }
 
 model Movement {
-  id             String   @id @default(uuid()) @db.Uuid
-  caseId         String   @unique @db.Uuid
-  type           String   // MOVEMENT_TYPES
-  status         String   @default("BORRADOR")
-  recipientId    String   @db.Uuid
-  operatorId     String   @db.Uuid
+  id                 String    @id @default(uuid()) @db.Uuid
+  caseId             String    @unique @db.Uuid
+  type               String // MOVEMENT_TYPES
+  status             String    @default("BORRADOR")
+  recipientId        String    @db.Uuid
+  operatorId         String    @db.Uuid
   // Snapshots para que el acta histórica no cambie
-  recipientName     String
-  recipientRun      String
-  recipientPosition String?
-  recipientUnit     String?
-  recipientEmail    String?
-  observations   String?
+  recipientName      String
+  recipientRun       String
+  recipientPosition  String?
+  recipientUnit      String?
+  recipientEmail     String?
+  observations       String?
   expectedReturnDate DateTime?
-  relatedMovementId  String? @db.Uuid // reposición: movimiento/equipo anterior
-  idempotencyKey String?  @unique
-  effectiveAt    DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  relatedMovementId  String?   @db.Uuid // reposición: movimiento/equipo anterior
+  idempotencyKey     String?   @unique
+  effectiveAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  case      Case     @relation(fields: [caseId], references: [id])
-  recipient User     @relation("MovementRecipient", fields: [recipientId], references: [id])
-  operator  User     @relation("MovementOperator", fields: [operatorId], references: [id])
+  case      Case           @relation(fields: [caseId], references: [id])
+  recipient User           @relation("MovementRecipient", fields: [recipientId], references: [id])
+  operator  User           @relation("MovementOperator", fields: [operatorId], references: [id])
   items     MovementItem[]
 }
 
 model MovementItem {
-  id          String  @id @default(uuid()) @db.Uuid
-  movementId  String  @db.Uuid
-  position    Int
-  assetId     String? @db.Uuid
-  description String
-  brandModel  String  @default("")
-  serialOrInventory String @default("")
-  condition   String  // N | U | R | D
-  conditionDetail String?
-  missing     Boolean @default(false) // faltante en devolución
-  movement    Movement @relation(fields: [movementId], references: [id], onDelete: Cascade)
-  asset       Asset?   @relation(fields: [assetId], references: [id])
+  id                String   @id @default(uuid()) @db.Uuid
+  movementId        String   @db.Uuid
+  position          Int
+  assetId           String?  @db.Uuid
+  description       String
+  brandModel        String   @default("")
+  serialOrInventory String   @default("")
+  condition         String // N | U | R | D
+  conditionDetail   String?
+  missing           Boolean  @default(false) // faltante en devolución
+  movement          Movement @relation(fields: [movementId], references: [id], onDelete: Cascade)
+  asset             Asset?   @relation(fields: [assetId], references: [id])
 
   @@unique([movementId, position])
 }
@@ -324,7 +329,7 @@ model TechnicalInspection {
   id             String   @id @default(uuid()) @db.Uuid
   assetId        String   @db.Uuid
   movementId     String?  @db.Uuid
-  classification String   // TECH_CLASSIFICATIONS
+  classification String // TECH_CLASSIFICATIONS
   checklist      Json
   inspectorId    String?  @db.Uuid
   observations   String?
@@ -340,4 +345,69 @@ model UserSession {
 
   @@index([expire], map: "IDX_user_sessions_expire")
   @@map("user_sessions")
+}
+
+// ============================================================
+// MÓDULO GESTIÓN DE PERSONAS: permisos (feriado legal, administrativo, compensatorio)
+// ============================================================
+
+/// Solicitud de permiso. Cada una cuelga de un Case (módulo PERSONAS) y de un Document firmado en secuencia
+/// (solicitante -> jefatura directa -> responsable del centro de responsabilidad -> Gestión de Personas).
+model LeaveRequest {
+  id                String    @id @default(uuid()) @db.Uuid
+  caseId            String    @unique @db.Uuid
+  kind              String // FERIADO_LEGAL | PERMISO_ADMINISTRATIVO | PERMISO_COMPENSATORIO
+  status            String    @default("PENDIENTE_SOLICITANTE")
+  requesterId       String    @db.Uuid
+  // Snapshots: el documento histórico no cambia si el funcionario cambia de unidad o cargo.
+  requesterName     String
+  requesterRun      String
+  requesterPosition String?
+  requesterUnit     String?
+  startDate         DateTime  @db.Date
+  endDate           DateTime  @db.Date
+  /// días (feriado, administrativo) u horas (compensatorio)
+  amount            Decimal   @db.Decimal(6, 2)
+  dayPart           String? // MANANA | TARDE (medio día)
+  startTime         String? // HH:MM (compensatorio)
+  endTime           String?
+  reason            String?
+  exceptionReason   String?
+  /// Saldo informado por GDP al momento de la solicitud (para el formulario); null si no estaba cargado.
+  balanceAtRequest  Decimal?  @db.Decimal(6, 2)
+  rejectedById      String?   @db.Uuid
+  rejectedRole      String?
+  rejectedReason    String?
+  decidedAt         DateTime?
+  idempotencyKey    String?   @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  case      Case @relation(fields: [caseId], references: [id])
+  requester User @relation("LeaveRequester", fields: [requesterId], references: [id])
+
+  @@index([requesterId, status])
+  @@index([status])
+  @@index([startDate, endDate])
+}
+
+/// Saldo base informado por GDP. Disponible = base - solicitudes activas creadas después de asOf.
+model LeaveBalance {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  year         Int
+  kind         String // FERIADO_LEGAL | PERMISO_ADMINISTRATIVO | PERMISO_COMPENSATORIO
+  base         Decimal  @db.Decimal(6, 2)
+  asOf         DateTime
+  importedById String?  @db.Uuid
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id])
+
+  @@unique([userId, year, kind])
+}
+
+/// Festivos (no son días hábiles). Los carga Gestión de Personas.
+model Holiday {
+  date DateTime @id @db.Date
+  name String
 }

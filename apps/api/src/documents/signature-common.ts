@@ -1,3 +1,5 @@
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { loadEnv } from '../config/env';
 export type SignerAuthProvider = 'claveunica' | 'google' | 'dev';
 
 /** Evidencia de quién firma: se arma en el controlador a partir de la sesión del servidor. */
@@ -32,6 +34,10 @@ export function declarationFor(provider: SignerAuthProvider) {
 export const SIGNER_ROLE_LABEL: Record<string, string> = {
   FUNCIONARIO: 'Funcionario/a',
   TI: 'Tecnología e Informática',
+  SOLICITANTE: 'Solicitante',
+  JEFATURA: 'Jefatura directa',
+  RESPONSABLE: 'Responsable del centro de responsabilidad',
+  GDP: 'Gestión de Personas',
 };
 
 /** RUN enmascarado para documentos y verificación pública: ***678-5. */
@@ -50,4 +56,15 @@ export function authMethodLabel(m?: string | null) {
 /** true si la evidencia corresponde a un ambiente de pruebas (identidad simulada o ClaveÚnica sandbox/QA). */
 export function isTestAuth(m?: string | null) {
   return !!m && (m.startsWith('dev') || (m.startsWith('claveunica:') && m !== 'claveunica:production'));
+}
+/** Reglas comunes para firmar con firma electrónica simple: método permitido y autenticación reciente. */
+export function assertFesAllowed(ctx: SigningContext) {
+  if (ctx.simulated) return;
+  const env = loadEnv();
+  if (!env.FES_ALLOWED_METHODS.includes(ctx.provider)) {
+    throw new ForbiddenException({ code: 'METODO_NO_PERMITIDO_PARA_FIRMA', message: 'Su método de ingreso no está habilitado para firmar. Ingrese con ClaveÚnica.' });
+  }
+  if (!ctx.authAt || Date.now() - ctx.authAt.getTime() > env.FES_MAX_AUTH_AGE_MINUTES * 60_000) {
+    throw new UnauthorizedException({ code: 'REAUTH_REQUIRED', message: 'Para firmar debe volver a ingresar.' });
+  }
 }

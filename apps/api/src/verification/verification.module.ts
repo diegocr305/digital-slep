@@ -1,5 +1,5 @@
 import { Controller, Get, Injectable, Module, NotFoundException, Param } from '@nestjs/common';
-import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
+import { MOVEMENT_TYPE_LABEL, MovementType, PERMIT_KIND_LABEL, PERMIT_STATUS_LABEL, PERMIT_UNIT, PermitKind, PermitStatus, fmtAmount } from '@slep/shared';
 import { Public } from '../auth/auth';
 import { loadEnv } from '../config/env';
 import { SIGNER_ROLE_LABEL, authMethodLabel, isTestAuth, maskRun } from '../documents/signature-common';
@@ -13,6 +13,8 @@ const EVENT_LABEL: Record<string, string> = {
   'signature.fes.sign': 'Firma electrónica simple registrada',
   'signature.fes.complete': 'Firmas completas: documento firmado',
   'signature.manual_upload': 'Acta firmada en papel digitalizada y registrada',
+  'document.rejected': 'Solicitud rechazada: documento sin efecto',
+  'document.cancelled': 'Solicitud anulada por el solicitante: documento sin efecto',
 };
 
 const SIGNATURE_TYPE: Record<string, { label: string; state: 'firmado' | 'pendiente' | 'anulado' | 'otro' }> = {
@@ -39,12 +41,13 @@ export class VerificationService {
     const doc = await this.prisma.document.findUnique({
       where: { verificationCode: code },
       include: {
-        case: { include: { movement: { include: { items: { select: { description: true, missing: true } } } } } },
+        case: { include: { movement: { include: { items: { select: { description: true, missing: true } } } }, leave: true } },
         signatureRequests: { include: { signers: { orderBy: { role: 'asc' } } } },
       },
     });
     const m = doc?.case.movement;
-    if (!doc || !m) throw new NotFoundException({ valid: false, message: 'No existe un documento con ese código' });
+    const leave = doc?.case.leave;
+    if (!doc || (!m && !leave)) throw new NotFoundException({ valid: false, message: 'No existe un documento con ese código' });
 
     const events = await this.prisma.auditEvent.findMany({
       where: { entity: 'Document', entityId: doc.id, action: { in: Object.keys(EVENT_LABEL) } },
@@ -67,16 +70,32 @@ export class VerificationService {
             : null,
       },
       institution: 'Servicio Local de Educación Pública de Valparaíso',
-      document: {
-        title: 'Formulario Único Entrega - Recepción Equipamiento Tecnológico',
-        movementType: MOVEMENT_TYPE_LABEL[m.type as MovementType] ?? m.type,
-        actaId: m.id,
+      document: leave ? {
+        kind: 'PERMISO',
+        title: `Solicitud de ${PERMIT_KIND_LABEL[leave.kind as PermitKind]}`,
+        requestId: leave.id,
         version: doc.version,
         template: `${doc.templateName} v${doc.templateVersion}`,
         generatedAt: doc.createdAt,
-        movementStatus: m.status,
-        items: { total: m.items.length, descriptions: m.items.map((i) => i.description), pendingReturn: m.items.filter((i) => i.missing).length },
-        recipient: { name: m.recipientName, runMasked: maskRun(m.recipientRun), unit: m.recipientUnit },
+        permitStatus: PERMIT_STATUS_LABEL[leave.status as PermitStatus] ?? leave.status,
+        permit: {
+          kind: PERMIT_KIND_LABEL[leave.kind as PermitKind],
+          amount: `${fmtAmount(Number(leave.amount))} ${PERMIT_UNIT[leave.kind as PermitKind]}`,
+          startDate: leave.startDate.toISOString().slice(0, 10),
+          endDate: leave.endDate.toISOString().slice(0, 10),
+        },
+        requester: { name: leave.requesterName, runMasked: maskRun(leave.requesterRun), unit: leave.requesterUnit },
+      } : {
+        kind: 'MOVIMIENTO',
+        title: 'Formulario Único Entrega - Recepción Equipamiento Tecnológico',
+        movementType: MOVEMENT_TYPE_LABEL[m!.type as MovementType] ?? m!.type,
+        actaId: m!.id,
+        version: doc.version,
+        template: `${doc.templateName} v${doc.templateVersion}`,
+        generatedAt: doc.createdAt,
+        movementStatus: m!.status,
+        items: { total: m!.items.length, descriptions: m!.items.map((i) => i.description), pendingReturn: m!.items.filter((i) => i.missing).length },
+        recipient: { name: m!.recipientName, runMasked: maskRun(m!.recipientRun), unit: m!.recipientUnit },
       },
       signature: {
         type: type.label,

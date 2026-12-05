@@ -1,6 +1,6 @@
 # Gestión de Personas: diseño de módulos
 
-Estado: **base jerárquica y lector del libro de asistencia implementados**; flujos de permisos y rectificación **en diseño**.
+Estado: **jerarquía, lector del libro de asistencia y API de permisos implementados** (pantallas web de permisos en construcción); rectificación de asistencia **en diseño**.
 
 ## 1. Base común: jerarquía de derivación (implementada)
 
@@ -28,7 +28,15 @@ datos (Código, N.Tarjeta, Nombre, R.U.T, Departamento, Dirección, Sección), u
 - Validar un archivo nuevo sin mostrar datos personales: `npx tsx src/scripts/libro-asistencia-resumen.ts <archivo> [tolerancia]`.
 - El archivo trae el departamento con nombres inconsistentes (`SUBDEPTO` / `SUBDEPARTAMENTO GESTION DE PERSONAS Y DO`): el área del memo se toma de la unidad del usuario en la plataforma.
 
-## 3. Solicitudes de permisos (siguiente)
+## 3. Solicitudes de permisos (API implementada: `apps/api/src/permits`)
+
+**Orden de firma (decidido con GDP, distinto al papel):** solicitante → jefatura directa → responsable del centro de responsabilidad → Gestión de Personas registra al final. Si la jefatura directa es también la responsable, firma una sola vez. El responsable es el primer Subdirector(a) o Director(a) Ejecutivo(a) activo hacia arriba en la cadena de jefaturas.
+
+- **Saldos:** GDP importa un CSV (`run;anio;feriado_legal;permiso_administrativo;horas_compensatorias;fecha_corte`). El saldo disponible es el valor informado menos lo solicitado (en trámite o aprobado) **después** de la fecha de corte, así GDP puede reimportar sin doble descuento. Sin saldo cargado, la solicitud se permite y el formulario indica "no informado".
+- **Festivos:** los carga GDP (`PUT /api/v1/personas/holidays`); no cuentan como días hábiles.
+- **Reglas:** 48 h de anticipación en permisos administrativos (si no se cumple, el funcionario debe explicar la excepción y queda en el documento); medios días (mañana o tarde); feriado legal en días hábiles con fracción mínima de 10 días (art. 104); sin solapamiento de fechas; fecha pasada = regularización con explicación.
+- **Documento:** PDF con el diseño del formulario en papel, QR y código; constancia de firma como última página; verificación pública en `/verificar`.
+- **Rechazo** (con motivo) y **anulación** (solicitante) cierran el trámite y liberan el saldo.
 
 Digitaliza los tres formularios en papel de GDP (`sources/formatos-permisos`), con el mismo diseño (logos, textos y bloques de V°B°):
 
