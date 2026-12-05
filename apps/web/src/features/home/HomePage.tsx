@@ -5,6 +5,7 @@ import { Alert, Card, DataTable, EmptyState, GreetingCard, LinkButton, QuickAcce
 import { profileOf, quickFor } from '../../app/nav';
 import { TI_STAFF, api, hasAny } from '../../lib/api';
 import { useMe } from '../auth/auth';
+import { usePlanningMe } from '../planning/PlanningHome';
 
 interface Deadline { id: string; label: string; dueAt: string; movementId?: string; recipientName?: string }
 interface Dashboard {
@@ -26,6 +27,7 @@ export function HomePage() {
   const { me } = useMe();
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/dashboard') });
   const permits = useQuery({ queryKey: ['permits', 'inbox'], queryFn: () => api<{ id: string; kindLabel: string; requester: { name: string } }[]>('/permits/inbox'), retry: false });
+  const planning = usePlanningMe();
   const canRecover = hasAny(me, [...TI_STAFF, 'GESTION_PERSONAS']);
   const recov = useQuery({ queryKey: ['recoveries-summary'], queryFn: () => api<{ open: number; overdue: number }>('/recoveries/summary'), enabled: canRecover, retry: false });
   if (q.isLoading) return <p role="status">Cargando…</p>;
@@ -38,7 +40,7 @@ export function HomePage() {
   return (
     <>
       <GreetingCard title={`Hola, ${me?.fullName}`}>SLEP Valparaíso{profileOf(me) ? ` · ${profileOf(me)}` : ''}</GreetingCard>
-      <QuickAccess items={quickFor(me)} />
+      <QuickAccess items={quickFor(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0))} />
       {!!recov.data?.open && (
         <Alert tone={recov.data.overdue ? 'danger' : 'warning'}>
           Hay {recov.data.open} equipo(s) por recuperar de personas desvinculadas{recov.data.overdue ? `, ${recov.data.overdue} con plazo vencido` : ''}. <Link className="underline" to="/equipamiento/recuperacion">Ver casos</Link>

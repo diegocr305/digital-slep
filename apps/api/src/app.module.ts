@@ -16,6 +16,9 @@ import { StorageModule } from './storage/storage';
 import { OrgEtlModule } from './org/etl/org-etl.module';
 import { OrgModule } from './org/hierarchy';
 import { PermitsModule } from './permits/permits.module';
+import { AdpEeModule } from './planning/adp-ee.module';
+import { PlanningAccessModule } from './planning/planning-access';
+import { SchoolsModule } from './planning/schools.module';
 
 @Controller()
 export class CoreController {
@@ -52,7 +55,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

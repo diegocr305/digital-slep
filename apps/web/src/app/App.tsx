@@ -10,6 +10,11 @@ import { InventoryImportPage } from '../features/assets/InventoryImportPage';
 import { RecoveryPage } from '../features/assets/RecoveryPage';
 import { AuthProvider, LoginPage, RequireAuth, useMe } from '../features/auth/auth';
 import { HomePage } from '../features/home/HomePage';
+import { AdpEePage } from '../features/planning/AdpEePage';
+import { AdpImportPage } from '../features/planning/AdpImportPage';
+import { GrantsPage } from '../features/planning/GrantsPage';
+import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/planning/PlanningHome';
+import { SchoolsPage } from '../features/planning/SchoolsPage';
 import { MovementDetailPage } from '../features/movements/MovementDetailPage';
 import { MovementsPage } from '../features/movements/MovementsPage';
 import { NewMovementPage } from '../features/movements/NewMovementPage';
@@ -25,7 +30,8 @@ import { navFor, profileOf } from './nav';
 function Shell() {
   const { me, logout } = useMe();
   const [open, setOpen] = useState(false);
-  const items = navFor(me);
+  const planning = usePlanningMe();
+  const items = navFor(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0));
   // La campana avisa cuántas solicitudes esperan la firma de la persona conectada.
   const inbox = useQuery({ queryKey: ['permits', 'inbox'], queryFn: () => api<unknown[]>('/permits/inbox'), retry: false, refetchInterval: 120_000 });
   return (
@@ -91,6 +97,12 @@ export function App() {
               <Route path="/permisos" element={<PermitsPage />} />
               <Route path="/permisos/nueva" element={<NewPermitPage />} />
               <Route path="/permisos/:id" element={<PermitDetailPage />} />
+              <Route path="/planificacion" element={<PlanningHome />} />
+              <Route path="/planificacion/adp-ee" element={<AdpEePage />} />
+              <Route path="/planificacion/establecimientos" element={<SchoolsPage />} />
+              <Route path="/planificacion/cargar-convenios" element={<AdpImportPage />} />
+              <Route path="/planificacion/accesos" element={<GrantsPage />} />
+              <Route path="/planificacion/:code" element={<InstrumentPending />} />
               <Route path="/personas" element={<RequireRole roles={GDP_ROLES}><PersonasPage /></RequireRole>} />
               <Route path="/administracion/usuarios" element={<RequireRole roles={['ADMIN_PLATAFORMA']}><UsersPage /></RequireRole>} />
               <Route path="/administracion/organigrama" element={<RequireRole roles={GDP_ROLES}><OrgEtlPage /></RequireRole>} />

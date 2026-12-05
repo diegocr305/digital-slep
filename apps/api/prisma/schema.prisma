@@ -42,12 +42,15 @@ model User {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  manager        User?               @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
-  reports        User[]              @relation("Manager")
-  leaveRequests  LeaveRequest[]      @relation("LeaveRequester")
-  leaveBalances  LeaveBalance[]
-  responsibleFor OrgUnit[]           @relation("UnitResponsible")
-  recoveries     EquipmentRecovery[] @relation("RecoveryUser")
+  manager          User?               @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports          User[]              @relation("Manager")
+  leaveRequests    LeaveRequest[]      @relation("LeaveRequester")
+  leaveBalances    LeaveBalance[]
+  responsibleFor   OrgUnit[]           @relation("UnitResponsible")
+  recoveries       EquipmentRecovery[] @relation("RecoveryUser")
+  schoolDirectors  SchoolDirector[]    @relation("SchoolDirectorUser")
+  instrumentGrants InstrumentGrant[]   @relation("GrantUser")
+  adpRecords       AdpRecord[]         @relation("AdpRecordAuthor")
 
   memberships          OrgMembership[]
   roles                UserRole[]
@@ -488,4 +491,127 @@ model LeaveBalance {
 model Holiday {
   date DateTime @id @db.Date
   name String
+}
+
+// ---------- Planificación y Control de Gestión ----------
+/// Establecimiento educacional (RBD). Maestro compartido por los módulos.
+model School {
+  id         String           @id @default(uuid()) @db.Uuid
+  rbd        String           @unique
+  name       String
+  address    String?
+  active     Boolean          @default(true)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  directors  SchoolDirector[]
+  agreements AdpAgreement[]
+}
+
+/// Director o directora de un establecimiento, con vigencia. El vigente tiene endedAt nulo.
+model SchoolDirector {
+  id        String    @id @default(uuid()) @db.Uuid
+  schoolId  String    @db.Uuid
+  userId    String    @db.Uuid
+  phone     String?
+  startedAt DateTime  @default(now()) @db.Date
+  endedAt   DateTime? @db.Date
+  school    School    @relation(fields: [schoolId], references: [id])
+  user      User      @relation("SchoolDirectorUser", fields: [userId], references: [id])
+
+  @@index([schoolId, endedAt])
+  @@index([userId])
+}
+
+/// Acceso a un instrumento de monitoreo: instrumento, rol y recursos (RBD, ids de indicador o '*').
+model InstrumentGrant {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  instrument  String // PLANIFICACION | ADP_EE | ADP_II | FH | PAL | PEL | CDC | PMG | CGE
+  role        String // administrador | coordinacion | comision | reporta | revisa
+  resources   String[] @default([])
+  canEvaluate Boolean  @default(false)
+  reference   Json? // comisión: { number, year } de la resolución que la designa
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  user        User     @relation("GrantUser", fields: [userId], references: [id])
+
+  @@unique([userId, instrument, role])
+}
+
+model AdpAgreement {
+  id           String         @id @default(uuid()) @db.Uuid
+  schoolId     String         @db.Uuid
+  sourceKey    String         @unique // RBD-AÑO de inicio
+  directorName String
+  startYear    Int
+  startDate    DateTime       @db.Date
+  endDate      DateTime       @db.Date
+  status       String         @default("EN_SEGUIMIENTO") // EN_SEGUIMIENTO | CERRADO
+  statusNote   String?
+  createdAt    DateTime       @default(now())
+  school       School         @relation(fields: [schoolId], references: [id])
+  indicators   AdpIndicator[]
+  records      AdpRecord[]
+}
+
+model AdpIndicator {
+  id          String        @id @default(uuid()) @db.Uuid
+  agreementId String        @db.Uuid
+  position    Int
+  area        String
+  objective   String
+  name        String
+  formula     String?
+  goals       String[]      @default([]) // meta por año de gestión, 1 a 5
+  weight      Decimal?      @db.Decimal(6, 4) // fracción de 1
+  weightRaw   String?
+  assumptions String?
+  agreement   AdpAgreement  @relation(fields: [agreementId], references: [id], onDelete: Cascade)
+  verifiers   AdpVerifier[]
+
+  @@unique([agreementId, position])
+}
+
+model AdpVerifier {
+  id            String       @id @default(uuid()) @db.Uuid
+  indicatorId   String       @db.Uuid
+  number        Int
+  medium        String
+  technicalNote String?
+  provisions    String?
+  indicator     AdpIndicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+
+  @@unique([indicatorId, number])
+}
+
+/// Archivo de respaldo guardado en el almacenamiento de la plataforma (nunca una URL pública).
+model EvidenceFile {
+  id           String      @id @default(uuid()) @db.Uuid
+  key          String      @unique
+  filename     String
+  contentType  String
+  size         Int
+  sha256       String
+  uploadedById String      @db.Uuid
+  createdAt    DateTime    @default(now())
+  records      AdpRecord[]
+}
+
+/// Registro inmutable de ADP EE. El vigente es el último por convenio, año, tipo y medio.
+model AdpRecord {
+  id          String        @id @default(uuid()) @db.Uuid
+  agreementId String        @db.Uuid
+  year        Int
+  type        String // MEDIO | ACOMPANAMIENTO | COMISION
+  verifierId  String?       @db.Uuid
+  previousId  String?       @db.Uuid
+  authorId    String        @db.Uuid
+  data        Json
+  evidenceId  String?       @db.Uuid
+  createdAt   DateTime      @default(now())
+  agreement   AdpAgreement  @relation(fields: [agreementId], references: [id])
+  evidence    EvidenceFile? @relation(fields: [evidenceId], references: [id])
+  author      User          @relation("AdpRecordAuthor", fields: [authorId], references: [id])
+
+  @@index([agreementId, year, type])
 }

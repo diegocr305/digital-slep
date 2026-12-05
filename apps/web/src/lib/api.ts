@@ -103,3 +103,24 @@ export async function downloadPermit(id: string, signed: boolean, filename: stri
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 export const GDP_ROLES = ['GESTION_PERSONAS', 'ADMIN_PLATAFORMA'];
+
+/** Envía campos de texto y, si hay, un archivo (campo "file") como multipart. */
+export function postForm<T>(path: string, fields: Record<string, string | undefined>, file?: File) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== '') form.append(k, v);
+  if (file) form.append('file', file);
+  return api<T>(path, { method: 'POST', body: form });
+}
+/** Descarga un respaldo de ADP EE si la persona tiene acceso al convenio. */
+export async function downloadEvidence(agreementId: string, evidenceId: string, filename: string) {
+  const res = await fetch(`/api/v1/planning/adp-ee/agreements/${agreementId}/evidence/${evidenceId}`, { headers: headersFor({}), credentials: 'same-origin' });
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
