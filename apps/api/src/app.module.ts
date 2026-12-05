@@ -1,6 +1,8 @@
 import { Controller, Get, Inject, Module, Query } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AssetsModule } from './assets/assets.module';
+import { InventarioModule } from './assets/etl/inventario.module';
+import { RecoveryModule } from './assets/recovery.service';
 import { AuditModule } from './audit/audit.service';
 import { AuthGuard, AuthModule, AuthUser, CurrentUser, Public, READ_ALL, Roles } from './auth/auth';
 import { InspectionsModule } from './inspections/inspections.module';
@@ -50,7 +52,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

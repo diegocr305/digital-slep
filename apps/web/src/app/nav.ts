@@ -9,6 +9,8 @@ export const NAV: (NavItem & { roles?: string[]; quick?: boolean })[] = [
   { to: '/equipamiento/movimientos', label: 'Movimientos y actas', icon: 'assignment', section: 'Trabajo diario', quick: true },
   { to: '/equipamiento/activos', label: 'Activos', icon: 'laptop', section: 'Equipamiento TI', roles: READ_ALL, quick: true },
   { to: '/equipamiento/devoluciones', label: 'Devoluciones', icon: 'swap', section: 'Equipamiento TI', roles: TI_STAFF, quick: true },
+  { to: '/equipamiento/recuperacion', label: 'Equipos por recuperar', icon: 'laptop', section: 'Equipamiento TI', roles: [...TI_STAFF, 'GESTION_PERSONAS'] },
+  { to: '/equipamiento/cargar-inventario', label: 'Cargar inventario', icon: 'upload', section: 'Equipamiento TI', roles: TI_STAFF },
   { to: '/personas', label: 'Gestión de Personas', icon: 'people', section: 'Gestión de Personas', roles: GDP_ROLES, quick: true },
   { to: '/administracion/organigrama', label: 'Cargar organigrama', icon: 'upload', section: 'Gestión de Personas', roles: GDP_ROLES, quick: true },
   { to: '/administracion/usuarios', label: 'Usuarios', icon: 'person', section: 'Administración', roles: ['ADMIN_PLATAFORMA'], quick: true },

@@ -1,3 +1,4 @@
+import { RecoveryService } from '../assets/recovery.service';
 import {
   BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe,
   Patch, Post, Query, UnprocessableEntityException, UploadedFile, UseInterceptors,
@@ -47,7 +48,7 @@ function view(u: UserFull) {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly recovery: RecoveryService) {}
 
   async list(q: { query?: string; page?: number; pageSize?: number; active?: string }) {
     const page = Math.max(1, Number(q.page) || 1);
@@ -165,10 +166,11 @@ export class UsersService {
   }
 
   async update(id: string, input: UserUpdateInput, actor: AuthUser) {
-    await this.get(id);
+    const before = await this.get(id);
     this.assertNotSelfLockout(actor, id, input);
     await this.prisma.$transaction(async (tx) => {
       const r = await this.apply(tx, id, input, 'manual');
+      if (before.active && input.active === false) await this.recovery.openForUser(tx, id, 'DESVINCULACION', actor.id);
       if (r.changed) await this.audit.record({ actorId: actor.id, action: 'user.update', entity: 'User', entityId: id, diff: { fields: Object.keys(input) } }, tx);
     });
     return this.get(id);

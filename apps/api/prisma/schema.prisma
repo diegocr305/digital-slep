@@ -42,11 +42,12 @@ model User {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  manager        User?          @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
-  reports        User[]         @relation("Manager")
-  leaveRequests  LeaveRequest[] @relation("LeaveRequester")
+  manager        User?               @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports        User[]              @relation("Manager")
+  leaveRequests  LeaveRequest[]      @relation("LeaveRequester")
   leaveBalances  LeaveBalance[]
-  responsibleFor OrgUnit[]      @relation("UnitResponsible")
+  responsibleFor OrgUnit[]           @relation("UnitResponsible")
+  recoveries     EquipmentRecovery[] @relation("RecoveryUser")
 
   memberships          OrgMembership[]
   roles                UserRole[]
@@ -286,8 +287,62 @@ model Asset {
   items       MovementItem[]
   inspections TechnicalInspection[]
 
+  // Ficha del inventario (carga desde la planilla de TI)
+  hostname        String? // nombre del equipo en la red (SLEP##-INICIALAPELLIDO)
+  color           String?
+  site            String? // sede: Oficina Central Cochrane, Blanco...
+  accessories     String?
+  deliveredAt     DateTime?           @db.Date
+  yearsInUse      Int?
+  /// Clave natural para equipos sin número de serie (orden de compra : número : descripción).
+  externalKey     String?             @unique
+  // Datos de la compra, para conciliar con Servicios Generales
+  acquisitionId   String?             @db.Uuid
+  purchaseValue   Decimal?            @db.Decimal(14, 2)
+  usefulLifeYears Int?
+  accountCode     String?
+  warranty        String?
+  acquisition     AssetAcquisition?   @relation(fields: [acquisitionId], references: [id])
+  recoveries      EquipmentRecovery[]
+
   @@index([serial])
   @@index([operationalStatus])
+}
+
+/// Compra (orden de compra) a la que pertenecen uno o más bienes.
+model AssetAcquisition {
+  id            String    @id @default(uuid()) @db.Uuid
+  purchaseOrder String    @unique
+  orderDate     DateTime? @db.Date
+  supplier      String?
+  supplierRun   String?
+  dispatchGuide String?
+  dispatchDate  DateTime? @db.Date
+  subsidy       String?
+  createdAt     DateTime  @default(now())
+  assets        Asset[]
+}
+
+/// Equipo que sigue en poder de una persona desvinculada. Se abre solo (carga o desvinculación) y se cierra al recuperarlo.
+model EquipmentRecovery {
+  id           String    @id @default(uuid()) @db.Uuid
+  assetId      String    @db.Uuid
+  userId       String    @db.Uuid
+  caseId       String?   @unique @db.Uuid
+  status       String    @default("ABIERTO") // ABIERTO | RECUPERADO | NO_RECUPERABLE
+  source       String    @default("DESVINCULACION") // CARGA | DESVINCULACION
+  reason       String? // ej. "No entregado", "No devuelta"
+  openedAt     DateTime  @default(now())
+  dueAt        DateTime?
+  resolvedAt   DateTime?
+  resolvedById String?   @db.Uuid
+  notes        String?
+  asset        Asset     @relation(fields: [assetId], references: [id])
+  user         User      @relation("RecoveryUser", fields: [userId], references: [id])
+  // Un solo caso abierto por equipo: índice parcial en la migración SQL (WHERE status = 'ABIERTO').
+
+  @@index([status, openedAt])
+  @@index([userId])
 }
 
 model AssetAssignment {

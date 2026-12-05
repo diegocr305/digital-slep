@@ -33,3 +33,13 @@ Fuente: `INVENTARIO EQUIPOS.xlsx` (fuera del repositorio, en `../sources/inventa
 
 ## Carga
 Misma forma que el organigrama: se sube el Excel completo (todas las pestañas) o cada pestaña en CSV, se ve una **vista previa** con errores y avisos, y se aplica todo o nada. Clave por serie, así se puede repetir sin duplicar.
+## Cómo funciona la carga (implementado)
+
+- **Pantalla:** Equipamiento TI > Cargar inventario (solo TI). Sube el .xlsx (máx. 5 MB), muestra una vista previa y recién después importa. API: `POST /api/v1/assets/import?dryRun=true|false`.
+- **Idempotente:** un equipo por número de serie (o por clave de compra si no tiene serie). Repetir la carga no duplica nada.
+- **La plataforma manda:** si un equipo ya tiene movimientos (actas) en la plataforma, la carga solo completa datos vacíos y no toca su custodia.
+- **Responsable:** se busca por RUN y, si no, por nombre cuando es único (queda una advertencia `CUSTODIO_POR_NOMBRE`). Si no se encuentra, el equipo queda sin asignar con una advertencia.
+- **Personas desvinculadas:** la hoja Desvinculado abre un caso de recuperación por equipo (plazo de 30 días, avisos a 7, 3 y 1 día). Si la persona no existe en la plataforma y tiene RUN válido, se crea como usuario inactivo.
+- **Casos de recuperación** (Equipamiento TI > Equipos por recuperar, TI y Gestión de Personas): se abren automáticamente al cargar el inventario, al desactivar un usuario, al cargar el organigrama con personas por desactivar y con la acción «Revisar desvinculados». También existe `POST /api/v1/recoveries/offboard` para que Gestión de Personas registre una desvinculación (sin pantalla todavía).
+- Pestañas ignoradas: DATOS, Faltantes (informativa) y las ocultas de AutoCrat.
+- Reporte sin tocar la base: `npx tsx apps/api/src/scripts/inventario-informe.ts <archivo.xlsx>`.

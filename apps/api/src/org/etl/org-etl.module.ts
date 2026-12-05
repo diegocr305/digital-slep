@@ -1,3 +1,4 @@
+import { RecoveryService } from '../../assets/recovery.service';
 import {
   BadRequestException, Controller, HttpCode, Injectable, Module, Post, Query, UnprocessableEntityException, UploadedFiles, UseInterceptors,
 } from '@nestjs/common';
@@ -42,7 +43,7 @@ function scalarChanges(p: PlannedPerson, u: ExistingUser | undefined) {
 
 @Injectable()
 export class OrgEtlService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly recovery: RecoveryService) {}
 
   /** Calcula qué haría la carga contra la base actual, sin escribir nada. */
   private async diff(files: { funcionarios: string; areaUsuarios?: string; rutas?: string }, actor: AuthUser) {
@@ -110,6 +111,7 @@ export class OrgEtlService {
         await tx.orgUnit.update({ where: { id: unitId.get(u.code)! }, data: { responsibleId } });
         if (responsibleId) await tx.orgMembership.updateMany({ where: { orgUnitId: unitId.get(u.code)!, userId: responsibleId }, data: { isHead: true } });
       }
+      for (const [i, p] of d.plan.people.entries()) if (d.rows[i].action === 'desactivar') await this.recovery.openForUser(tx, ids.get(p.run)!, 'DESVINCULACION', actor.id);
       await this.audit.record({ actorId: actor.id, action: 'org.etl.apply', entity: 'User', diff: d.summary as unknown as Prisma.InputJsonValue }, tx);
     }, { timeout: 120_000, maxWait: 10_000 });
     return { ...result, applied: true };

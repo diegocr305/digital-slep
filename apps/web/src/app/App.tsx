@@ -6,6 +6,8 @@ import { OrgEtlPage } from '../features/admin/OrgEtlPage';
 import { UsersPage } from '../features/admin/UsersPage';
 import { StyleGuidePage } from '../features/design/StyleGuidePage';
 import { AssetsPage } from '../features/assets/AssetsPage';
+import { InventoryImportPage } from '../features/assets/InventoryImportPage';
+import { RecoveryPage } from '../features/assets/RecoveryPage';
 import { AuthProvider, LoginPage, RequireAuth, useMe } from '../features/auth/auth';
 import { HomePage } from '../features/home/HomePage';
 import { MovementDetailPage } from '../features/movements/MovementDetailPage';
@@ -84,6 +86,8 @@ export function App() {
               <Route path="/equipamiento/movimientos/nuevo" element={<RequireRole roles={TI_STAFF}><NewMovementPage /></RequireRole>} />
               <Route path="/equipamiento/movimientos/:id" element={<MovementDetailPage />} />
               <Route path="/equipamiento/devoluciones" element={<RequireRole roles={TI_STAFF}><ReturnsPage /></RequireRole>} />
+              <Route path="/equipamiento/recuperacion" element={<RequireRole roles={[...TI_STAFF, 'GESTION_PERSONAS']}><RecoveryPage /></RequireRole>} />
+              <Route path="/equipamiento/cargar-inventario" element={<RequireRole roles={TI_STAFF}><InventoryImportPage /></RequireRole>} />
               <Route path="/permisos" element={<PermitsPage />} />
               <Route path="/permisos/nueva" element={<NewPermitPage />} />
               <Route path="/permisos/:id" element={<PermitDetailPage />} />
