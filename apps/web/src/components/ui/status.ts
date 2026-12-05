@@ -33,6 +33,14 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   FIRMA_ELECTRONICA_SIMPLE: { label: 'Firma electrónica simple', tone: 'success' },
   SIMULADO: { label: 'Simulación (sin validez)', tone: 'warning' },
   ERROR: { label: 'Error', tone: 'danger' },
+  // Permisos (Gestión de Personas)
+  PENDIENTE_SOLICITANTE: { label: 'Pendiente de firma del solicitante', tone: 'warning' },
+  PENDIENTE_JEFATURA: { label: 'Pendiente de la jefatura directa', tone: 'warning' },
+  PENDIENTE_RESPONSABLE: { label: 'Pendiente del responsable del centro de responsabilidad', tone: 'warning' },
+  PENDIENTE_GDP: { label: 'Pendiente de Gestión de Personas', tone: 'info' },
+  APROBADA: { label: 'Aprobada', tone: 'success' },
+  RECHAZADA: { label: 'Rechazada', tone: 'danger' },
+  ANULADA: { label: 'Anulada', tone: 'neutral' },
   // Tareas
   EN_CURSO: { label: 'En curso', tone: 'info' },
   COMPLETADA: { label: 'Completada', tone: 'success' },

@@ -30,7 +30,7 @@ const IDENTITY_TEXT = {
   google: 'Mi identidad fue verificada mediante mi cuenta institucional de Google Workspace.',
   dev: 'Mi identidad fue simulada en un ambiente de desarrollo.',
 } as const;
-const declarationFor = (m: keyof typeof IDENTITY_TEXT) =>
+export const declarationFor = (m: keyof typeof IDENTITY_TEXT) =>
   `Declaro haber revisado el documento identificado por su hash SHA-256 y lo firmo con firma electrónica simple, aceptando su contenido. ${IDENTITY_TEXT[m]}`;
 
 /** Espacio de firma del usuario actual (firma electrónica simple). */

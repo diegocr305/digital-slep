@@ -4,16 +4,24 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Card, DataTable, Fields, FormField, StatusChip } from '../../components/ui';
 import { ApiError, api } from '../../lib/api';
 
+interface MovementDoc {
+  kind: 'MOVIMIENTO';
+  title: string; movementType: string; actaId: string; version: number; template: string; generatedAt: string; movementStatus: string;
+  items: { total: number; descriptions: string[]; pendingReturn: number };
+  recipient: { name: string; runMasked: string; unit?: string | null };
+}
+interface PermitDoc {
+  kind: 'PERMISO';
+  title: string; requestId: string; version: number; template: string; generatedAt: string; permitStatus: string;
+  permit: { kind: string; amount: string; startDate: string; endDate: string };
+  requester: { name: string; runMasked: string; unit?: string | null };
+}
 interface Verification {
   valid: true;
   code: string;
   environment: { production: boolean; note: string | null };
   institution: string;
-  document: {
-    title: string; movementType: string; actaId: string; version: number; template: string; generatedAt: string; movementStatus: string;
-    items: { total: number; descriptions: string[]; pendingReturn: number };
-    recipient: { name: string; runMasked: string; unit?: string | null };
-  };
+  document: MovementDoc | PermitDoc;
   signature: {
     type: string; state: 'firmado' | 'pendiente' | 'anulado' | 'otro'; status: string; originalSha256: string; signedSha256: string | null;
     signers: { role: string; name: string; runMasked: string; status: string; signedAt: string | null; authMethod: string | null }[];
@@ -21,6 +29,7 @@ interface Verification {
   events: { at: string; label: string }[];
 }
 
+const dmy = (iso: string) => iso.split('-').reverse().join('-');
 const fmt = (d: string) =>
   new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZoneName: 'short' }).format(new Date(d));
 
@@ -109,6 +118,17 @@ export function VerifyPage() {
             {v.environment.note && <Alert tone="warning">{v.environment.note}</Alert>}
 
             <Card title="Documento">
+              {v.document.kind === 'PERMISO' ? (
+                <Fields items={[
+                  ['Documento', v.document.title], ['Institución', v.institution],
+                  ['Funcionario/a', ` ()`], ['Unidad', v.document.requester.unit],
+                  ['Tipo', v.document.permit.kind], ['Cantidad', v.document.permit.amount],
+                  ['Período', v.document.permit.startDate === v.document.permit.endDate ? dmy(v.document.permit.startDate) : ` al `],
+                  ['Generado', fmt(v.document.generatedAt)], ['Versión', `v`],
+                  ['Identificador de solicitud', <code key="id" className="text-xs">{v.document.requestId}</code>],
+                  ['Estado de la solicitud', v.document.permitStatus],
+                ]} />
+              ) : (
               <Fields items={[
                 ['Documento', v.document.title], ['Tipo de movimiento', v.document.movementType], ['Institución', v.institution],
                 ['Funcionario/a', `${v.document.recipient.name} (${v.document.recipient.runMasked})`], ['Unidad', v.document.recipient.unit],
@@ -117,6 +137,7 @@ export function VerifyPage() {
                 ['Identificador de acta', <code key="id" className="text-xs">{v.document.actaId}</code>],
                 ['Estado del movimiento', <StatusChip key="st" status={v.document.movementStatus} />],
               ]} />
+              )}
             </Card>
 
             <Card title="Firmantes">

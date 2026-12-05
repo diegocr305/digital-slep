@@ -1,6 +1,6 @@
 # Gestión de Personas: diseño de módulos
 
-Estado: **jerarquía, lector del libro de asistencia y API de permisos implementados** (pantallas web de permisos en construcción); rectificación de asistencia **en diseño**.
+Estado: **jerarquía, lector del libro de asistencia y API de permisos implementados** y pantallas web de permisos; rectificación de asistencia **en diseño**.
 
 ## 1. Base común: jerarquía de derivación (implementada)
 
@@ -36,6 +36,8 @@ datos (Código, N.Tarjeta, Nombre, R.U.T, Departamento, Dirección, Sección), u
 - **Festivos:** los carga GDP (`PUT /api/v1/personas/holidays`); no cuentan como días hábiles.
 - **Reglas:** 48 h de anticipación en permisos administrativos (si no se cumple, el funcionario debe explicar la excepción y queda en el documento); medios días (mañana o tarde); feriado legal en días hábiles con fracción mínima de 10 días (art. 104); sin solapamiento de fechas; fecha pasada = regularización con explicación.
 - **Documento:** PDF con el diseño del formulario en papel, QR y código; constancia de firma como última página; verificación pública en `/verificar`.
+- **Pantallas:** `/permisos` (mis solicitudes, saldos, por firmar), `/permisos/nueva` (con cálculo en vivo, saldo y excepción de 48 h), `/permisos/:id` (revisar, firmar, rechazar, anular, descargar) y `/personas` para Gestión de Personas (solicitudes, carga de saldos, festivos).
+- **Diseño:** el aspecto está centralizado en `apps/web/src/styles/tokens.css` y `components/ui`. El UI Kit oficial es solo un archivo de Figma (sin código) y exige sesión, así que los valores actuales son aproximados; ajustar esos dos lugares cuando se tenga el diseño exacto.
 - **Rechazo** (con motivo) y **anulación** (solicitante) cierran el trámite y liberan el saldo.
 
 Digitaliza los tres formularios en papel de GDP (`sources/formatos-permisos`), con el mismo diseño (logos, textos y bloques de V°B°):

@@ -82,3 +82,18 @@ export const TI_STAFF = ['ADMIN_PLATAFORMA', 'ADMIN_TI', 'OPERADOR_TI'];
 export const TI_ADMINS = ['ADMIN_PLATAFORMA', 'ADMIN_TI'];
 export const READ_ALL = [...TI_STAFF, 'AUDITOR', 'CONSULTA_SERVICIOS_GENERALES'];
 export const hasAny = (me: Me | null, roles: string[]) => !!me?.roles.some((r) => roles.includes(r));
+
+/** Descarga el PDF de una solicitud de permiso (original o con constancia de firma). */
+export async function downloadPermit(id: string, signed: boolean, filename: string) {
+  const res = await fetch(`/api/v1/permits/${id}/download${signed ? '?signed=true' : ''}`, { headers: headersFor({}), credentials: 'same-origin' });
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+export const GDP_ROLES = ['GESTION_PERSONAS', 'ADMIN_PLATAFORMA'];

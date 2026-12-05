@@ -24,6 +24,7 @@ const fmt = (d: string) => new Date(d).toLocaleDateString('es-CL');
 export function HomePage() {
   const { me } = useMe();
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/dashboard') });
+  const permits = useQuery({ queryKey: ['permits', 'inbox'], queryFn: () => api<{ id: string; kindLabel: string; requester: { name: string } }[]>('/permits/inbox'), retry: false });
   if (q.isLoading) return <p role="status">Cargando…</p>;
   if (q.isError || !q.data) return <Alert tone="danger">No fue posible cargar el inicio.</Alert>;
   const d = q.data;
@@ -35,6 +36,18 @@ export function HomePage() {
     <>
       <PageTitle>Hola, {me?.fullName.split(' ')[0]}</PageTitle>
 
+      {!!permits.data?.length && (
+        <Card title="Solicitudes de permisos por firmar">
+          <ul className="divide-y divide-[var(--color-border)]">
+            {permits.data.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>{p.kindLabel} · {p.requester.name}</span>
+                <Link className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-primary)] px-4 font-semibold text-white" to={`/permisos/${p.id}`}>Revisar y firmar</Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {d.mine.pendingSignatures.length > 0 && (
         <Card title="Actas pendientes de tu firma">
           <ul className="divide-y divide-[var(--color-border)]">

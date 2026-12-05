@@ -9,9 +9,13 @@ import { HomePage } from '../features/home/HomePage';
 import { MovementDetailPage } from '../features/movements/MovementDetailPage';
 import { MovementsPage } from '../features/movements/MovementsPage';
 import { NewMovementPage } from '../features/movements/NewMovementPage';
+import { NewPermitPage } from '../features/permits/NewPermitPage';
+import { PermitDetailPage } from '../features/permits/PermitDetailPage';
+import { PermitsPage } from '../features/permits/PermitsPage';
+import { PersonasPage } from '../features/permits/PersonasPage';
 import { ReturnsPage } from '../features/returns/ReturnsPage';
 import { VerifyPage } from '../features/verify/VerifyPage';
-import { AuthConfig, READ_ALL, TI_STAFF, authApi, hasAny } from '../lib/api';
+import { AuthConfig, GDP_ROLES, READ_ALL, TI_STAFF, authApi, hasAny } from '../lib/api';
 
 /** Menú según rol. La autorización real la hace el servidor; esto solo evita mostrar opciones no disponibles. */
 const NAV: { to: string; label: string; roles?: string[] }[] = [
@@ -19,6 +23,8 @@ const NAV: { to: string; label: string; roles?: string[] }[] = [
   { to: '/equipamiento/activos', label: 'Activos', roles: READ_ALL },
   { to: '/equipamiento/movimientos', label: 'Movimientos y actas' },
   { to: '/equipamiento/devoluciones', label: 'Devoluciones', roles: TI_STAFF },
+  { to: '/permisos', label: 'Permisos y feriados' },
+  { to: '/personas', label: 'Gestión de Personas', roles: GDP_ROLES },
   { to: '/administracion/usuarios', label: 'Usuarios', roles: ['ADMIN_PLATAFORMA'] },
   { to: '/auditoria', label: 'Auditoría', roles: ['ADMIN_PLATAFORMA', 'AUDITOR'] },
 ];
@@ -84,6 +90,10 @@ export function App() {
               <Route path="/equipamiento/movimientos/nuevo" element={<RequireRole roles={TI_STAFF}><NewMovementPage /></RequireRole>} />
               <Route path="/equipamiento/movimientos/:id" element={<MovementDetailPage />} />
               <Route path="/equipamiento/devoluciones" element={<RequireRole roles={TI_STAFF}><ReturnsPage /></RequireRole>} />
+              <Route path="/permisos" element={<PermitsPage />} />
+              <Route path="/permisos/nueva" element={<NewPermitPage />} />
+              <Route path="/permisos/:id" element={<PermitDetailPage />} />
+              <Route path="/personas" element={<RequireRole roles={GDP_ROLES}><PersonasPage /></RequireRole>} />
               <Route path="/administracion/usuarios" element={<RequireRole roles={['ADMIN_PLATAFORMA']}><UsersPage /></RequireRole>} />
               <Route path="/auditoria" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'AUDITOR']}><Pending title="Auditoría" /></RequireRole>} />
               <Route path="*" element={<EmptyState title="Página no encontrada" />} />
