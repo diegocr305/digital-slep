@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLES, ROLE_LABEL, RoleName, USER_CSV_COLUMNS } from '@slep/shared';
 import { useRef, useState } from 'react';
-import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle, SelectField, StatusChip } from '../../components/ui';
+import { Alert, Breadcrumb, Button, Card, DataTable, FormField, Pager, PageTitle, SelectField, StatusChip } from '../../components/ui';
 import { ApiError, api, errorMessage, upload } from '../../lib/api';
 
 interface AdminUser {
@@ -188,11 +188,7 @@ export function UsersPage() {
                 },
               ]}
             />
-            <p className="mt-2 text-sm text-[var(--color-muted)]">
-              {q.data.total} usuarios · página {page}{' '}
-              <button className="underline disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>{' · '}
-              <button className="underline disabled:opacity-50" disabled={page * q.data.pageSize >= q.data.total} onClick={() => setPage(page + 1)}>Siguiente</button>
-            </p>
+            <Pager page={page} pageSize={q.data.pageSize} total={q.data.total} onPage={setPage} />
           </>
         )}
       </Card>

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, createContext, useContext, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Button, FormField } from '../../components/ui';
+import { Alert, AppFooter, Button, FormField, PublicHeader } from '../../components/ui';
 import { AuthConfig, Me, api, authApi, devSession } from '../../lib/api';
 
 const Ctx = createContext<{ me: Me | null; loading: boolean; logout: () => void }>({ me: null, loading: true, logout: () => {} });
@@ -75,12 +75,13 @@ export function LoginPage() {
   const message = notice.data?.notice ? NOTICES[notice.data.notice] : null;
 
   return (
-    <main className="mx-auto mt-16 max-w-md rounded-[var(--radius)] bg-white p-6 shadow-[var(--shadow-card)]">
-      <img src="/logos/slep-valparaiso.png" alt="Servicio Local de Educación Pública Valparaíso | Juan Fernández" className="mb-6 h-14" />
-      <h1 className="mb-1 text-2xl font-bold text-[var(--color-ink)]">Ingreso a SLEP Digital</h1>
+    <div className="min-h-screen bg-[var(--color-bg)]">
+      <PublicHeader />
+      <main className="mx-auto mt-10 max-w-md rounded-[var(--radius-card)] border border-[var(--color-card-border)] bg-white p-6 shadow-[var(--shadow-card)]">
+      <h1 className="mb-1 text-[1.75rem] text-[var(--color-ink)]">Ingreso a SLEP Digital</h1>
       <p className="mb-5 text-[var(--color-muted)]">Plataforma institucional para funcionarios del Servicio Local de Educación Pública de Valparaíso.</p>
 
-      {message && <p role="alert" className="mb-4 rounded border border-[var(--color-warning)] bg-[#fff3d6] p-3 text-sm">{message}</p>}
+      {message && <Alert tone="warning">{message}</Alert>}
 
       {methods.length > 0 && (
         <div className="flex flex-col items-start gap-3">
@@ -101,5 +102,7 @@ export function LoginPage() {
         </form>
       )}
     </main>
+      <AppFooter />
+    </div>
   );
 }

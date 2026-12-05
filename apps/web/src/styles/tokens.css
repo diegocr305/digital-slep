@@ -23,21 +23,23 @@
   --color-surface: #ffffff;
   --color-bg: #f2f2f2;
   --color-border: #c7c7c7;
+  --color-card-border: #e3e3e3;
   --color-focus: #ffbe5c;
   --color-link: #1d70b8;
   --color-link-visited: #4c2c92;
   /* Navegación lateral (riel / drawer del kit) */
   --color-nav: #092039;
-  --color-nav-active: #0f69c4;
+  --color-avatar: #d32f2f;
+  --color-nav-active: #0b57a8;
   --color-nav-text: #ffffff;
   /* Estados (texto sobre fondo claro, AA) */
-  --color-success: #2e7d32;
+  --color-success: #1b5e20;
   --color-success-bg: #e8f5e9;
-  --color-warning: #a34100;
-  --color-warning-bg: #fff1e0;
+  --color-warning: #bf360c;
+  --color-warning-bg: #fbe9e7;
   --color-danger: #be0a1f;
   --color-danger-bg: #ffebef;
-  --color-info: #1565c0;
+  --color-info: #0d47a1;
   --color-info-bg: #e3f2fd;
   --color-neutral-bg: #ebebeb;
   /* Tipografía: títulos Roboto Slab, texto Roboto. Mínimo 16 px en párrafos y 12 px en cualquier texto. */
@@ -57,7 +59,8 @@
   --space-12: 3rem;
   --space-16: 4rem;
   /* Bordes redondeados del kit: 0, 4, 8, 16, 24 px */
-  --radius: 4px;
+  --radius: 2px;
+  --radius-card: 12px;
   --radius-lg: 8px;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 12%), 0 1px 3px rgb(0 0 0 / 10%);
   /* Área mínima clicable del kit: 44 x 44 px */

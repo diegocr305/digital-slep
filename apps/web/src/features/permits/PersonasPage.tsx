@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BALANCE_CSV_COLUMNS, PERMIT_KIND_LABEL, PERMIT_STATUS_LABEL, PermitKind } from '@slep/shared';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle, SelectField, StatusChip, TextAreaField } from '../../components/ui';
+import { Alert, Breadcrumb, Button, Card, DataTable, FormField, Pager, PageTitle, SelectField, StatusChip, Tabs, TextAreaField } from '../../components/ui';
 import { ApiError, api, errorMessage, upload } from '../../lib/api';
 import { Balance, Permit, amountText, num, period } from './types';
 
@@ -46,11 +46,7 @@ function Requests() {
               { header: 'Estado', cell: (p) => <StatusChip status={p.status} /> },
             ]}
           />
-          <p className="mt-2 text-sm text-[var(--color-muted)]">
-            {q.data.total} solicitudes · página {page}{' '}
-            <button className="underline disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>{' · '}
-            <button className="underline disabled:opacity-50" disabled={page * q.data.pageSize >= q.data.total} onClick={() => setPage(page + 1)}>Siguiente</button>
-          </p>
+          <Pager page={page} pageSize={q.data.pageSize} total={q.data.total} onPage={setPage} />
         </>
       )}
     </Card>
@@ -155,11 +151,7 @@ function BalanceList() {
               { header: 'Horas compensatorias', cell: (u) => cell(u.balances.find((b) => b.kind === 'PERMISO_COMPENSATORIO')) },
             ]}
           />
-          <p className="mt-2 text-sm text-[var(--color-muted)]">
-            {q.data.total} funcionarios · página {page}{' '}
-            <button className="underline disabled:opacity-50" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>{' · '}
-            <button className="underline disabled:opacity-50" disabled={page * q.data.pageSize >= q.data.total} onClick={() => setPage(page + 1)}>Siguiente</button>
-          </p>
+          <Pager page={page} pageSize={q.data.pageSize} total={q.data.total} onPage={setPage} />
         </>
       )}
     </Card>
@@ -223,14 +215,7 @@ export function PersonasPage() {
     <>
       <Breadcrumb items={[{ label: 'Gestión de Personas' }, { label: 'Administración' }]} />
       <PageTitle>Gestión de Personas</PageTitle>
-      <div role="tablist" aria-label="Secciones" className="mb-4 flex flex-wrap gap-2">
-        {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (
-          <button
-            key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-            className={`min-h-[var(--target-min)] rounded-[var(--radius)] border px-4 font-semibold ${tab === t ? 'border-[var(--color-button)] bg-[var(--color-button)] text-white' : 'border-[var(--color-border)] bg-[var(--color-surface)]'}`}
-          >{TAB_LABEL[t]}</button>
-        ))}
-      </div>
+      <Tabs label="Secciones" value={tab} onChange={setTab} tabs={(Object.keys(TAB_LABEL) as Tab[]).map((id) => ({ id, label: TAB_LABEL[id] }))} />
       {tab === 'solicitudes' && <Requests />}
       {tab === 'saldos' && <><BalanceImport /><BalanceList /></>}
       {tab === 'festivos' && <Holidays />}

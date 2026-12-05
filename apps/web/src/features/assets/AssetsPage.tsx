@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Breadcrumb, DataTable, FormField, StatusChip } from '../../components/ui';
+import { Breadcrumb, DataTable, FormField, Pager, StatusChip } from '../../components/ui';
 import { api } from '../../lib/api';
 
 interface Asset {
@@ -37,11 +37,7 @@ export function AssetsPage() {
               { header: 'Conciliación', cell: (a) => a.reconciliation.replaceAll('_', ' ') },
             ]}
           />
-          <p className="mt-2 text-sm text-[var(--color-muted)]">
-            {q.data.total} resultados · página {page}{' '}
-            <button className="underline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>{' · '}
-            <button className="underline" disabled={page * q.data.pageSize >= q.data.total} onClick={() => setPage(page + 1)}>Siguiente</button>
-          </p>
+          <Pager page={page} pageSize={q.data.pageSize} total={q.data.total} onPage={setPage} />
         </>
       )}
     </>

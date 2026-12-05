@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
 import { Link } from 'react-router-dom';
-import { Breadcrumb, DataTable, StatusChip } from '../../components/ui';
+import { Breadcrumb, DataTable, LinkButton, StatusChip } from '../../components/ui';
 import { api } from '../../lib/api';
 
 interface Movement { id: string; type: MovementType; status: string; recipientName: string; createdAt: string; items: unknown[] }
@@ -13,7 +13,7 @@ export function MovementsPage() {
       <Breadcrumb items={[{ label: 'Equipamiento', to: '/equipamiento' }, { label: 'Movimientos' }]} />
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-2xl font-bold text-[var(--color-ink)]">Movimientos y actas</h1>
-        <Link to="/equipamiento/movimientos/nuevo" className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-button)] px-4 font-semibold text-white">Nuevo movimiento</Link>
+        <LinkButton to="/equipamiento/movimientos/nuevo">Nuevo movimiento</LinkButton>
       </div>
       {q.isError && <p role="alert" className="text-[var(--color-danger)]">No fue posible cargar los movimientos.</p>}
       {q.data && (

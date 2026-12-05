@@ -1,10 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Alert, Breadcrumb, Card, DataTable, EmptyState, PageTitle, StatusChip } from '../../components/ui';
+import { Alert, Breadcrumb, Card, DataTable, EmptyState, LinkButton, PageTitle, StatusChip } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { Balance, Chain, Permit, amountText, num, period } from './types';
 
-const linkButton = 'inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-button)] px-4 font-semibold text-white';
 
 export function PermitLink({ p }: { p: Permit }) {
   return <Link className="underline" to={`/permisos/${p.id}`}>{p.kindLabel}</Link>;
@@ -38,7 +37,7 @@ export function PermitsPage() {
   return (
     <>
       <Breadcrumb items={[{ label: 'Gestión de Personas' }, { label: 'Permisos' }]} />
-      <PageTitle actions={<Link className={linkButton} to="/permisos/nueva">Nueva solicitud</Link>}>Permisos y feriados</PageTitle>
+      <PageTitle actions={<LinkButton to="/permisos/nueva">Nueva solicitud</LinkButton>}>Permisos y feriados</PageTitle>
       <p className="mb-4 text-[var(--color-muted)]">
         Solicita feriado legal, permiso administrativo o permiso compensatorio. Se firma con firma electrónica simple.
         {chain.data && (

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { Alert, Breadcrumb, Button, Card, Fields, PageTitle, StatusChip, TextAreaField } from '../../components/ui';
+import { Alert, Breadcrumb, Button, Card, Fields, PageTitle, Stepper, StatusChip, TextAreaField } from '../../components/ui';
 import { ApiError, api, downloadPermit, errorMessage } from '../../lib/api';
 import { useMe } from '../auth/auth';
 import { declarationFor } from '../movements/MovementDetailPage';
@@ -113,6 +113,7 @@ export function PermitDetailPage() {
       </Card>
 
       <Card title="Firmas">
+        <Stepper steps={p.signers.map((s) => ({ label: s.roleLabel, state: s.status === 'FIRMADO' ? 'done' : p.status === 'RECHAZADA' || p.status === 'ANULADA' ? (s.current ? 'failed' : 'todo') : s.current ? 'active' : 'todo' }))} />
         <ol className="space-y-2">
           {p.signers.map((s) => (
             <li key={s.role} className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--color-border)] p-3">

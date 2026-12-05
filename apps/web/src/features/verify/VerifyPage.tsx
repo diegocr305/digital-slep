@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, Button, Card, DataTable, Fields, FormField, StatusChip } from '../../components/ui';
+import { Alert, AppFooter, Button, Card, DataTable, Fields, FormField, PublicHeader, StatusChip } from '../../components/ui';
 import { ApiError, api } from '../../lib/api';
 
 interface MovementDoc {
@@ -87,15 +87,9 @@ export function VerifyPage() {
 
   return (
     <div className="min-h-screen bg-[var(--color-bg)]">
-      <header className="bg-white shadow-[var(--shadow-card)]">
-        <div className="h-1 bg-[var(--color-accent)]" aria-hidden />
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3">
-          <img src="/logos/slep-gobierno.png" alt="Servicio Local de Educación Pública - Ministerio de Educación, Gobierno de Chile" className="h-14" />
-          <img src="/logos/slep-valparaiso.png" alt="SLEP Valparaíso | Juan Fernández" className="h-10" />
-        </div>
-      </header>
+      <PublicHeader title="Verificación de documentos" />
       <main id="contenido" className="mx-auto max-w-4xl p-4">
-        <h1 className="mb-1 text-2xl font-bold text-[var(--color-ink)]">Verificación de documentos</h1>
+        <h1 className="mb-1 text-[1.75rem] text-[var(--color-ink)]">Verificación de documentos</h1>
         <p className="mb-4 text-[var(--color-muted)]">Comprueba la autenticidad, los firmantes y el estado de un documento emitido por SLEP Digital.</p>
 
         {!code && <Card><CodeForm /></Card>}
@@ -174,6 +168,7 @@ export function VerifyPage() {
         )}
         <p className="mt-6 text-center text-sm text-[var(--color-muted)]">Servicio Local de Educación Pública Valparaíso | Gobierno de Chile</p>
       </main>
+      <AppFooter />
     </div>
   );
 }

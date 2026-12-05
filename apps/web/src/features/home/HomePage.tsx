@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
 import { Link } from 'react-router-dom';
-import { Alert, Card, DataTable, EmptyState, PageTitle, StatCard, StatusChip } from '../../components/ui';
+import { Alert, Card, DataTable, EmptyState, LinkButton, PageTitle, StatCard, StatusChip } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useMe } from '../auth/auth';
 
@@ -42,7 +42,7 @@ export function HomePage() {
             {permits.data.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>{p.kindLabel} · {p.requester.name}</span>
-                <Link className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-button)] px-4 font-semibold text-white" to={`/permisos/${p.id}`}>Revisar y firmar</Link>
+                <LinkButton to={`/permisos/${p.id}`}>Revisar y firmar</LinkButton>
               </li>
             ))}
           </ul>
@@ -54,7 +54,7 @@ export function HomePage() {
             {d.mine.pendingSignatures.map((s) => s.movement && (
               <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>{MOVEMENT_TYPE_LABEL[s.movement.type]} · {s.movement.recipientName} <span className="text-sm text-[var(--color-muted)]">desde {fmt(s.since)}</span></span>
-                <Link className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-button)] px-4 font-semibold text-white" to={`/equipamiento/movimientos/${s.movement.id}`}>Revisar y firmar</Link>
+                <LinkButton to={`/equipamiento/movimientos/${s.movement.id}`}>Revisar y firmar</LinkButton>
               </li>
             ))}
           </ul>

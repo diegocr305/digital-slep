@@ -1,6 +1,5 @@
 @import 'tailwindcss';
 @import './tokens.css';
-
 @theme {
   --color-primary: var(--color-primary);
   --color-ink: var(--color-ink);
@@ -10,28 +9,44 @@
   --color-danger: var(--color-danger);
 }
 
-h1, h2, h3 {
-  font-family: var(--font-heading);
-  font-weight: 500;
-  line-height: 1.5;
+@layer base {
+  /* ------------------------------------------------------------------ base (UI Kit v3: Roboto + Roboto Slab) */
+  h1 {
+    font-family: var(--font-heading);
+    font-weight: 500;
+    line-height: 1.5;
+  }
+  h2, h3 {
+    font-weight: 500;
+    line-height: 1.5;
+  }
+  a {
+    color: var(--color-link);
+  }
+  body {
+    margin: 0;
+    line-height: 1.5;
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    color: var(--color-text);
+    background: var(--color-bg);
+  }
+  /* Foco visible del kit: contorno naranja */
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  input[type='checkbox'], input[type='radio'] {
+    width: 1.25rem;
+    height: 1.25rem;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+  }
 }
-a {
-  color: var(--color-link);
+/* Contraste alto (botón de accesibilidad del kit) */
+html.contraste {
+  filter: contrast(1.35);
 }
-body {
-  margin: 0;
-  line-height: 1.5;
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  color: var(--color-text);
-  background: var(--color-bg);
-}
-
-:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
 .skip-link {
   position: absolute;
   left: -999px;
@@ -42,4 +57,187 @@ body {
 }
 .skip-link:focus {
   left: var(--space-2);
+}
+
+/* ------------------------------------------------------------------ componentes del kit */
+@layer components {
+  /* Botones: rectangulares, texto en negrita; primario #0051A8 -> hover #003B8D -> activo #002673 */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: var(--target-min);
+    padding: 0.5rem 1.25rem;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.25;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.12s, color 0.12s;
+  }
+  .btn-primary {
+    background: var(--color-button);
+    color: #fff;
+  }
+  .btn-primary:hover {
+    background: var(--color-button-hover);
+  }
+  .btn-primary:active {
+    background: var(--color-button-active);
+  }
+  .btn-secondary {
+    background: #fff;
+    color: var(--color-button);
+    border-color: var(--color-button);
+  }
+  .btn-secondary:hover {
+    background: #e8f0fa;
+  }
+  .btn-secondary:active {
+    background: #cfe0f3;
+  }
+  .btn-tertiary {
+    background: transparent;
+    color: var(--color-button);
+    padding-inline: 0.75rem;
+  }
+  .btn-tertiary:hover {
+    background: #e8f0fa;
+  }
+  .btn-danger {
+    background: var(--color-danger);
+    color: #fff;
+  }
+  .btn-danger:hover {
+    background: #8f0818;
+  }
+  .btn-danger:active {
+    background: #6b0612;
+  }
+  .btn:disabled, .btn[aria-disabled='true'] {
+    background: var(--color-button-disabled-bg);
+    color: var(--color-button-disabled-text);
+    border-color: #bdbdbd;
+    cursor: not-allowed;
+  }
+  .btn-tertiary:disabled {
+    background: transparent;
+    border-color: transparent;
+  }
+  .btn-icon {
+    min-width: var(--target-min);
+    padding: 0.5rem;
+    border-radius: 9999px;
+    background: var(--color-button);
+    color: #fff;
+  }
+
+  /* Campos de formulario: etiqueta fija, borde oscuro, ayuda en negrita */
+  .field-label {
+    display: block;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+  .field-desc {
+    margin-bottom: 0.25rem;
+    font-size: 0.875rem;
+  }
+  .field-help {
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+  .field-control {
+    width: 100%;
+    min-height: 48px;
+    padding: 0.5rem 0.75rem;
+    background: #fff;
+    border: 1px solid var(--color-text);
+    border-radius: 2px;
+    color: var(--color-text);
+    font: inherit;
+  }
+  .field-control:hover {
+    border-color: #000;
+  }
+  .field-control:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 0;
+    border-color: #000;
+  }
+  .field-control[aria-invalid='true'] {
+    border-color: var(--color-danger);
+  }
+  .field-control:disabled {
+    border-color: #c7c7c7;
+    color: #8f8f8f;
+  }
+  select.field-control {
+    appearance: none;
+    padding-right: 2.5rem;
+  }
+  input[type='file'] {
+    font: inherit;
+  }
+  input[type='file']::file-selector-button {
+    margin-right: 0.75rem;
+    min-height: 40px;
+    padding: 0.4rem 1rem;
+    background: #fff;
+    color: var(--color-button);
+    border: 1px solid var(--color-button);
+    border-radius: 2px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  input[type='file']::file-selector-button:hover {
+    background: #e8f0fa;
+  }
+
+  /* Pestañas: subrayado azul grueso en la activa */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .tab {
+    min-height: var(--target-min);
+    padding: 0.5rem 1.5rem;
+    background: transparent;
+    border: 0;
+    border-bottom: 4px solid transparent;
+    margin-bottom: -1px;
+    color: var(--color-text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .tab:hover {
+    background: #f2f2f2;
+  }
+  .tab[aria-selected='true'] {
+    color: var(--color-primary);
+    font-weight: 700;
+    border-bottom-color: var(--color-primary);
+  }
+
+  /* Tabla: encabezado azul del kit, filas separadas por líneas */
+  .tabla thead th {
+    background: var(--color-primary);
+    color: #fff;
+    font-weight: 500;
+    padding: 0.75rem;
+    text-align: left;
+  }
+  .tabla tbody td {
+    padding: 0.75rem;
+    border-top: 1px solid #d9d9d9;
+  }
+  .tabla tbody tr:hover td {
+    background: #f6f9fd;
+  }
 }
