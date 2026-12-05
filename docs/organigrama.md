@@ -1,6 +1,6 @@
 # Organigrama, funcionarios, reemplazos y subrogancias
 
-Plan de trabajo (workflow) de los módulos de estructura organizacional. Estado: **análisis de datos y diseño visual hechos; construcción por fases**.
+Plan de trabajo (workflow) de los módulos de estructura organizacional. Estado: **análisis, diseño visual y ETL (fase 1) hechos; el resto se construye por fases**.
 Ningún dato personal de los archivos de origen se guarda en Git: los CSV viven en `../sources/kit-digital/funcionarios-organigrama/`.
 
 ## 1. Datos de origen y hallazgos
@@ -73,7 +73,7 @@ La resolución de la cadena de aprobación (`apps/api/src/org/hierarchy.ts`) pas
 | Fase | Entregable | Criterio de aceptación | Tamaño |
 |---|---|---|---|
 | **0. Diseño** | Kit Digital aplicado: tokens, tipografías, logos, botones, encabezado, menú | Revisión visual y pruebas de la web en verde | **Hecha** (resto de componentes: tablas con paginación, pestañas, avisos y estados vacíos, se ajusta al construir) |
-| **1. ETL de funcionarios** | `import-funcionarios` en la API: lee los 3 CSV, normaliza, valida, simula (`--dry-run`) y aplica en dos pasadas; informe de discrepancias | Corre idempotente en QA; cero RUN inválidos o jefaturas sin resolver; informe revisado por GDP | M |
+| **1. ETL de funcionarios** | **Hecha.** `Administración → Cargar organigrama`: lee los 3 CSV, normaliza, valida, muestra vista previa con hallazgos y aplica todo o nada. Idempotente; no quita roles ni desactiva administradores | Probada con los datos reales (0 errores, 1 raíz) y en QA | M |
 | **2. Mantenedor de funcionarios y unidades** | CRUD, ficha laboral, historial, permisos por rol | Pruebas de API y web; datos sensibles solo para GDP | M |
 | **3. Organigrama (solo lectura)** | Árbol por jefaturas y por unidades, buscador, zoom, exportar PDF/PNG | Se ve igual al de GDP; accesible por teclado; 90 personas en menos de 1 s | M |
 | **4. Edición del organigrama** | Arrastrar y soltar, borrador y publicación, vigencias, impacto, historial | Un cambio publicado altera la ruta de nuevas solicitudes y no las ya firmadas | L |
@@ -85,12 +85,27 @@ Pistas paralelas: **correos y alertas diarias** (requiere el buzón de Workspace
 
 Cada fase termina con pruebas, la prueba de servidor local en verde, documentación y despliegue primero a QA.
 
-## 5. Decisiones que necesito de GDP
+## 5. Decisiones tomadas
 
-1. **Fuente de verdad de las jefaturas:** propongo `funcionarios_rows` (más reciente) y revisar uno a uno los 34 casos distintos.
-2. ¿El **Jefe de Gabinete** depende del Director Ejecutivo?
-3. ¿Cuál es el aprobador correcto de nivel 2 para Infraestructura y Mantenimiento?
-4. ¿Quién puede **editar** el organigrama, y un cambio requiere doble aprobación (propone GDP, autoriza Dirección)?
-5. ¿La **subrogancia** hereda todas las funciones o solo las aprobaciones de permisos?
-6. ¿Se cargan a la plataforma los datos laborales sensibles (grado, bienios, contrato)? Si sí, solo visibles para GDP.
-7. ¿La **unidad** es la estructura oficial (decreto) y la **jefatura** la relación de mando? Propongo mantener ambas: la unidad define el área y la jefatura define a quién se deriva.
+1. **Fuente de verdad de las jefaturas:** el archivo `funcionarios`. Las 34 diferencias con `area_usuarios` se informan en cada carga.
+2. **Jefe de Gabinete:** depende del Director Ejecutivo (el ETL lo asigna si queda sin jefatura).
+3. **Infraestructura y Mantenimiento:** área aislada, sin subdirección. Su responsable es la aprobadora de la ruta (Patricia Flores).
+4. **Subrogancia:** hereda **todas las funciones del cargo** (no los asuntos personales), con vigencia desde-hasta y registro de "firma como subrogante". El rol de administrador de plataforma no se hereda salvo marca expresa. Si el subrogante es quien solicita, su solicitud sube al siguiente en la cadena.
+5. **Datos laborales sensibles:** se cargan a la plataforma; los ve y mantiene solo Gestión de Personas.
+
+### Cómo se decide el responsable del centro de responsabilidad
+1. Si la unidad del funcionario tiene **responsable explícito** (`OrgUnit.responsibleId`, que carga la ruta de aprobación), ese manda.
+2. Si no, el primer Subdirector(a) o Director(a) Ejecutivo(a) activo hacia arriba en la cadena de jefaturas.
+3. La propia persona responsable responde ante quien esté sobre ella en la cadena.
+
+### Qué agrega la carga (ETL)
+- Ficha laboral: cargos adicionales, género, iniciales, tipo, escalafón, calidad jurídica, grado, jornada, contrato, bienios, observaciones, identificadores del sistema anterior.
+- Unidades con código estable y nombre oficial, colgadas de la Dirección Ejecutiva; su responsable y su jefe de unidad.
+- Roles que **solo se agregan**: `FUNCIONARIO` a todos, `JEFATURA` a quien tiene personas a cargo, `SUBDIRECTOR` y `DIRECTOR_EJECUTIVO` a los aprobadores de las rutas. El rol de Gestión de Personas no viene en los archivos y se asigna en Usuarios.
+- Informe sin datos personales por consola: `npx tsx src/scripts/org-etl-informe.ts <carpeta>`.
+
+## 6. Pendiente
+
+1. Asignar el rol **Gestión de Personas** a las personas que corresponda (Administración → Usuarios).
+2. Revisar uno a uno los casos con jefatura distinta entre los archivos, si hace falta.
+3. Buzón de Workspace para correos y alertas.

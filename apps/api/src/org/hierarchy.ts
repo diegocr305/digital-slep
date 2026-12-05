@@ -6,6 +6,7 @@
  *   - Subdirección: la primera persona activa con rol SUBDIRECTOR subiendo por la cadena, sin contar al solicitante.
  *   - Responsable del centro de responsabilidad: la primera persona activa con rol SUBDIRECTOR o DIRECTOR_EJECUTIVO subiendo
  *     por la cadena (quienes dependen directamente de Dirección responden ante el Director Ejecutivo).
+ *     Si la unidad del usuario tiene responsable explícito (OrgUnit.responsibleId), ese manda.
  * Gestión de Personas no depende de la cadena: son los usuarios con rol GESTION_PERSONAS.
  */
 import { Controller, Get, Global, Injectable, Module } from '@nestjs/common';
@@ -48,7 +49,11 @@ export function ancestors(userId: string, byId: Map<string, ChainNode>): ChainNo
   return out;
 }
 
-export function resolveChain(userId: string, byId: Map<string, ChainNode>): ApprovalChain {
+/**
+ * unitResponsible: responsable explícito de la unidad del usuario (ruta de aprobación). Si está activo y no es el propio usuario,
+ * manda sobre la cadena de jefaturas; si no, el responsable se deduce subiendo por las jefaturas.
+ */
+export function resolveChain(userId: string, byId: Map<string, ChainNode>, unitResponsible: ChainNode | null = null): ApprovalChain {
   const up = ancestors(userId, byId);
   const manager = up.find((n) => n.active);
   const subdirector = up.find((n) => n.active && n.roles.includes('SUBDIRECTOR'));
@@ -56,7 +61,7 @@ export function resolveChain(userId: string, byId: Map<string, ChainNode>): Appr
   return {
     manager: manager ? person(manager) : null,
     subdirector: subdirector ? person(subdirector) : null,
-    responsible: responsible ? person(responsible) : null,
+    responsible: unitResponsible && unitResponsible.active && unitResponsible.id !== userId ? person(unitResponsible) : responsible ? person(responsible) : null,
   };
 }
 
@@ -97,7 +102,14 @@ export class HierarchyService {
       byId.set(u.id, { ...u, roles: u.roles.map((r) => r.role) });
       id = u.managerId;
     }
-    return resolveChain(userId, byId);
+    // Responsable explícito de la unidad principal del usuario (ruta de aprobación).
+    const unit = await this.prisma.orgMembership.findFirst({
+      where: { userId },
+      orderBy: { id: 'asc' },
+      select: { orgUnit: { select: { responsible: { select: { id: true, run: true, fullName: true, email: true, active: true } } } } },
+    });
+    const r = unit?.orgUnit.responsible;
+    return resolveChain(userId, byId, r ? { ...r, managerId: null, roles: [] } : null);
   }
 }
 

@@ -11,6 +11,7 @@ import { UsersModule } from './users/users.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { VerificationModule } from './verification/verification.module';
 import { StorageModule } from './storage/storage';
+import { OrgEtlModule } from './org/etl/org-etl.module';
 import { OrgModule } from './org/hierarchy';
 import { PermitsModule } from './permits/permits.module';
 
@@ -49,7 +50,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

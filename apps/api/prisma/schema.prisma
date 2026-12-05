@@ -22,13 +22,31 @@ model User {
   lastSyncedAt DateTime?
   /// Jefatura directa: define la derivación jerárquica (jefatura -> subdirección -> Gestión de Personas).
   managerId    String?   @db.Uuid
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
 
-  manager       User?          @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
-  reports       User[]         @relation("Manager")
-  leaveRequests LeaveRequest[] @relation("LeaveRequester")
-  leaveBalances LeaveBalance[]
+  // Ficha laboral (cargada por GDP; datos sensibles: solo Gestión de Personas)
+  extraPositions   String[]  @default([])
+  gender           String?
+  initials         String?
+  employeeType     String? // E.U.R., PRACTICANTE, ...
+  escalafon        String?
+  legalStatus      String? // PLANTA | CONTRATA | ...
+  grade            Int?
+  workdayHours     Int?
+  contractStart    DateTime? @db.Date
+  contractEnd      DateTime? @db.Date
+  bienniums        Int?
+  bienniumsDate    DateTime? @db.Date
+  hrNotes          String?
+  externalRrhhId   Int?
+  externalSimpleId Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  manager        User?          @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports        User[]         @relation("Manager")
+  leaveRequests  LeaveRequest[] @relation("LeaveRequester")
+  leaveBalances  LeaveBalance[]
+  responsibleFor OrgUnit[]      @relation("UnitResponsible")
 
   memberships          OrgMembership[]
   roles                UserRole[]
@@ -43,14 +61,19 @@ model User {
 }
 
 model OrgUnit {
-  id          String          @id @default(uuid()) @db.Uuid
-  name        String
-  kind        String          @default("UNIDAD") // SUBDIRECCION | AREA | UNIDAD
-  parentId    String?         @db.Uuid
-  parent      OrgUnit?        @relation("OrgTree", fields: [parentId], references: [id])
-  children    OrgUnit[]       @relation("OrgTree")
-  memberships OrgMembership[]
-  userRoles   UserRole[]
+  id            String          @id @default(uuid()) @db.Uuid
+  name          String
+  kind          String          @default("UNIDAD") // DIRECCION | SUBDIRECCION | AREA | UNIDAD
+  /// Código estable de la unidad (ej. subdireccion_administracion_finanzas); permite re-cargar el organigrama sin duplicar.
+  code          String?         @unique
+  /// Responsable del centro de responsabilidad de la unidad (ruta de aprobación de nivel 2). Manda sobre la cadena de jefaturas.
+  responsibleId String?         @db.Uuid
+  responsible   User?           @relation("UnitResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  parentId      String?         @db.Uuid
+  parent        OrgUnit?        @relation("OrgTree", fields: [parentId], references: [id])
+  children      OrgUnit[]       @relation("OrgTree")
+  memberships   OrgMembership[]
+  userRoles     UserRole[]
 
   @@unique([name, parentId])
 }

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { ReactNode, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Alert, AppHeader, EmptyState, Sidebar } from '../components/ui';
+import { OrgEtlPage } from '../features/admin/OrgEtlPage';
 import { UsersPage } from '../features/admin/UsersPage';
 import { AssetsPage } from '../features/assets/AssetsPage';
 import { AuthProvider, LoginPage, RequireAuth, useMe } from '../features/auth/auth';
@@ -26,6 +27,7 @@ const NAV: { to: string; label: string; roles?: string[] }[] = [
   { to: '/permisos', label: 'Permisos y feriados' },
   { to: '/personas', label: 'Gestión de Personas', roles: GDP_ROLES },
   { to: '/administracion/usuarios', label: 'Usuarios', roles: ['ADMIN_PLATAFORMA'] },
+  { to: '/administracion/organigrama', label: 'Cargar organigrama', roles: GDP_ROLES },
   { to: '/auditoria', label: 'Auditoría', roles: ['ADMIN_PLATAFORMA', 'AUDITOR'] },
 ];
 
@@ -95,6 +97,7 @@ export function App() {
               <Route path="/permisos/:id" element={<PermitDetailPage />} />
               <Route path="/personas" element={<RequireRole roles={GDP_ROLES}><PersonasPage /></RequireRole>} />
               <Route path="/administracion/usuarios" element={<RequireRole roles={['ADMIN_PLATAFORMA']}><UsersPage /></RequireRole>} />
+              <Route path="/administracion/organigrama" element={<RequireRole roles={GDP_ROLES}><OrgEtlPage /></RequireRole>} />
               <Route path="/auditoria" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'AUDITOR']}><Pending title="Auditoría" /></RequireRole>} />
               <Route path="*" element={<EmptyState title="Página no encontrada" />} />
             </Route>

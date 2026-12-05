@@ -57,6 +57,12 @@ export function upload<T>(path: string, file: File, query = '') {
   return api<T>(`${path}${query}`, { method: 'POST', body: form });
 }
 
+/** Envía varios archivos como multipart/form-data, cada uno con su nombre de campo. */
+export function uploadFiles<T>(path: string, files: Record<string, File | undefined>, query = '') {
+  const form = new FormData();
+  for (const [k, f] of Object.entries(files)) if (f) form.append(k, f);
+  return api<T>(`${path}${query}`, { method: 'POST', body: form });
+}
 /** Descarga un PDF autorizado y lo guarda con el nombre indicado. */
 export async function downloadDocument(documentId: string, signed: boolean, filename: string) {
   const res = await fetch(`/api/v1/documents/${documentId}/download${signed ? '?signed=true' : ''}`, { headers: headersFor({}), credentials: 'same-origin' });
