@@ -227,7 +227,7 @@ export function PersonasPage() {
         {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (
           <button
             key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-            className={`min-h-[var(--target-min)] rounded-[var(--radius)] border px-4 font-semibold ${tab === t ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-white' : 'border-[var(--color-border)] bg-[var(--color-surface)]'}`}
+            className={`min-h-[var(--target-min)] rounded-[var(--radius)] border px-4 font-semibold ${tab === t ? 'border-[var(--color-button)] bg-[var(--color-button)] text-white' : 'border-[var(--color-border)] bg-[var(--color-surface)]'}`}
           >{TAB_LABEL[t]}</button>
         ))}
       </div>

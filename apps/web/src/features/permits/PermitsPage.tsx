@@ -4,7 +4,7 @@ import { Alert, Breadcrumb, Card, DataTable, EmptyState, PageTitle, StatusChip }
 import { api, errorMessage } from '../../lib/api';
 import { Balance, Chain, Permit, amountText, num, period } from './types';
 
-const linkButton = 'inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-primary)] px-4 font-semibold text-white';
+const linkButton = 'inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-button)] px-4 font-semibold text-white';
 
 export function PermitLink({ p }: { p: Permit }) {
   return <Link className="underline" to={`/permisos/${p.id}`}>{p.kindLabel}</Link>;

@@ -10,8 +10,17 @@
   --color-danger: var(--color-danger);
 }
 
+h1, h2, h3 {
+  font-family: var(--font-heading);
+  font-weight: 500;
+  line-height: 1.5;
+}
+a {
+  color: var(--color-link);
+}
 body {
   margin: 0;
+  line-height: 1.5;
   font-family: var(--font-sans);
   font-size: var(--text-base);
   color: var(--color-text);

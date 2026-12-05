@@ -13,7 +13,17 @@ Instalar una vez: `cd tools/documentos && npm install`.
 | `pdf2txt.cjs` | Extrae el texto de todos los PDF de una carpeta (REX, manuales, normativa) a `.txt` | `node pdf2txt.cjs ../../../manuales` |
 | `pdf2png.cjs` | Convierte páginas de un PDF a PNG para revisar actas o constancias | `node pdf2png.cjs acta.pdf salida/acta 1,2 1400` |
 | `pdf-links.cjs` | Lista los enlaces de un PDF (anexos citados en manuales) | `node pdf-links.cjs manual.pdf` |
+| `trim-resize.cjs` | Recorta los márgenes vacíos de un logo y lo reduce a un ancho máximo | `node trim-resize.cjs logo.png salida.png 640` |
 | `resize.cjs` | Redimensiona logos manteniendo la proporción | `node resize.cjs logo.png logo-400.png 400` |
+
+## `tools/etl` (análisis de archivos de GDP, sin imprimir datos personales)
+
+| Script | Para qué | Uso |
+|---|---|---|
+| `csv-profile.cjs` | Perfil de cualquier CSV: columnas, tipos, vacíos, valores distintos | `node csv-profile.cjs archivo.csv` |
+| `org-integrity.cjs` | Calidad de los CSV de funcionarios y organigrama: RUN, jefaturas, ciclos, consistencia | `node org-integrity.cjs <carpeta>` |
+
+Resultados y plan en `docs/organigrama.md`.
 
 ## Scripts de la aplicación (corren en el servidor o en local)
 

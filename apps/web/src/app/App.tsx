@@ -56,7 +56,7 @@ export function EnvironmentBanner() {
   const env = cfg.data?.deploymentEnv;
   if (!env || env === 'production') return null;
   return (
-    <div role="note" className="bg-[#fff3d6] px-4 py-1.5 text-center text-sm font-semibold text-[var(--color-warning)]">
+    <div role="note" className="bg-[var(--color-warning-bg)] px-4 py-1.5 text-center text-sm font-semibold text-[var(--color-warning)]">
       Ambiente {env === 'qa' ? 'QA' : 'de desarrollo'}: datos y documentos de prueba, sin validez.
     </div>
   );

@@ -1,0 +1,96 @@
+# Organigrama, funcionarios, reemplazos y subrogancias
+
+Plan de trabajo (workflow) de los módulos de estructura organizacional. Estado: **análisis de datos y diseño visual hechos; construcción por fases**.
+Ningún dato personal de los archivos de origen se guarda en Git: los CSV viven en `../sources/kit-digital/funcionarios-organigrama/`.
+
+## 1. Datos de origen y hallazgos
+
+Tres archivos exportados del sistema anterior (Supabase):
+
+| Archivo | Contenido | Filas |
+|---|---|---|
+| `funcionarios_rows` | Ficha laboral: RUN, nombre, correo, cargo, cargos adicionales, unidad, RUN de la jefatura, escalafón, calidad jurídica, grado, jornada, contrato, bienios, estado | 89 (84 activos) |
+| `area_usuarios_rows` | Asignación a área, jefatura, marca de principal | 83 |
+| `rutas_aprobacion_rows` | Por unidad, el aprobador de nivel 2 y los grupos del flujo anterior (SIMPLE) | 10 |
+
+Calidad (`node tools/etl/org-integrity.cjs <carpeta>`):
+
+- **Bien:** RUN todos válidos y sin duplicados; toda jefatura existe y está activa; sin ciclos ni personas que sean su propia jefatura; correos institucionales completos; sin contratos vencidos entre los activos. Profundidad de la jerarquía: 0 a 3 niveles; 20 jefaturas; el equipo directo más grande es de 16 personas.
+- **A resolver:**
+  1. Dos raíces en Dirección: Director Ejecutivo (S) y Jefe de Gabinete. Solo el Director debería ser raíz.
+  2. **34 personas con jefatura distinta** entre `funcionarios` y `area_usuarios`, y 3 activos sin fila en `area_usuarios`. Hay que decidir cuál archivo manda.
+  3. Una ruta con un aprobador de nivel 2 que no corresponde al cargo esperado (Infraestructura y Mantenimiento).
+  4. Normalización: `escalafon` y `calidad_juridica` mezclan mayúsculas y minúsculas; `cargos_adicionales` viene como texto JSON.
+  5. Seis personas tienen cargos adicionales; las "rutas" usan aprobadores **subrogantes** ("(S)" y "Suplente"), es decir, la subrogancia ya es una práctica real.
+- El archivo trae datos laborales sensibles (grado, bienios, contrato). Deben verse solo con rol de Gestión de Personas.
+
+## 2. Ideas
+
+### Organigrama visual
+- Dos vistas: **por jefaturas** (personas) y **por unidades** (estructura). Árbol que se expande y contrae, con buscador, zoom y mapa de miniatura.
+- Cada nodo muestra iniciales o foto, nombre, cargo y unidad, con la etiqueta **(S)** cuando la persona subroga.
+- Filtro **"vigente a la fecha"** para ver cómo era el organigrama en el pasado.
+- Indicadores en pantalla: personas sin jefatura, vacantes, contratos por vencer, jefaturas con más de N personas a cargo.
+- Exportar a **PDF y PNG** con el logo institucional, para memorias y presentaciones.
+
+### Mantenedor del organigrama
+- **Arrastrar y soltar** una persona o equipo para cambiar su jefatura, con **vista previa del impacto**: a cuántas personas afecta y qué solicitudes pendientes cambiarían de aprobador.
+- Cada cambio exige **fecha de vigencia, motivo y N° de resolución o decreto** (con el PDF adjunto).
+- **Borrador y publicación:** se arma el cambio, se revisa y recién al publicar rige. El historial queda registrado y se puede revertir.
+- Rutas de aprobación por unidad editables (jefatura, responsable del centro, Gestión de Personas), reemplazando la tabla `rutas_aprobacion`.
+
+### Subrogancias
+- La persona subrogante **hereda temporalmente** las aprobaciones de la titular, con **desde/hasta**, motivo (feriado, licencia, comisión, vacancia) y alcance (todas las funciones o solo permisos).
+- Al firmar, el documento deja constancia: **"firma como subrogante de X"**, en la constancia y en el PDF.
+- **Detección automática:** si una jefatura tiene feriado o licencia aprobado en la plataforma (o aparece en el libro de asistencia), el sistema propone a su subrogante, o alerta si no hay nadie que pueda aprobar.
+- Nunca puede quedar una cadena sin persona activa que apruebe.
+
+### Reemplazos (cambio definitivo de titular)
+- Traspasa en un solo paso: equipo directo, roles, rutas de aprobación, solicitudes en trámite y custodia de equipos.
+- **Lista de ingreso y salida:** usuario en la plataforma, correo, equipos TI por entregar o devolver (genera las actas del módulo de Equipamiento), jefatura, saldos de permisos.
+
+### Mantenedor de funcionarios
+- Ficha con datos laborales y **historial de cambios**; estados (activo, inactivo, contrata, planta, honorarios, practicante) y alertas de contrato por vencer.
+- Datos sensibles protegidos por rol; auditoría de quién consultó o cambió qué.
+- Carga masiva desde CSV con vista previa y errores por fila (ya existe una base en Administración → Usuarios) y sincronización periódica con el archivo de GDP.
+
+## 3. Modelo de datos propuesto
+
+Se apoya en lo que ya existe: `User.managerId`, `OrgUnit` (árbol), `OrgMembership` (`isHead`), `UserRole`.
+
+| Tabla nueva | Para qué |
+|---|---|
+| `Position` (cargo) | Cargo como entidad, para vacantes y para que la subrogancia apunte al cargo y no solo a la persona |
+| `OrgChange` | Historial: qué cambió, quién, motivo, N° de resolución, vigencia, estado (borrador, publicado, revertido) |
+| `Subrogation` | Titular, subrogante, desde, hasta, motivo, alcance, estado, documento |
+| `ApprovalRoute` | Por unidad y nivel: aprobador y suplentes (reemplaza `rutas_aprobacion`) |
+| Campos en `User` | Escalafón, calidad jurídica, grado, jornada, contrato, bienios, género, iniciales, identificadores externos (RRHH y SIMPLE) |
+
+La resolución de la cadena de aprobación (`apps/api/src/org/hierarchy.ts`) pasa a considerar subrogancias vigentes **a la fecha de la solicitud**; los documentos ya firmados conservan su instantánea.
+
+## 4. Workflow de trabajo
+
+| Fase | Entregable | Criterio de aceptación | Tamaño |
+|---|---|---|---|
+| **0. Diseño** | Kit Digital aplicado: tokens, tipografías, logos, botones, encabezado, menú | Revisión visual y pruebas de la web en verde | **Hecha** (resto de componentes: tablas con paginación, pestañas, avisos y estados vacíos, se ajusta al construir) |
+| **1. ETL de funcionarios** | `import-funcionarios` en la API: lee los 3 CSV, normaliza, valida, simula (`--dry-run`) y aplica en dos pasadas; informe de discrepancias | Corre idempotente en QA; cero RUN inválidos o jefaturas sin resolver; informe revisado por GDP | M |
+| **2. Mantenedor de funcionarios y unidades** | CRUD, ficha laboral, historial, permisos por rol | Pruebas de API y web; datos sensibles solo para GDP | M |
+| **3. Organigrama (solo lectura)** | Árbol por jefaturas y por unidades, buscador, zoom, exportar PDF/PNG | Se ve igual al de GDP; accesible por teclado; 90 personas en menos de 1 s | M |
+| **4. Edición del organigrama** | Arrastrar y soltar, borrador y publicación, vigencias, impacto, historial | Un cambio publicado altera la ruta de nuevas solicitudes y no las ya firmadas | L |
+| **5. Subrogancias y reemplazos** | Tabla, resolución en la cadena, constancia "firma como subrogante", detección por feriado o licencia, lista de ingreso y salida | Una solicitud con jefatura ausente llega al subrogante y queda registrada | L |
+| **6. Rutas de aprobación editables** | Mantenedor por unidad y nivel | Las 10 rutas actuales cargadas y verificadas | S |
+| **7. Integraciones** | Equipos TI en reemplazos; alertas por correo; reportes de dotación | Flujo completo de punta a punta en QA | M |
+
+Pistas paralelas: **correos y alertas diarias** (requiere el buzón de Workspace), **rectificación de asistencia** con el libro de ausentismo, y **deploy** de lo ya construido.
+
+Cada fase termina con pruebas, la prueba de servidor local en verde, documentación y despliegue primero a QA.
+
+## 5. Decisiones que necesito de GDP
+
+1. **Fuente de verdad de las jefaturas:** propongo `funcionarios_rows` (más reciente) y revisar uno a uno los 34 casos distintos.
+2. ¿El **Jefe de Gabinete** depende del Director Ejecutivo?
+3. ¿Cuál es el aprobador correcto de nivel 2 para Infraestructura y Mantenimiento?
+4. ¿Quién puede **editar** el organigrama, y un cambio requiere doble aprobación (propone GDP, autoriza Dirección)?
+5. ¿La **subrogancia** hereda todas las funciones o solo las aprobaciones de permisos?
+6. ¿Se cargan a la plataforma los datos laborales sensibles (grado, bienios, contrato)? Si sí, solo visibles para GDP.
+7. ¿La **unidad** es la estructura oficial (decreto) y la **jefatura** la relación de mando? Propongo mantener ambas: la unidad define el área y la jefatura define a quién se deriva.

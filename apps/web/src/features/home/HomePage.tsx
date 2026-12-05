@@ -42,7 +42,7 @@ export function HomePage() {
             {permits.data.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>{p.kindLabel} · {p.requester.name}</span>
-                <Link className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-primary)] px-4 font-semibold text-white" to={`/permisos/${p.id}`}>Revisar y firmar</Link>
+                <Link className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-button)] px-4 font-semibold text-white" to={`/permisos/${p.id}`}>Revisar y firmar</Link>
               </li>
             ))}
           </ul>
@@ -54,7 +54,7 @@ export function HomePage() {
             {d.mine.pendingSignatures.map((s) => s.movement && (
               <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>{MOVEMENT_TYPE_LABEL[s.movement.type]} · {s.movement.recipientName} <span className="text-sm text-[var(--color-muted)]">desde {fmt(s.since)}</span></span>
-                <Link className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-primary)] px-4 font-semibold text-white" to={`/equipamiento/movimientos/${s.movement.id}`}>Revisar y firmar</Link>
+                <Link className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-button)] px-4 font-semibold text-white" to={`/equipamiento/movimientos/${s.movement.id}`}>Revisar y firmar</Link>
               </li>
             ))}
           </ul>

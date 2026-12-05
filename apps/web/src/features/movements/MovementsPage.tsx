@@ -13,7 +13,7 @@ export function MovementsPage() {
       <Breadcrumb items={[{ label: 'Equipamiento', to: '/equipamiento' }, { label: 'Movimientos' }]} />
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-2xl font-bold text-[var(--color-ink)]">Movimientos y actas</h1>
-        <Link to="/equipamiento/movimientos/nuevo" className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-primary)] px-4 font-semibold text-white">Nuevo movimiento</Link>
+        <Link to="/equipamiento/movimientos/nuevo" className="inline-flex min-h-[var(--target-min)] items-center rounded-[var(--radius)] bg-[var(--color-button)] px-4 font-semibold text-white">Nuevo movimiento</Link>
       </div>
       {q.isError && <p role="alert" className="text-[var(--color-danger)]">No fue posible cargar los movimientos.</p>}
       {q.data && (
