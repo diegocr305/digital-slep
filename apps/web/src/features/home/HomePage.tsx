@@ -29,6 +29,7 @@ export function HomePage() {
   const permits = useQuery({ queryKey: ['permits', 'inbox'], queryFn: () => api<{ id: string; kindLabel: string; requester: { name: string } }[]>('/permits/inbox'), retry: false });
   const planning = usePlanningMe();
   const nav = useNavItems(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0));
+  const tickets = useQuery({ queryKey: ['tickets', 'summary'], queryFn: () => api<{ agent: boolean; waitingOnMe: number; queueNew: number; overdue: number }>('/tickets/summary'), retry: false });
   const canRecover = hasAny(me, [...TI_STAFF, 'GESTION_PERSONAS']);
   const recov = useQuery({ queryKey: ['recoveries-summary'], queryFn: () => api<{ open: number; overdue: number }>('/recoveries/summary'), enabled: canRecover, retry: false });
   if (q.isLoading) return <p role="status">Cargando…</p>;
@@ -42,6 +43,11 @@ export function HomePage() {
     <>
       <GreetingCard title={`Hola, ${me?.fullName}`}>SLEP Valparaíso{profileOf(me) ? ` · ${profileOf(me)}` : ''}</GreetingCard>
       <QuickAccess items={nav.quick} />
+      {!!tickets.data && (tickets.data.waitingOnMe > 0 || (tickets.data.agent && (tickets.data.queueNew > 0 || tickets.data.overdue > 0))) && (
+        <Alert tone={tickets.data.overdue ? 'danger' : 'info'}>
+          Mesa de ayuda: {tickets.data.waitingOnMe > 0 ? ` solicitud(es) tuyas esperan tu respuesta o confirmación. ` : ''}{tickets.data.agent && tickets.data.queueNew > 0 ? ` nueva(s) en tu cola. ` : ''}{tickets.data.agent && tickets.data.overdue > 0 ? ` con plazo vencido. ` : ''}<Link className="underline" to="/mesa-ayuda">Abrir la mesa de ayuda</Link>
+        </Alert>
+      )}
       {!!recov.data?.open && (
         <Alert tone={recov.data.overdue ? 'danger' : 'warning'}>
           Hay {recov.data.open} equipo(s) por recuperar de personas desvinculadas{recov.data.overdue ? `, ${recov.data.overdue} con plazo vencido` : ''}. <Link className="underline" to="/equipamiento/recuperacion">Ver casos</Link>

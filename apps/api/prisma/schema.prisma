@@ -8,7 +8,7 @@ datasource db {
 }
 
 // ============================================================
-// NÚCLEO COMÚN (compartido por todas las áreas: TI, Jurídica, Planificación, Presupuesto)
+// NÃšCLEO COMÃšN (compartido por todas las Ã¡reas: TI, JurÃ­dica, PlanificaciÃ³n, Presupuesto)
 // ============================================================
 
 model User {
@@ -20,10 +20,10 @@ model User {
   active       Boolean   @default(true)
   source       String    @default("manual") // manual | import | gdp
   lastSyncedAt DateTime?
-  /// Jefatura directa: define la derivación jerárquica (jefatura -> subdirección -> Gestión de Personas).
+  /// Jefatura directa: define la derivaciÃ³n jerÃ¡rquica (jefatura -> subdirecciÃ³n -> GestiÃ³n de Personas).
   managerId    String?   @db.Uuid
 
-  // Ficha laboral (cargada por GDP; datos sensibles: solo Gestión de Personas)
+  // Ficha laboral (cargada por GDP; datos sensibles: solo GestiÃ³n de Personas)
   extraPositions   String[]  @default([])
   gender           String?
   initials         String?
@@ -51,6 +51,10 @@ model User {
   schoolDirectors  SchoolDirector[]    @relation("SchoolDirectorUser")
   instrumentGrants InstrumentGrant[]   @relation("GrantUser")
   adpRecords       AdpRecord[]         @relation("AdpRecordAuthor")
+  ticketAgents     TicketAgent[]       @relation("TicketAgentUser")
+  ticketsRequested Ticket[]            @relation("TicketRequester")
+  ticketsAssigned  Ticket[]            @relation("TicketAssignee")
+  ticketEntries    TicketEntry[]       @relation("TicketEntryAuthor")
 
   memberships          OrgMembership[]
   roles                UserRole[]
@@ -68,9 +72,9 @@ model OrgUnit {
   id            String          @id @default(uuid()) @db.Uuid
   name          String
   kind          String          @default("UNIDAD") // DIRECCION | SUBDIRECCION | AREA | UNIDAD
-  /// Código estable de la unidad (ej. subdireccion_administracion_finanzas); permite re-cargar el organigrama sin duplicar.
+  /// CÃ³digo estable de la unidad (ej. subdireccion_administracion_finanzas); permite re-cargar el organigrama sin duplicar.
   code          String?         @unique
-  /// Responsable del centro de responsabilidad de la unidad (ruta de aprobación de nivel 2). Manda sobre la cadena de jefaturas.
+  /// Responsable del centro de responsabilidad de la unidad (ruta de aprobaciÃ³n de nivel 2). Manda sobre la cadena de jefaturas.
   responsibleId String?         @db.Uuid
   responsible   User?           @relation("UnitResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
   parentId      String?         @db.Uuid
@@ -104,7 +108,7 @@ model UserRole {
   @@unique([userId, role, orgUnitId])
 }
 
-/// Equipo, comité o grupo de trabajo designado (destinatario de tareas).
+/// Equipo, comitÃ© o grupo de trabajo designado (destinatario de tareas).
 model Team {
   id      String       @id @default(uuid()) @db.Uuid
   name    String       @unique
@@ -123,7 +127,7 @@ model TeamMember {
   @@unique([teamId, userId])
 }
 
-/// Expediente / caso genérico. Cada módulo de área lo extiende con sus propias tablas.
+/// Expediente / caso genÃ©rico. Cada mÃ³dulo de Ã¡rea lo extiende con sus propias tablas.
 model Case {
   id           String    @id @default(uuid()) @db.Uuid
   module       String // EQUIPAMIENTO | JURIDICA | PLANIFICACION | PRESUPUESTO
@@ -146,7 +150,7 @@ model Case {
   @@index([module, kind, status])
 }
 
-/// Tarea con responsable individual O equipo/comité/grupo.
+/// Tarea con responsable individual O equipo/comitÃ©/grupo.
 model CaseTask {
   id          String    @id @default(uuid()) @db.Uuid
   caseId      String    @db.Uuid
@@ -165,7 +169,7 @@ model CaseTask {
   @@index([status, dueAt])
 }
 
-/// Plazo con alertas por días (sumarios, préstamos, hitos de indicadores, CDP...).
+/// Plazo con alertas por dÃ­as (sumarios, prÃ©stamos, hitos de indicadores, CDP...).
 model Deadline {
   id              String          @id @default(uuid()) @db.Uuid
   caseId          String          @db.Uuid
@@ -197,12 +201,12 @@ model Document {
   templateName      String
   templateVersion   String
   status            String             @default("PRELIMINAR") // PRELIMINAR | FINAL | FIRMADO
-  originalKey       String // clave de objeto en storage (nunca URL pública)
+  originalKey       String // clave de objeto en storage (nunca URL pÃºblica)
   signedKey         String?
   originalSha256    String
   signedSha256      String?
   signatureStatus   String             @default("NO_REQUERIDA") // NO_REQUERIDA|PENDIENTE_FES|FIRMA_ELECTRONICA_SIMPLE|PENDIENTE_FIRMA_MANUSCRITA|FIRMA_MANUSCRITA|FIRMADO (FEA)|SIMULADO|ERROR|ANULADO
-  /// Código público e impredecible del QR de verificación (solo documentos finales).
+  /// CÃ³digo pÃºblico e impredecible del QR de verificaciÃ³n (solo documentos finales).
   verificationCode  String?            @unique
   createdById       String?            @db.Uuid
   createdAt         DateTime           @default(now())
@@ -232,16 +236,16 @@ model SignatureSigner {
   role           String // FUNCIONARIO | TI | FISCAL | ACTUARIO ...
   signerRun      String
   signerName     String
-  /// Usuario habilitado que debe firmar (firma electrónica simple: solo él puede hacerlo).
+  /// Usuario habilitado que debe firmar (firma electrÃ³nica simple: solo Ã©l puede hacerlo).
   userId         String?          @db.Uuid
   status         String           @default("PENDIENTE")
   /// Orden de firma (0 = primero). Las actas TI firman en cualquier orden (todas 0); los permisos firman en secuencia.
   seq            Int              @default(0)
   signedAt       DateTime?
-  // Evidencia de la firma electrónica simple
-  documentSha256 String? // hash del documento exacto que el firmante revisó y firmó
+  // Evidencia de la firma electrÃ³nica simple
+  documentSha256 String? // hash del documento exacto que el firmante revisÃ³ y firmÃ³
   authMethod     String? // claveunica:<ambiente> | dev-simulado
-  authAt         DateTime? // momento de la autenticación que respaldó la firma
+  authAt         DateTime? // momento de la autenticaciÃ³n que respaldÃ³ la firma
   ip             String?
   userAgent      String?
   declaration    String? // texto aceptado por el firmante
@@ -250,7 +254,7 @@ model SignatureSigner {
   @@index([userId, status])
 }
 
-/// Append-only: sin UPDATE/DELETE desde la aplicación (se refuerza con trigger en la migración).
+/// Append-only: sin UPDATE/DELETE desde la aplicaciÃ³n (se refuerza con trigger en la migraciÃ³n).
 model AuditEvent {
   id        String   @id @default(uuid()) @db.Uuid
   actorId   String?  @db.Uuid
@@ -268,7 +272,7 @@ model AuditEvent {
 }
 
 // ============================================================
-// MÓDULO EQUIPAMIENTO TECNOLÓGICO (TI) — REX 5339/2026
+// MÃ“DULO EQUIPAMIENTO TECNOLÃ“GICO (TI) â€” REX 5339/2026
 // ============================================================
 
 model Asset {
@@ -278,7 +282,7 @@ model Asset {
   brand             String?
   model             String?
   serial            String?
-  inventoryNumber   String?  @unique // activo fijo, único cuando existe
+  inventoryNumber   String?  @unique // activo fijo, Ãºnico cuando existe
   physicalStatus    String   @default("U") // N | U | R | D
   operationalStatus String   @default("DISPONIBLE") // DISPONIBLE | ASIGNADO | EN_REVISION | EN_REPARACION | NO_OPERATIVO | BAJA
   location          String?
@@ -297,7 +301,7 @@ model Asset {
   accessories     String?
   deliveredAt     DateTime?           @db.Date
   yearsInUse      Int?
-  /// Clave natural para equipos sin número de serie (orden de compra : número : descripción).
+  /// Clave natural para equipos sin nÃºmero de serie (orden de compra : nÃºmero : descripciÃ³n).
   externalKey     String?             @unique
   // Datos de la compra, para conciliar con Servicios Generales
   acquisitionId   String?             @db.Uuid
@@ -312,7 +316,7 @@ model Asset {
   @@index([operationalStatus])
 }
 
-/// Compra (orden de compra) a la que pertenecen uno o más bienes.
+/// Compra (orden de compra) a la que pertenecen uno o mÃ¡s bienes.
 model AssetAcquisition {
   id            String    @id @default(uuid()) @db.Uuid
   purchaseOrder String    @unique
@@ -326,7 +330,7 @@ model AssetAcquisition {
   assets        Asset[]
 }
 
-/// Equipo que sigue en poder de una persona desvinculada. Se abre solo (carga o desvinculación) y se cierra al recuperarlo.
+/// Equipo que sigue en poder de una persona desvinculada. Se abre solo (carga o desvinculaciÃ³n) y se cierra al recuperarlo.
 model EquipmentRecovery {
   id           String    @id @default(uuid()) @db.Uuid
   assetId      String    @db.Uuid
@@ -342,7 +346,7 @@ model EquipmentRecovery {
   notes        String?
   asset        Asset     @relation(fields: [assetId], references: [id])
   user         User      @relation("RecoveryUser", fields: [userId], references: [id])
-  // Un solo caso abierto por equipo: índice parcial en la migración SQL (WHERE status = 'ABIERTO').
+  // Un solo caso abierto por equipo: Ã­ndice parcial en la migraciÃ³n SQL (WHERE status = 'ABIERTO').
 
   @@index([status, openedAt])
   @@index([userId])
@@ -357,7 +361,7 @@ model AssetAssignment {
   endedAt    DateTime?
   asset      Asset     @relation(fields: [assetId], references: [id])
   user       User      @relation(fields: [userId], references: [id])
-  // Única custodia vigente por activo: índice parcial en migración SQL (WHERE "endedAt" IS NULL).
+  // Ãšnica custodia vigente por activo: Ã­ndice parcial en migraciÃ³n SQL (WHERE "endedAt" IS NULL).
 
   @@index([userId])
 }
@@ -369,7 +373,7 @@ model Movement {
   status             String    @default("BORRADOR")
   recipientId        String    @db.Uuid
   operatorId         String    @db.Uuid
-  // Snapshots para que el acta histórica no cambie
+  // Snapshots para que el acta histÃ³rica no cambie
   recipientName      String
   recipientRun       String
   recipientPosition  String?
@@ -377,7 +381,7 @@ model Movement {
   recipientEmail     String?
   observations       String?
   expectedReturnDate DateTime?
-  relatedMovementId  String?   @db.Uuid // reposición: movimiento/equipo anterior
+  relatedMovementId  String?   @db.Uuid // reposiciÃ³n: movimiento/equipo anterior
   idempotencyKey     String?   @unique
   effectiveAt        DateTime?
   createdAt          DateTime  @default(now())
@@ -399,7 +403,7 @@ model MovementItem {
   serialOrInventory String   @default("")
   condition         String // N | U | R | D
   conditionDetail   String?
-  missing           Boolean  @default(false) // faltante en devolución
+  missing           Boolean  @default(false) // faltante en devoluciÃ³n
   movement          Movement @relation(fields: [movementId], references: [id], onDelete: Cascade)
   asset             Asset?   @relation(fields: [assetId], references: [id])
 
@@ -429,27 +433,27 @@ model UserSession {
 }
 
 // ============================================================
-// MÓDULO GESTIÓN DE PERSONAS: permisos (feriado legal, administrativo, compensatorio)
+// MÃ“DULO GESTIÃ“N DE PERSONAS: permisos (feriado legal, administrativo, compensatorio)
 // ============================================================
 
-/// Solicitud de permiso. Cada una cuelga de un Case (módulo PERSONAS) y de un Document firmado en secuencia
-/// (solicitante -> jefatura directa -> responsable del centro de responsabilidad -> Gestión de Personas).
+/// Solicitud de permiso. Cada una cuelga de un Case (mÃ³dulo PERSONAS) y de un Document firmado en secuencia
+/// (solicitante -> jefatura directa -> responsable del centro de responsabilidad -> GestiÃ³n de Personas).
 model LeaveRequest {
   id                String    @id @default(uuid()) @db.Uuid
   caseId            String    @unique @db.Uuid
   kind              String // FERIADO_LEGAL | PERMISO_ADMINISTRATIVO | PERMISO_COMPENSATORIO
   status            String    @default("PENDIENTE_SOLICITANTE")
   requesterId       String    @db.Uuid
-  // Snapshots: el documento histórico no cambia si el funcionario cambia de unidad o cargo.
+  // Snapshots: el documento histÃ³rico no cambia si el funcionario cambia de unidad o cargo.
   requesterName     String
   requesterRun      String
   requesterPosition String?
   requesterUnit     String?
   startDate         DateTime  @db.Date
   endDate           DateTime  @db.Date
-  /// días (feriado, administrativo) u horas (compensatorio)
+  /// dÃ­as (feriado, administrativo) u horas (compensatorio)
   amount            Decimal   @db.Decimal(6, 2)
-  dayPart           String? // MANANA | TARDE (medio día)
+  dayPart           String? // MANANA | TARDE (medio dÃ­a)
   startTime         String? // HH:MM (compensatorio)
   endTime           String?
   reason            String?
@@ -472,7 +476,7 @@ model LeaveRequest {
   @@index([startDate, endDate])
 }
 
-/// Saldo base informado por GDP. Disponible = base - solicitudes activas creadas después de asOf.
+/// Saldo base informado por GDP. Disponible = base - solicitudes activas creadas despuÃ©s de asOf.
 model LeaveBalance {
   id           String   @id @default(uuid()) @db.Uuid
   userId       String   @db.Uuid
@@ -487,14 +491,14 @@ model LeaveBalance {
   @@unique([userId, year, kind])
 }
 
-/// Festivos (no son días hábiles). Los carga Gestión de Personas.
+/// Festivos (no son dÃ­as hÃ¡biles). Los carga GestiÃ³n de Personas.
 model Holiday {
   date DateTime @id @db.Date
   name String
 }
 
-// ---------- Planificación y Control de Gestión ----------
-/// Establecimiento educacional (RBD). Maestro compartido por los módulos.
+// ---------- PlanificaciÃ³n y Control de GestiÃ³n ----------
+/// Establecimiento educacional (RBD). Maestro compartido por los mÃ³dulos.
 model School {
   id         String           @id @default(uuid()) @db.Uuid
   rbd        String           @unique
@@ -530,7 +534,7 @@ model InstrumentGrant {
   role        String // administrador | coordinacion | comision | reporta | revisa
   resources   String[] @default([])
   canEvaluate Boolean  @default(false)
-  reference   Json? // comisión: { number, year } de la resolución que la designa
+  reference   Json? // comisiÃ³n: { number, year } de la resoluciÃ³n que la designa
   createdById String?  @db.Uuid
   createdAt   DateTime @default(now())
   user        User     @relation("GrantUser", fields: [userId], references: [id])
@@ -541,7 +545,7 @@ model InstrumentGrant {
 model AdpAgreement {
   id           String         @id @default(uuid()) @db.Uuid
   schoolId     String         @db.Uuid
-  sourceKey    String         @unique // RBD-AÑO de inicio
+  sourceKey    String         @unique // RBD-AÃ‘O de inicio
   directorName String
   startYear    Int
   startDate    DateTime       @db.Date
@@ -562,8 +566,8 @@ model AdpIndicator {
   objective   String
   name        String
   formula     String?
-  goals       String[]      @default([]) // meta por año de gestión, 1 a 5
-  weight      Decimal?      @db.Decimal(6, 4) // fracción de 1
+  goals       String[]      @default([]) // meta por aÃ±o de gestiÃ³n, 1 a 5
+  weight      Decimal?      @db.Decimal(6, 4) // fracciÃ³n de 1
   weightRaw   String?
   assumptions String?
   agreement   AdpAgreement  @relation(fields: [agreementId], references: [id], onDelete: Cascade)
@@ -584,7 +588,7 @@ model AdpVerifier {
   @@unique([indicatorId, number])
 }
 
-/// Archivo de respaldo guardado en el almacenamiento de la plataforma (nunca una URL pública).
+/// Archivo de respaldo guardado en el almacenamiento de la plataforma (nunca una URL pÃºblica).
 model EvidenceFile {
   id           String      @id @default(uuid()) @db.Uuid
   key          String      @unique
@@ -597,7 +601,7 @@ model EvidenceFile {
   records      AdpRecord[]
 }
 
-/// Registro inmutable de ADP EE. El vigente es el último por convenio, año, tipo y medio.
+/// Registro inmutable de ADP EE. El vigente es el Ãºltimo por convenio, aÃ±o, tipo y medio.
 model AdpRecord {
   id          String        @id @default(uuid()) @db.Uuid
   agreementId String        @db.Uuid
@@ -616,8 +620,8 @@ model AdpRecord {
   @@index([agreementId, year, type])
 }
 
-// ---------- Módulos y accesos ----------
-/// Estado de un módulo del catálogo (el catálogo vive en código: packages/shared/src/modules.ts).
+// ---------- MÃ³dulos y accesos ----------
+/// Estado de un mÃ³dulo del catÃ¡logo (el catÃ¡logo vive en cÃ³digo: packages/shared/src/modules.ts).
 model ModuleSetting {
   code        String   @id
   enabled     Boolean  @default(true)
@@ -626,7 +630,7 @@ model ModuleSetting {
   updatedAt   DateTime @updatedAt
 }
 
-/// Amplía la audiencia de un módulo: a un perfil (ROLE), a una unidad y sus subunidades (UNIT) o a una persona (USER).
+/// AmplÃ­a la audiencia de un mÃ³dulo: a un perfil (ROLE), a una unidad y sus subunidades (UNIT) o a una persona (USER).
 model ModuleGrant {
   id              String   @id @default(uuid()) @db.Uuid
   moduleCode      String
@@ -638,4 +642,94 @@ model ModuleGrant {
 
   @@unique([moduleCode, kind, ref])
   @@index([kind, ref])
+}
+
+// ---------- Mesa de ayuda institucional ----------
+/// Cola de atenciÃ³n de un Ã¡rea (TI, Infraestructura, Servicios Generales...).
+model TicketQueue {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  description String?
+  active      Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  categories  TicketCategory[]
+  agents      TicketAgent[]
+  tickets     Ticket[]
+}
+
+model TicketCategory {
+  id       String      @id @default(uuid()) @db.Uuid
+  queueId  String      @db.Uuid
+  name     String
+  priority String      @default("MEDIA") // BAJA | MEDIA | ALTA | URGENTE
+  slaHours Int         @default(72)
+  active   Boolean     @default(true)
+  queue    TicketQueue @relation(fields: [queueId], references: [id])
+  tickets  Ticket[]
+
+  @@unique([queueId, name])
+}
+
+/// Persona que atiende una cola.
+model TicketAgent {
+  id      String      @id @default(uuid()) @db.Uuid
+  queueId String      @db.Uuid
+  userId  String      @db.Uuid
+  queue   TicketQueue @relation(fields: [queueId], references: [id])
+  user    User        @relation("TicketAgentUser", fields: [userId], references: [id])
+
+  @@unique([queueId, userId])
+}
+
+model TicketCounter {
+  year Int @id
+  last Int @default(0)
+}
+
+model Ticket {
+  id              String         @id @default(uuid()) @db.Uuid
+  code            String         @unique // MA-2026-0001
+  queueId         String         @db.Uuid
+  categoryId      String         @db.Uuid
+  title           String
+  description     String
+  priority        String         @default("MEDIA") // BAJA | MEDIA | ALTA | URGENTE
+  status          String         @default("NUEVO") // NUEVO | EN_CURSO | EN_ESPERA | RESUELTO | CERRADO | CANCELADO
+  requesterId     String         @db.Uuid
+  assigneeId      String?        @db.Uuid
+  assetId         String?        @db.Uuid
+  slaDueAt        DateTime
+  firstResponseAt DateTime?
+  resolvedAt      DateTime?
+  closedAt        DateTime?
+  rating          Int?
+  ratingComment   String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  queue           TicketQueue    @relation(fields: [queueId], references: [id])
+  category        TicketCategory @relation(fields: [categoryId], references: [id])
+  requester       User           @relation("TicketRequester", fields: [requesterId], references: [id])
+  assignee        User?          @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  entries         TicketEntry[]
+
+  @@index([requesterId, status])
+  @@index([queueId, status])
+  @@index([assigneeId, status])
+}
+
+/// Mensajes y movimientos del ticket. INTERNAL no lo ve quien lo solicitÃ³.
+model TicketEntry {
+  id         String   @id @default(uuid()) @db.Uuid
+  ticketId   String   @db.Uuid
+  kind       String // PUBLIC | INTERNAL | EVENT
+  body       String
+  data       Json?
+  authorId   String   @db.Uuid
+  evidenceId String?  @db.Uuid
+  createdAt  DateTime @default(now())
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author     User     @relation("TicketEntryAuthor", fields: [authorId], references: [id])
+
+  @@index([ticketId, createdAt])
 }

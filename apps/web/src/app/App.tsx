@@ -11,6 +11,10 @@ import { InventoryImportPage } from '../features/assets/InventoryImportPage';
 import { RecoveryPage } from '../features/assets/RecoveryPage';
 import { AuthProvider, LoginPage, RequireAuth, useMe } from '../features/auth/auth';
 import { HomePage } from '../features/home/HomePage';
+import { NewTicketPage } from '../features/tickets/NewTicketPage';
+import { TicketAdminPage } from '../features/tickets/TicketAdminPage';
+import { TicketDetailPage } from '../features/tickets/TicketDetailPage';
+import { TicketsPage } from '../features/tickets/TicketsPage';
 import { AdpEePage } from '../features/planning/AdpEePage';
 import { AdpImportPage } from '../features/planning/AdpImportPage';
 import { GrantsPage } from '../features/planning/GrantsPage';
@@ -104,6 +108,10 @@ export function App() {
               <Route path="/planificacion/cargar-convenios" element={<AdpImportPage />} />
               <Route path="/planificacion/accesos" element={<GrantsPage />} />
               <Route path="/planificacion/:code" element={<InstrumentPending />} />
+              <Route path="/mesa-ayuda" element={<TicketsPage />} />
+              <Route path="/mesa-ayuda/nueva" element={<NewTicketPage />} />
+              <Route path="/mesa-ayuda/administrar" element={<TicketAdminPage />} />
+              <Route path="/mesa-ayuda/:id" element={<TicketDetailPage />} />
               <Route path="/personas" element={<RequireRole roles={GDP_ROLES}><PersonasPage /></RequireRole>} />
               <Route path="/administracion/modulos" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'ADMIN_TI']}><ModulesPage /></RequireRole>} />
               <Route path="/administracion/usuarios" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'ADMIN_TI']}><UsersPage /></RequireRole>} />

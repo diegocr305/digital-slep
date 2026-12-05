@@ -111,16 +111,22 @@ export function postForm<T>(path: string, fields: Record<string, string | undefi
   if (file) form.append('file', file);
   return api<T>(path, { method: 'POST', body: form });
 }
-/** Descarga un respaldo de ADP EE si la persona tiene acceso al convenio. */
-export async function downloadEvidence(agreementId: string, evidenceId: string, filename: string) {
-  const res = await fetch(`/api/v1/planning/adp-ee/agreements/${agreementId}/evidence/${evidenceId}`, { headers: headersFor({}), credentials: 'same-origin' });
+/** Descarga un archivo autorizado por el servidor y lo guarda con el nombre indicado. */
+async function downloadFrom(url: string, filename: string) {
+  const res = await fetch(url, { headers: headersFor({}), credentials: 'same-origin' });
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
-  const url = URL.createObjectURL(await res.blob());
+  const blobUrl = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');
-  a.href = url;
+  a.href = blobUrl;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(blobUrl);
 }
+/** Respaldo de un convenio ADP EE, si la persona tiene acceso a él. */
+export const downloadEvidence = (agreementId: string, evidenceId: string, filename: string) =>
+  downloadFrom(`/api/v1/planning/adp-ee/agreements/${agreementId}/evidence/${evidenceId}`, filename);
+/** Adjunto de un ticket, si la persona lo puede ver. */
+export const downloadTicketFile = (ticketId: string, evidenceId: string, filename: string) =>
+  downloadFrom(`/api/v1/tickets/${ticketId}/evidence/${evidenceId}`, filename);

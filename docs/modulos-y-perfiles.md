@@ -23,9 +23,23 @@ Una cuarta audiencia, **ciudadanía**, queda separada: trámites de cara al púb
 ## Perfiles
 Un **perfil** es un conjunto de permisos sobre módulos. Cada permiso es módulo + acción: ver, solicitar, aprobar, administrar. El administrador arma los perfiles y los asigna a personas o a unidades, sin tocar código. Perfiles iniciales propuestos: Funcionario, Jefatura, Subdirector/Director, Gestión de Personas, TI, Servicios Generales, Auditor y Administrador.
 
-## Cómo se construye
-- Catálogo de módulos y permisos **definido en código** (cada módulo declara sus rutas, su opción de menú y sus permisos).
-- Asignación de perfiles **editable por el administrador** (matriz módulos × perfiles) y excepciones por persona.
-- El menú, los accesos rápidos y la API usan el mismo catálogo: lo que no se ve tampoco se puede llamar.
-- Todo cambio de perfiles queda en auditoría.
-- Hoy los permisos salen de los roles; se migran sin cambiar lo que ya funciona.
+## Cómo está construido (05-12-2026)
+- **Catálogo en código** (`packages/shared/src/modules.ts`): cada módulo declara su nombre, sección, ruta, si va en los accesos rápidos, quién entra por defecto (`roles`) y si lo decide el servidor (`managed`).
+- **Panel «Módulos y accesos»** (`/administracion/modulos`, administración de la plataforma y TI): apagar o encender un módulo, ordenarlo en el menú, y ampliar su audiencia a un **perfil**, a una **unidad o área** (con sus subunidades o solo ella) o a una **persona**. Cada cambio queda en la auditoría.
+- **Menú y accesos rápidos** salen de `GET /api/v1/me/modules`: lo mismo que decide el servidor.
+- **El servidor aplica la misma regla** en los módulos `managed` con `@RequireModule('codigo')`: activos, equipos por recuperar, cargar inventario, Gestión de Personas, cargar organigrama, auditoría y mesa de ayuda. Un módulo apagado responde 403 aunque se llame al API directamente.
+- **Módulos heredados** (`managed: false`: permisos, movimientos, devoluciones, usuarios, inicio) siguen con los perfiles fijos de cada endpoint. El panel los puede apagar o reordenar, pero no ampliar su audiencia. Se migran de a uno.
+- **Planificación** gestiona su propio acceso por instrumento (`InstrumentGrant`) dentro del módulo.
+- **Los módulos restringidos** (Inicio, Módulos y accesos, Usuarios) no se pueden apagar y solo la administración de la plataforma cambia su configuración.
+
+## Delegación a TI
+TI (`ADMIN_TI`) usa el panel de módulos y la pantalla de Usuarios sin depender de la administración de la plataforma, con estos límites del servidor:
+- No asigna ni quita el perfil de administrador de la plataforma, ni modifica a quien lo tiene.
+- No cambia sus propios perfiles.
+- No hace cargas masivas de usuarios.
+- No cambia los módulos restringidos.
+
+## Pendiente
+- Migrar los módulos heredados a `@RequireModule` para poder ampliar su audiencia.
+- Perfiles como paquetes con nombre propio (hoy se amplía por perfil existente, unidad o persona).
+- Acciones por módulo (ver, solicitar, aprobar, administrar): hoy el acceso es al módulo y las acciones sensibles siguen por perfil.

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { readWorkbook } from '../assets/etl/xlsx-reader';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, CurrentUser } from '../auth/auth';
+import { MAX_EVIDENCE, safeName, sniffEvidence } from '../common/evidence';
 import { parse } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
@@ -18,19 +19,7 @@ import { PlanningAccess } from './planning-access';
 
 const slugName = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const day = (s: string) => new Date(`${s}T00:00:00Z`);
-const MAX_EVIDENCE = 10 * 1024 * 1024;
 export const COMMISSION_RESULTS = ['Cumple', 'Cumple parcialmente', 'No cumple'] as const;
-
-/** Tipo de archivo por su firma (no por la extensión que declara el cliente). */
-export function sniffEvidence(b: Buffer): string | null {
-  if (b.subarray(0, 4).toString('latin1') === '%PDF') return 'application/pdf';
-  if (b[0] === 0x89 && b.subarray(1, 4).toString('latin1') === 'PNG') return 'image/png';
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
-  if (b.subarray(0, 2).toString('latin1') === 'PK') return 'application/zip'; // docx, xlsx, pptx
-  if (b.subarray(0, 4).toString('hex') === 'd0cf11e0') return 'application/msword'; // doc, xls, ppt antiguos
-  return null;
-}
-const safeName = (n: string) => n.normalize('NFKD').replace(/[^\w.\- ]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'archivo';
 
 const baseRecord = z.object({ year: z.coerce.number().int().min(2000).max(2200) });
 const medioBody = baseRecord.extend({ type: z.literal('MEDIO'), verifierId: z.string().uuid(), loaded: z.enum(['true', 'false']), comment: z.string().trim().max(2000).optional() });
