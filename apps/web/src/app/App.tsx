@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { ReactNode, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Alert, AppFooter, AppHeader, EmptyState, Sidebar } from '../components/ui';
+import { ModulesPage } from '../features/admin/ModulesPage';
 import { OrgEtlPage } from '../features/admin/OrgEtlPage';
 import { UsersPage } from '../features/admin/UsersPage';
 import { StyleGuidePage } from '../features/design/StyleGuidePage';
@@ -25,13 +26,13 @@ import { PersonasPage } from '../features/permits/PersonasPage';
 import { ReturnsPage } from '../features/returns/ReturnsPage';
 import { VerifyPage } from '../features/verify/VerifyPage';
 import { AuthConfig, GDP_ROLES, READ_ALL, TI_STAFF, api, authApi, hasAny } from '../lib/api';
-import { navFor, profileOf } from './nav';
+import { profileOf, useNavItems } from './nav';
 
 function Shell() {
   const { me, logout } = useMe();
   const [open, setOpen] = useState(false);
   const planning = usePlanningMe();
-  const items = navFor(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0));
+  const { items } = useNavItems(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0));
   // La campana avisa cuántas solicitudes esperan la firma de la persona conectada.
   const inbox = useQuery({ queryKey: ['permits', 'inbox'], queryFn: () => api<unknown[]>('/permits/inbox'), retry: false, refetchInterval: 120_000 });
   return (
@@ -104,7 +105,8 @@ export function App() {
               <Route path="/planificacion/accesos" element={<GrantsPage />} />
               <Route path="/planificacion/:code" element={<InstrumentPending />} />
               <Route path="/personas" element={<RequireRole roles={GDP_ROLES}><PersonasPage /></RequireRole>} />
-              <Route path="/administracion/usuarios" element={<RequireRole roles={['ADMIN_PLATAFORMA']}><UsersPage /></RequireRole>} />
+              <Route path="/administracion/modulos" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'ADMIN_TI']}><ModulesPage /></RequireRole>} />
+              <Route path="/administracion/usuarios" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'ADMIN_TI']}><UsersPage /></RequireRole>} />
               <Route path="/administracion/organigrama" element={<RequireRole roles={GDP_ROLES}><OrgEtlPage /></RequireRole>} />
               <Route path="/auditoria" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'AUDITOR']}><Pending title="Auditoría" /></RequireRole>} />
               <Route path="*" element={<EmptyState title="Página no encontrada" />} />

@@ -2,6 +2,7 @@ import { BadRequestException, Controller, HttpCode, Injectable, Module, Post, Qu
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
+import { RequireModule } from '../../catalog/modules.module';
 import { AuthUser, CurrentUser, Roles, TI_STAFF } from '../../auth/auth';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RecoveryService } from '../recovery.service';
@@ -163,7 +164,7 @@ export class InventarioService {
 }
 
 @Controller('api/v1/assets/import')
-@Roles(...TI_STAFF)
+@RequireModule('cargar_inventario')
 export class InventarioController {
   constructor(private readonly svc: InventarioService) {}
   /** Multipart "file" (.xlsx, mÃ¡x. 5 MB). ?dryRun=true (por defecto) solo simula. */

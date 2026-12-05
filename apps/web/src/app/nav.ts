@@ -1,26 +1,31 @@
-import { ROLE_LABEL } from '@slep/shared';
+import { useQuery } from '@tanstack/react-query';
+import { MODULES, ROLE_LABEL, canOpenModule } from '@slep/shared';
 import type { NavItem } from '../components/ui';
-import { GDP_ROLES, Me, READ_ALL, TI_STAFF, hasAny } from '../lib/api';
+import { Me, api } from '../lib/api';
 
-/** Módulos de la plataforma, agrupados como en el menú y en los accesos rápidos. Los roles solo ocultan opciones: la autorización la hace el servidor. */
-export const NAV: (NavItem & { roles?: string[]; quick?: boolean; planning?: boolean })[] = [
-  { to: '/inicio', label: 'Inicio', icon: 'home', section: 'Trabajo diario' },
-  { to: '/permisos', label: 'Permisos y feriados', icon: 'event', section: 'Trabajo diario', quick: true },
-  { to: '/equipamiento/movimientos', label: 'Movimientos y actas', icon: 'assignment', section: 'Trabajo diario', quick: true },
-  { to: '/equipamiento/activos', label: 'Activos', icon: 'laptop', section: 'Equipamiento TI', roles: READ_ALL, quick: true },
-  { to: '/equipamiento/devoluciones', label: 'Devoluciones', icon: 'swap', section: 'Equipamiento TI', roles: TI_STAFF, quick: true },
-  { to: '/equipamiento/recuperacion', label: 'Equipos por recuperar', icon: 'laptop', section: 'Equipamiento TI', roles: [...TI_STAFF, 'GESTION_PERSONAS'] },
-  { to: '/equipamiento/cargar-inventario', label: 'Cargar inventario', icon: 'upload', section: 'Equipamiento TI', roles: TI_STAFF },
-  { to: '/planificacion', label: 'Planificación y Control de Gestión', icon: 'assignment', section: 'Planificación', planning: true, quick: true },
-  { to: '/personas', label: 'Gestión de Personas', icon: 'people', section: 'Gestión de Personas', roles: GDP_ROLES, quick: true },
-  { to: '/administracion/organigrama', label: 'Cargar organigrama', icon: 'upload', section: 'Gestión de Personas', roles: GDP_ROLES, quick: true },
-  { to: '/administracion/usuarios', label: 'Usuarios', icon: 'person', section: 'Administración', roles: ['ADMIN_PLATAFORMA'], quick: true },
-  { to: '/auditoria', label: 'Auditoría', icon: 'history', section: 'Administración', roles: ['ADMIN_PLATAFORMA', 'AUDITOR'] },
-];
+/** Módulo tal como lo informa el servidor para la persona conectada (`/me/modules`). */
+export interface ModuleItem { code: string; name: string; description: string; section: string; icon: string; to: string; quick: boolean; selfManaged: boolean }
+export type NavEntry = NavItem & { quick: boolean };
+const toEntry = (m: ModuleItem): NavEntry => ({ to: m.to, label: m.name, icon: m.icon as NavItem['icon'], section: m.section, quick: m.quick });
 
-/** planning indica si la persona tiene acceso al módulo de Planificación (lo informa el servidor). */
-export const navFor = (me: Me | null, planning = false) => NAV.filter((n) => (n.planning ? planning : !n.roles || hasAny(me, n.roles)));
+/** Menú y accesos rápidos desde los módulos que informa el servidor. Los que gestionan su propio acceso (Planificación) dependen de `planning`. */
+export const itemsFrom = (mods: ModuleItem[], planning: boolean): NavEntry[] => mods.filter((m) => !m.selfManaged || planning).map(toEntry);
+
+/** Menú por defecto según el catálogo y los perfiles, sin ampliaciones de la administración. Sirve de respaldo mientras carga. */
+export const navFor = (me: Me | null, planning = false): NavEntry[] =>
+  itemsFrom(
+    MODULES.filter((m) => canOpenModule(m, { roles: me?.roles ?? [], disabled: new Set(), granted: new Set() }))
+      .map((m) => ({ code: m.code, name: m.name, description: m.description, section: m.section, icon: m.icon, to: m.to, quick: !!m.quick, selfManaged: !!m.selfManaged })),
+    planning,
+  );
 export const quickFor = (me: Me | null, planning = false) => navFor(me, planning).filter((n) => n.quick);
+
+/** Lo que ve la persona: lo que informa el servidor, con el catálogo por defecto mientras responde. */
+export function useNavItems(me: Me | null, planning: boolean) {
+  const q = useQuery({ queryKey: ['me', 'modules'], queryFn: () => api<ModuleItem[]>('/me/modules'), retry: false, staleTime: 60_000, enabled: !!me });
+  const items = q.data ? itemsFrom(q.data, planning) : navFor(me, planning);
+  return { items, quick: items.filter((n) => n.quick) };
+}
 /** Perfil que se muestra bajo el nombre: el rol de mayor responsabilidad que tenga la persona. */
 const ORDER = ['ADMIN_PLATAFORMA', 'DIRECTOR_EJECUTIVO', 'SUBDIRECTOR', 'GESTION_PERSONAS', 'ADMIN_TI', 'OPERADOR_TI', 'JEFATURA', 'AUDITOR', 'FUNCIONARIO'] as const;
 export const profileOf = (me: Me | null) => {

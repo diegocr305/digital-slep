@@ -1,0 +1,65 @@
+import type { RoleName } from './enums';
+
+/**
+ * Catálogo de módulos de la plataforma. Vive en código: cada módulo declara su opción de menú y quién entra por defecto.
+ * La administración puede, sin tocar código, apagar un módulo, ampliar su audiencia (perfil, unidad o persona) y ordenarlo.
+ *
+ * - `roles`: audiencia por defecto. Sin `roles`, entra cualquier persona autenticada.
+ * - `managed`: el servidor decide el acceso con este catálogo (@RequireModule). En los módulos heredados (`managed: false`)
+ *   el servidor sigue usando los roles de cada endpoint y el catálogo solo gobierna el menú; se migran de a uno.
+ * - `restricted`: solo la administración de la plataforma los cambia y no se pueden apagar (evita quedar sin acceso).
+ */
+export interface ModuleDef {
+  code: string;
+  name: string;
+  description: string;
+  section: string;
+  icon: string;
+  to: string;
+  quick?: boolean;
+  roles?: RoleName[];
+  managed: boolean;
+  restricted?: boolean;
+  /** El acceso lo decide el propio módulo (por ejemplo, Planificación con sus asignaciones por instrumento). */
+  selfManaged?: boolean;
+}
+
+const TI: RoleName[] = ['ADMIN_PLATAFORMA', 'ADMIN_TI', 'OPERADOR_TI'];
+const READ_ALL: RoleName[] = [...TI, 'AUDITOR', 'CONSULTA_SERVICIOS_GENERALES'];
+const GDP: RoleName[] = ['GESTION_PERSONAS', 'ADMIN_PLATAFORMA'];
+
+export const MODULES: ModuleDef[] = [
+  { code: 'inicio', name: 'Inicio', description: 'Portada con accesos rápidos', section: 'Trabajo diario', icon: 'home', to: '/inicio', managed: false, restricted: true },
+  { code: 'permisos', name: 'Permisos y feriados', description: 'Solicitudes de feriado legal, permisos administrativos y compensatorios', section: 'Trabajo diario', icon: 'event', to: '/permisos', quick: true, managed: false },
+  { code: 'movimientos', name: 'Movimientos y actas', description: 'Actas de entrega y devolución de equipos', section: 'Trabajo diario', icon: 'assignment', to: '/equipamiento/movimientos', quick: true, managed: false },
+  { code: 'mesa_ayuda', name: 'Mesa de ayuda', description: 'Solicitudes y tickets a las áreas del Servicio', section: 'Trabajo diario', icon: 'support', to: '/mesa-ayuda', quick: true, managed: true },
+  { code: 'activos', name: 'Activos', description: 'Inventario de equipos', section: 'Equipamiento TI', icon: 'laptop', to: '/equipamiento/activos', quick: true, roles: READ_ALL, managed: true },
+  { code: 'devoluciones', name: 'Devoluciones', description: 'Revisión técnica de equipos devueltos', section: 'Equipamiento TI', icon: 'swap', to: '/equipamiento/devoluciones', quick: true, roles: TI, managed: false },
+  { code: 'recuperacion', name: 'Equipos por recuperar', description: 'Equipos en poder de personas desvinculadas', section: 'Equipamiento TI', icon: 'laptop', to: '/equipamiento/recuperacion', roles: [...TI, 'GESTION_PERSONAS'], managed: true },
+  { code: 'cargar_inventario', name: 'Cargar inventario', description: 'Carga del Excel de inventario con vista previa', section: 'Equipamiento TI', icon: 'upload', to: '/equipamiento/cargar-inventario', roles: TI, managed: true },
+  { code: 'planificacion', name: 'Planificación y Control de Gestión', description: 'Convenios e instrumentos de gestión', section: 'Planificación', icon: 'assignment', to: '/planificacion', quick: true, managed: false, selfManaged: true },
+  { code: 'personas', name: 'Gestión de Personas', description: 'Saldos, festivos y libro de asistencia', section: 'Gestión de Personas', icon: 'people', to: '/personas', quick: true, roles: GDP, managed: true },
+  { code: 'organigrama', name: 'Cargar organigrama', description: 'Carga de funcionarios, unidades y jefaturas', section: 'Gestión de Personas', icon: 'upload', to: '/administracion/organigrama', quick: true, roles: GDP, managed: true },
+  { code: 'mesa_ayuda_admin', name: 'Administrar mesa de ayuda', description: 'Colas, categorías, plazos y agentes', section: 'Administración', icon: 'settings', to: '/mesa-ayuda/administrar', roles: ['ADMIN_PLATAFORMA', 'ADMIN_TI'], managed: true },
+  { code: 'modulos', name: 'Módulos y accesos', description: 'Qué módulos ve cada perfil, unidad o persona', section: 'Administración', icon: 'settings', to: '/administracion/modulos', roles: ['ADMIN_PLATAFORMA', 'ADMIN_TI'], managed: true, restricted: true },
+  { code: 'usuarios', name: 'Usuarios', description: 'Personas, perfiles y estado', section: 'Administración', icon: 'person', to: '/administracion/usuarios', quick: true, roles: ['ADMIN_PLATAFORMA', 'ADMIN_TI'], managed: false, restricted: true },
+  { code: 'auditoria', name: 'Auditoría', description: 'Registro de acciones en la plataforma', section: 'Administración', icon: 'history', to: '/auditoria', roles: ['ADMIN_PLATAFORMA', 'AUDITOR'], managed: true },
+];
+
+export const moduleByCode = (code: string) => MODULES.find((m) => m.code === code);
+export const GRANT_KINDS = ['ROLE', 'UNIT', 'USER'] as const;
+export type GrantKind = (typeof GRANT_KINDS)[number];
+
+/** Módulos que una persona puede abrir, según el catálogo, lo apagado, sus perfiles y las ampliaciones de audiencia. */
+export interface ModuleAccessInput {
+  roles: readonly string[];
+  disabled: ReadonlySet<string>;
+  /** Códigos de módulo ampliados para esta persona (por perfil, unidad o directamente). */
+  granted: ReadonlySet<string>;
+}
+export function canOpenModule(def: ModuleDef, a: ModuleAccessInput): boolean {
+  if (a.disabled.has(def.code) && !def.restricted) return false;
+  if (!def.roles) return true;
+  if (def.roles.some((r) => a.roles.includes(r))) return true;
+  return a.granted.has(def.code);
+}

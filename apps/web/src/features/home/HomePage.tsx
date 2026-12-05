@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
 import { Link } from 'react-router-dom';
 import { Alert, Card, DataTable, EmptyState, GreetingCard, LinkButton, QuickAccess, StatCard, StatusChip } from '../../components/ui';
-import { profileOf, quickFor } from '../../app/nav';
+import { profileOf, useNavItems } from '../../app/nav';
 import { TI_STAFF, api, hasAny } from '../../lib/api';
 import { useMe } from '../auth/auth';
 import { usePlanningMe } from '../planning/PlanningHome';
@@ -28,6 +28,7 @@ export function HomePage() {
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/dashboard') });
   const permits = useQuery({ queryKey: ['permits', 'inbox'], queryFn: () => api<{ id: string; kindLabel: string; requester: { name: string } }[]>('/permits/inbox'), retry: false });
   const planning = usePlanningMe();
+  const nav = useNavItems(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0));
   const canRecover = hasAny(me, [...TI_STAFF, 'GESTION_PERSONAS']);
   const recov = useQuery({ queryKey: ['recoveries-summary'], queryFn: () => api<{ open: number; overdue: number }>('/recoveries/summary'), enabled: canRecover, retry: false });
   if (q.isLoading) return <p role="status">Cargando…</p>;
@@ -40,7 +41,7 @@ export function HomePage() {
   return (
     <>
       <GreetingCard title={`Hola, ${me?.fullName}`}>SLEP Valparaíso{profileOf(me) ? ` · ${profileOf(me)}` : ''}</GreetingCard>
-      <QuickAccess items={quickFor(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0))} />
+      <QuickAccess items={nav.quick} />
       {!!recov.data?.open && (
         <Alert tone={recov.data.overdue ? 'danger' : 'warning'}>
           Hay {recov.data.open} equipo(s) por recuperar de personas desvinculadas{recov.data.overdue ? `, ${recov.data.overdue} con plazo vencido` : ''}. <Link className="underline" to="/equipamiento/recuperacion">Ver casos</Link>

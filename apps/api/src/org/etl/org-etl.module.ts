@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { RoleName } from '@slep/shared';
 import { decodeBook } from '../../attendance/libro-asistencia';
 import { AuditService } from '../../audit/audit.service';
+import { RequireModule } from '../../catalog/modules.module';
 import { AuthUser, CurrentUser, Roles } from '../../auth/auth';
 import { maskRun } from '../../documents/signature-common';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -150,7 +151,7 @@ export class OrgEtlService {
 }
 
 @Controller('api/v1/admin/org-etl')
-@Roles('ADMIN_PLATAFORMA', 'GESTION_PERSONAS')
+@RequireModule('organigrama')
 export class OrgEtlController {
   constructor(private readonly svc: OrgEtlService) {}
 

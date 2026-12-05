@@ -8,7 +8,7 @@ const me = (roles: string[]) => ({ id: 'u', run: '1-9', fullName: 'Persona', rol
 describe('menú y accesos según el perfil', () => {
   it('un funcionario solo ve los módulos que le corresponden', () => {
     const labels = navFor(me(['FUNCIONARIO'])).map((n) => n.label);
-    expect(labels).toEqual(['Inicio', 'Permisos y feriados', 'Movimientos y actas']);
+    expect(labels).toEqual(['Inicio', 'Permisos y feriados', 'Movimientos y actas', 'Mesa de ayuda']);
     expect(quickFor(me(['FUNCIONARIO'])).map((n) => n.label)).not.toContain('Inicio');
   });
   it('Gestión de Personas ve su sección; el administrador ve todo', () => {

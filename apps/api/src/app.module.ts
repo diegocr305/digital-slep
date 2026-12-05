@@ -1,5 +1,6 @@
 import { Controller, Get, Inject, Module, Query } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { CatalogModule, RequireModule } from './catalog/modules.module';
 import { AssetsModule } from './assets/assets.module';
 import { InventarioModule } from './assets/etl/inventario.module';
 import { RecoveryModule } from './assets/recovery.service';
@@ -48,14 +49,14 @@ export class CoreController {
     return this.prisma.user.findMany({ where, select: { id: true, run: true, fullName: true, email: true, position: true }, orderBy: { fullName: 'asc' }, take: 200 });
   }
 
-  @Get('api/v1/audit/events') @Roles('ADMIN_PLATAFORMA', 'AUDITOR')
+  @Get('api/v1/audit/events') @RequireModule('auditoria')
   audit() {
     return this.prisma.auditEvent.findMany({ orderBy: { at: 'desc' }, take: 200 });
   }
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, AuthModule, CatalogModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

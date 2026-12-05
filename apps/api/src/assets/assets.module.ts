@@ -2,6 +2,7 @@ import { Body, ConflictException, Controller, Get, Injectable, Module, NotFoundE
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
+import { RequireModule } from '../catalog/modules.module';
 import { AuthUser, CurrentUser, READ_ALL, Roles, TI_STAFF } from '../auth/auth';
 import { PrismaService } from '../prisma/prisma.service';
 import { parse } from '../common/zod';
@@ -92,7 +93,7 @@ export class AssetsService {
 export class AssetsController {
   constructor(private readonly svc: AssetsService) {}
 
-  @Get() @Roles(...READ_ALL)
+  @Get() @RequireModule('activos')
   list(@Query() q: { query?: string; status?: string; custodianId?: string; page?: number; pageSize?: number }) {
     return this.svc.list(q);
   }
@@ -100,7 +101,7 @@ export class AssetsController {
   create(@Body() body: unknown, @CurrentUser() u: AuthUser) {
     return this.svc.create(parse(createAsset, body), u);
   }
-  @Get(':id') @Roles(...READ_ALL)
+  @Get(':id') @RequireModule('activos')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.svc.get(id);
   }
@@ -108,7 +109,7 @@ export class AssetsController {
   update(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @CurrentUser() u: AuthUser) {
     return this.svc.update(id, parse(updateAsset, body), u);
   }
-  @Get(':id/history') @Roles(...READ_ALL)
+  @Get(':id/history') @RequireModule('activos')
   history(@Param('id', ParseUUIDPipe) id: string) {
     return this.svc.history(id);
   }

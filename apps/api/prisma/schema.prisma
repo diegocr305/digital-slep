@@ -615,3 +615,27 @@ model AdpRecord {
 
   @@index([agreementId, year, type])
 }
+
+// ---------- Módulos y accesos ----------
+/// Estado de un módulo del catálogo (el catálogo vive en código: packages/shared/src/modules.ts).
+model ModuleSetting {
+  code        String   @id
+  enabled     Boolean  @default(true)
+  sortOrder   Int?
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
+}
+
+/// Amplía la audiencia de un módulo: a un perfil (ROLE), a una unidad y sus subunidades (UNIT) o a una persona (USER).
+model ModuleGrant {
+  id              String   @id @default(uuid()) @db.Uuid
+  moduleCode      String
+  kind            String // ROLE | UNIT | USER
+  ref             String // nombre del rol, id de la unidad o id de la persona
+  includeChildren Boolean  @default(true) // solo UNIT
+  createdById     String?  @db.Uuid
+  createdAt       DateTime @default(now())
+
+  @@unique([moduleCode, kind, ref])
+  @@index([kind, ref])
+}

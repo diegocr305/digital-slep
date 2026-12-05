@@ -51,8 +51,8 @@ describe('lector CSV', () => {
 });
 
 describe('administración de usuarios', () => {
-  it('solo ADMIN_PLATAFORMA accede', async () => {
-    expect((await http().get('/api/v1/admin/users').set(as(TI))).status).toBe(403);
+  it('solo la administración de la plataforma y TI acceden', async () => {
+    expect((await http().get('/api/v1/admin/users').set(as(TI))).status).toBe(200); // ADMIN_TI administra personas con límites (ver modules.e2e)
     expect((await http().get('/api/v1/admin/users').set(as(ADMIN))).status).toBe(200);
   });
 

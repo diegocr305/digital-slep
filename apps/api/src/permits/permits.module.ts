@@ -6,6 +6,7 @@ import { permitRequestSchema } from '@slep/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, IDENTITY_PROVIDER, IdentityProvider, Roles } from '../auth/auth';
+import { RequireModule } from '../catalog/modules.module';
 import { parse } from '../common/zod';
 import { loadEnv } from '../config/env';
 import { SigningContext } from '../documents/signature-common';
@@ -93,7 +94,7 @@ export class PermitsController {
 
 /** Administración de Gestión de Personas: saldos de cada funcionario y festivos. */
 @Controller('api/v1/personas')
-@Roles('GESTION_PERSONAS', 'ADMIN_PLATAFORMA')
+@RequireModule('personas')
 export class PersonasController {
   constructor(private readonly svc: PermitsService) {}
 

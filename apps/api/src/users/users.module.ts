@@ -1,8 +1,7 @@
 import { RecoveryService } from '../assets/recovery.service';
 import {
   BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe,
-  Patch, Post, Query, UnprocessableEntityException, UploadedFile, UseInterceptors,
-} from '@nestjs/common';
+  Patch, Post, Query, UnprocessableEntityException, UploadedFile, UseInterceptors, ForbiddenException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Prisma } from '@prisma/client';
 import { ROLES, RoleName, USER_CSV_COLUMNS, UserUpdateInput, UserUpsertInput, userUpdateSchema, userUpsertSchema } from '@slep/shared';
@@ -80,6 +79,14 @@ export class UsersService {
     return this.prisma.orgUnit.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, kind: true } });
   }
 
+  /** TI administra personas y perfiles, pero no puede crear ni tocar administradores de la plataforma ni cambiar sus propios perfiles. */
+  private async assertDelegation(actor: AuthUser, targetId: string | null, roles?: RoleName[]) {
+    if (actor.roles.includes('ADMIN_PLATAFORMA')) return;
+    if (roles?.includes('ADMIN_PLATAFORMA')) throw new ForbiddenException('Solo la administración de la plataforma asigna ese perfil');
+    if (!targetId) return;
+    if (roles && actor.id === targetId) throw new ForbiddenException('No puede cambiar sus propios perfiles');
+    if (await this.prisma.userRole.findFirst({ where: { userId: targetId, role: 'ADMIN_PLATAFORMA' }, select: { id: true } })) throw new ForbiddenException('Solo la administración de la plataforma modifica a un administrador de la plataforma');
+  }
   private assertNotSelfLockout(actor: AuthUser, targetId: string, next: { active?: boolean; roles?: RoleName[] }) {
     if (actor.id !== targetId) return;
     if (next.active === false) throw new ConflictException('No puede desactivar su propio usuario');
@@ -156,6 +163,7 @@ export class UsersService {
   }
 
   async create(input: UserUpsertInput, actor: AuthUser) {
+    await this.assertDelegation(actor, null, input.roles);
     if (await this.prisma.user.findUnique({ where: { run: input.run } })) throw new ConflictException('Ya existe un usuario con ese RUN');
     const { id } = await this.prisma.$transaction(async (tx) => {
       const r = await this.apply(tx, null, input, 'manual');
@@ -167,6 +175,7 @@ export class UsersService {
 
   async update(id: string, input: UserUpdateInput, actor: AuthUser) {
     const before = await this.get(id);
+    await this.assertDelegation(actor, id, input.roles);
     this.assertNotSelfLockout(actor, id, input);
     await this.prisma.$transaction(async (tx) => {
       const r = await this.apply(tx, id, input, 'manual');
@@ -178,6 +187,7 @@ export class UsersService {
 
   /** Carga masiva desde CSV. Con dryRun solo valida y muestra qué haría. Sin dryRun, todo o nada. */
   async importCsv(text: string, actor: AuthUser, dryRun: boolean) {
+    if (!actor.roles.includes('ADMIN_PLATAFORMA')) throw new ForbiddenException('La carga masiva la hace la administración de la plataforma');
     const { header, rows } = parseCsv(text);
     const missing = ['run', 'nombre', 'roles'].filter((c) => !header.includes(c));
     if (missing.length) throw new BadRequestException(`Faltan columnas obligatorias: ${missing.join(', ')}. Columnas esperadas: ${USER_CSV_COLUMNS.join(', ')}`);
@@ -282,7 +292,7 @@ export class UsersService {
 }
 
 @Controller('api/v1/admin')
-@Roles('ADMIN_PLATAFORMA')
+@Roles('ADMIN_PLATAFORMA', 'ADMIN_TI')
 export class UsersController {
   constructor(private readonly svc: UsersService) {}
 

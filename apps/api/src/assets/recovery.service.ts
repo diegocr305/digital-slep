@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { parse } from '../common/zod';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { RequireModule } from '../catalog/modules.module';
 import { AuthUser, CurrentUser, Roles, TI_STAFF } from '../auth/auth';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -119,12 +120,11 @@ export class RecoveryService {
   }
 }
 
-const RECOVERY_ROLES = [...TI_STAFF, 'GESTION_PERSONAS'] as const;
 const resolveBody = z.object({ status: z.enum(['RECUPERADO', 'NO_RECUPERABLE']), notes: z.string().trim().max(1000).optional() });
 const offboardBody = z.object({ userId: z.string().uuid() });
 
 @Controller('api/v1/recoveries')
-@Roles(...RECOVERY_ROLES)
+@RequireModule('recuperacion')
 export class RecoveryController {
   constructor(private readonly svc: RecoveryService) {}
   @Get() list(@Query() q: { status?: string; query?: string; page?: number }) { return this.svc.list(q); }
