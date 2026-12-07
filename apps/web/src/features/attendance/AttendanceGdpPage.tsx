@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, PageTitle } from '../../components/ui';
+import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, LinkButton, PageTitle } from '../../components/ui';
 import { api, downloadAttendanceCsv, errorMessage } from '../../lib/api';
 import { EtlUpload } from '../planning/EtlUpload';
 import { fmtDay, hhmm } from './AttendancePage';
@@ -65,7 +65,7 @@ export function AttendanceGdpPage() {
   return (
     <>
       <Breadcrumb items={[{ label: 'Gestión de Personas' }, { label: 'Rectificación de asistencia' }]} />
-      <PageTitle>Rectificación de asistencia</PageTitle>
+      <PageTitle actions={<LinkButton to="/asistencia/memo" variant="secondary">Memorándum por unidad</LinkButton>}>Rectificación de asistencia</PageTitle>
       <p className="mb-4 text-[var(--color-muted)]">
         Carga el libro de asistencia del mes (archivo C-AUSEN). La plataforma detecta los días con diferencias, cada persona los justifica, su jefatura directa los autoriza
         y aquí queda el consolidado. Antes de cargar, revisa que el organigrama tenga a cada persona y su jefatura.

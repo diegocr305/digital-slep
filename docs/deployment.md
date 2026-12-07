@@ -170,3 +170,13 @@ Con producción publicada y sus credenciales configuradas, seguir `docs/claveuni
 | Scripts bash | Sintaxis (`bash -n`) |
 | Acceso al bucket desde contenedores | Probado contra un simulador S3. En la instancia lo verifica `preflight.js` durante `deploy.sh` |
 | No validado | Base administrada real, Resource access del bucket, certificado Let's Encrypt: se verifican en el servidor (`certs-letsencrypt.sh` y primer `deploy.sh`) |
+
+## Diagnóstico de ingreso y usuarios desde la consola
+Si una persona no puede entrar, estos scripts no requieren sesión en la plataforma (cambie `api-qa` por `api-prod` según el ambiente):
+```
+sudo bash -c 'cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.current) docker compose -f infra/compose/docker-compose.yml run --rm --no-deps api-qa node dist/scripts/login-check.js correo@slepvalparaiso.cl'
+sudo bash -c 'cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.current) docker compose -f infra/compose/docker-compose.yml run --rm --no-deps api-qa node dist/scripts/user-status.js 44.444.444-4 desactivar'
+```
+- `login-check.js` muestra los últimos ingresos rechazados (enmascarados) y, para un RUN o correo, si existe, si está activo y si el correo se repite.
+- `user-status.js` activa o desactiva a una persona. No deja la plataforma sin administradores.
+- Google identifica por correo: si dos personas activas tienen el mismo correo, el ingreso con Google se rechaza con el aviso «correo repetido».

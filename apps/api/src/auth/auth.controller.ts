@@ -11,7 +11,7 @@ import { ClaveUnicaClient, ClaveUnicaError, createState } from './claveunica.cli
 import { GoogleAuthError, GoogleClient, newLoginAttempt } from './google.client';
 
 /** Avisos que el frontend muestra en /login. Nunca incluyen datos personales. */
-type Notice = 'no_autorizado' | 'estado_invalido' | 'error_claveunica' | 'error_google' | 'dominio_no_permitido' | 'cancelado';
+type Notice = 'no_autorizado' | 'no_autorizado_google' | 'correo_repetido' | 'estado_invalido' | 'error_claveunica' | 'error_google' | 'dominio_no_permitido' | 'cancelado';
 
 const promisify = (fn: (cb: (err?: unknown) => void) => void) => new Promise<void>((ok, ko) => fn((e) => (e ? ko(e) : ok())));
 
@@ -199,7 +199,7 @@ export class AuthController {
     if (matches.length !== 1) {
       await this.audit.record({ action: 'auth.login.denied', entity: 'Auth', diff: { provider: 'google', email: maskEmail(email), reason: matches.length ? 'ambiguous_email' : 'not_registered' }, ip: req.ip });
       await promisify((cb) => req.session.regenerate(cb));
-      req.session.notice = 'no_autorizado';
+      req.session.notice = matches.length ? 'correo_repetido' : 'no_autorizado_google';
       await promisify((cb) => req.session.save(cb));
       return res.redirect(302, '/login');
     }

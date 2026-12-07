@@ -160,9 +160,17 @@ describe('ingreso con Google Workspace', () => {
     claims.email = 'no.registrado@slepvalparaiso.cl';
     const { agent, cb } = await fullLogin();
     expect(cb.headers.location).toBe('/login');
-    expect((await agent.get('/auth/notice')).body.notice).toBe('no_autorizado');
+    expect((await agent.get('/auth/notice')).body.notice).toBe('no_autorizado_google');
     const denied = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'auth.login.denied' } });
     expect(JSON.stringify(denied.diff)).not.toContain('no.registrado@');
+  });
+  it('correo repetido en dos personas activas: no ingresa y avisa que el correo está duplicado', async () => {
+    claims.email = 'duplicado@slepvalparaiso.cl';
+    await prisma.user.create({ data: { run: '11111111-1', fullName: 'Uno', email: 'duplicado@slepvalparaiso.cl' } });
+    await prisma.user.create({ data: { run: '22222222-2', fullName: 'Dos', email: 'Duplicado@slepvalparaiso.cl' } });
+    const { agent, cb } = await fullLogin();
+    expect(cb.headers.location).toBe('/login');
+    expect((await agent.get('/auth/notice')).body.notice).toBe('correo_repetido');
   });
 
   it('state distinto o reutilizado no llama a Google', async () => {

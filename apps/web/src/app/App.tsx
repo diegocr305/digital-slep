@@ -12,6 +12,7 @@ import { RecoveryPage } from '../features/assets/RecoveryPage';
 import { AuthProvider, LoginPage, RequireAuth, useMe } from '../features/auth/auth';
 import { AttendanceGdpPage } from '../features/attendance/AttendanceGdpPage';
 import { AttendancePage } from '../features/attendance/AttendancePage';
+import { MemoPage } from '../features/attendance/MemoPage';
 import { HomePage } from '../features/home/HomePage';
 import { NewTicketPage } from '../features/tickets/NewTicketPage';
 import { TicketAdminPage } from '../features/tickets/TicketAdminPage';
@@ -112,6 +113,7 @@ export function App() {
               <Route path="/planificacion/:code" element={<InstrumentPending />} />
               <Route path="/asistencia" element={<AttendancePage />} />
               <Route path="/asistencia/gdp" element={<AttendanceGdpPage />} />
+              <Route path="/asistencia/memo" element={<MemoPage />} />
               <Route path="/mesa-ayuda" element={<TicketsPage />} />
               <Route path="/mesa-ayuda/nueva" element={<NewTicketPage />} />
               <Route path="/mesa-ayuda/administrar" element={<TicketAdminPage />} />

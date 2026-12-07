@@ -33,6 +33,8 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
 const NOTICES: Record<string, string> = {
   no_autorizado: 'Tu identidad fue validada con ClaveÚnica, pero no estás habilitado en SLEP Digital. Si corresponde, solicita acceso al Área de Tecnología e Informática.',
+  no_autorizado_google: 'Tu cuenta de Google fue validada, pero su correo no corresponde a ninguna persona habilitada en SLEP Digital. Si corresponde, solicita acceso al Área de Tecnología e Informática.',
+  correo_repetido: 'Tu correo está asociado a más de una persona habilitada en SLEP Digital, por lo que no es posible identificarte con Google. Ingresa con ClaveÚnica o pide al Área de Tecnología e Informática que corrija el registro.',
   estado_invalido: 'La solicitud de ingreso expiró o no es válida. Inicia sesión nuevamente.',
   error_claveunica: 'No fue posible completar el ingreso con ClaveÚnica. Intenta nuevamente en unos minutos.',
   error_google: 'No fue posible completar el ingreso con Google. Intenta nuevamente en unos minutos.',

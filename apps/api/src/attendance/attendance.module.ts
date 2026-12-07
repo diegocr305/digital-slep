@@ -15,6 +15,7 @@ import { parse } from '../common/zod';
 import { maskRun } from '../documents/signature-common';
 import { PrismaService } from '../prisma/prisma.service';
 import { INCIDENCE_LABEL, IncidenceType, decodeBook, detectIncidences, parseAttendanceBook } from './libro-asistencia';
+import { memoText, renderAnnex, renderMemo } from './memo.pdf';
 
 export const REASONS: Record<string, string> = {
   OLVIDO_MARCA: 'Olvido de marcar', FALLA_RELOJ: 'Falla del reloj control o de la tarjeta', COMETIDO: 'Cometido o comisión de servicio',
@@ -227,6 +228,70 @@ export class AttendanceService {
     return { name: `consolidado-asistencia-${DATE(p.periodFrom)}-${DATE(p.periodTo)}.csv`, text: `\uFEFF${[head.map(cell).join(';'), ...lines].join('\r\n')}\r\n` };
   }
 
+  // ---------- Memorándum para el gestor documental ----------
+  /** Unidades para las que la persona puede preparar el memorándum: GDP todas; cada responsable, la suya. */
+  async memoOptions(u: AuthUser) {
+    const gdp = await this.isGdp(u);
+    const units = await this.prisma.orgUnit.findMany({ where: gdp ? {} : { responsibleId: u.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+    const periods = (await this.prisma.attendancePeriod.findMany({ orderBy: { periodFrom: 'desc' }, take: 12 })).map((p) => this.period(p));
+    return { units, periods };
+  }
+
+  private async memoContext(u: AuthUser, periodId: string, unitId: string) {
+    const [period, unit] = await Promise.all([
+      this.prisma.attendancePeriod.findUnique({ where: { id: periodId } }),
+      this.prisma.orgUnit.findUnique({ where: { id: unitId }, include: { responsible: { select: { fullName: true, position: true } } } }),
+    ]);
+    if (!period || !unit) throw new NotFoundException();
+    if (!(await this.isGdp(u)) && unit.responsibleId !== u.id) throw new ForbiddenException('Solo Gestión de Personas o el responsable de la unidad preparan este memorándum');
+    const members = await this.prisma.user.findMany({
+      where: { active: true, memberships: { some: { orgUnitId: unitId } } }, orderBy: { fullName: 'asc' },
+      select: { id: true, fullName: true, position: true, manager: { select: { fullName: true } } },
+    });
+    const gdpUnit = (await this.prisma.orgUnit.findFirst({ where: { code: 'subdireccion_gestion_desarrollo_personas' }, include: { responsible: { select: { fullName: true, position: true } } } }))
+      ?? (await this.prisma.orgUnit.findFirst({ where: { name: { contains: 'Personas', mode: 'insensitive' } }, include: { responsible: { select: { fullName: true, position: true } } } }));
+    return { period, unit, members, gdpUnit };
+  }
+
+  async memo(u: AuthUser, periodId: string, unitId: string, programs?: string) {
+    const { period, unit, members, gdpUnit } = await this.memoContext(u, periodId, unitId);
+    const rows = await this.prisma.attendanceIncidence.findMany({ where: { periodId, userId: { in: members.map((m) => m.id) }, status: { not: 'ANULADA' } }, select: { status: true } });
+    const initials = u.fullName.split(/\s+/).filter(Boolean).map((w) => w[0]).join('').toLowerCase().slice(0, 4);
+    const data = {
+      periodFrom: DATE(period.periodFrom), programs: (programs ?? '').trim().slice(0, 60) || 'P 01 y T39', unit: unit.name, initials,
+      to: { name: gdpUnit?.responsible?.fullName ?? null, position: gdpUnit?.responsible?.position ?? null, unit: gdpUnit?.name ?? null },
+      from: { name: unit.responsible?.fullName ?? null, position: unit.responsible?.position ?? null, unit: unit.name },
+      people: members.map((m) => ({ name: m.fullName, position: m.position })),
+    };
+    return {
+      data, text: memoText(data), people: members.map((m) => ({ id: m.id, name: m.fullName })),
+      unresolved: rows.filter((r) => ['PENDIENTE', 'JUSTIFICADA'].includes(r.status)).length, total: rows.length,
+      missing: [...(!data.from.name ? ['responsable de la unidad'] : []), ...(!data.to.name ? ['responsable de Gestión de Personas'] : [])],
+    };
+  }
+
+  async memoPdf(u: AuthUser, periodId: string, unitId: string, programs?: string) {
+    const m = await this.memo(u, periodId, unitId, programs);
+    await this.audit.record({ actorId: u.id, action: 'attendance.memo', entity: 'AttendancePeriod', entityId: periodId, diff: { unitId } });
+    return { name: `memo-asistencia-${m.data.periodFrom.slice(0, 7)}.pdf`, pdf: await renderMemo(m.data) };
+  }
+
+  async annexPdf(u: AuthUser, periodId: string, unitId: string, userId: string) {
+    const { period, unit, members } = await this.memoContext(u, periodId, unitId);
+    const person = members.find((m) => m.id === userId);
+    if (!person) throw new NotFoundException();
+    const rows = await this.prisma.attendanceIncidence.findMany({ where: { periodId, userId, status: { not: 'ANULADA' } }, orderBy: { date: 'asc' } });
+    const reviewers = new Map((await this.prisma.user.findMany({ where: { id: { in: rows.map((r) => r.reviewerId).filter((x): x is string => !!x) } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const pdf = await renderAnnex({
+      periodFrom: DATE(period.periodFrom), periodTo: DATE(period.periodTo), name: person.fullName, position: person.position, unit: unit.name, manager: person.manager?.fullName ?? null,
+      days: rows.map((r) => ({
+        date: DATE(r.date), type: INCIDENCE_LABEL[r.type as IncidenceType] ?? r.type, entry: r.entry, exit: r.exit, minutes: r.owedMinutes, status: STATUS_LABEL[r.status] ?? r.status,
+        reason: r.reason ? REASONS[r.reason] ?? r.reason : null, justification: r.justification, reviewer: r.reviewerId ? reviewers.get(r.reviewerId) ?? null : null, reviewNote: r.reviewNote,
+      })),
+    });
+    return { name: `Asistencia ${person.fullName}.pdf`.replace(/[^\w .-]+/g, ''), pdf };
+  }
+
   async close(id: string, actor: AuthUser) {
     const p = await this.prisma.attendancePeriod.findUnique({ where: { id } });
     if (!p) throw new NotFoundException();
@@ -235,6 +300,13 @@ export class AttendanceService {
     await this.audit.record({ actorId: actor.id, action: 'attendance.close', entity: 'AttendancePeriod', entityId: id });
     return { id };
   }
+}
+
+function sendPdf(res: Response, name: string, pdf: Buffer) {
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/"/g, '')}"`);
+  res.send(pdf);
 }
 
 @Controller('api/v1/attendance')
@@ -246,6 +318,20 @@ export class AttendanceController {
   @Get('summary') summary(@CurrentUser() u: AuthUser) { return this.svc.summary(u); }
   @Post('justify') @HttpCode(200) justify(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.justify(u, b); }
   @Post('review') @HttpCode(200) review(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.review(u, b); }
+
+  /** Memorándum para el gestor documental: GDP o el responsable de la unidad. */
+  @Get('memo/options') memoOptions(@CurrentUser() u: AuthUser) { return this.svc.memoOptions(u); }
+  @Get('memo/:periodId/:unitId') memo(@Param('periodId', ParseUUIDPipe) p: string, @Param('unitId', ParseUUIDPipe) un: string, @CurrentUser() u: AuthUser, @Query('programas') prog?: string) { return this.svc.memo(u, p, un, prog); }
+  @Get('memo/:periodId/:unitId/pdf')
+  async memoPdf(@Param('periodId', ParseUUIDPipe) p: string, @Param('unitId', ParseUUIDPipe) un: string, @CurrentUser() u: AuthUser, @Res() res: Response, @Query('programas') prog?: string) {
+    const f = await this.svc.memoPdf(u, p, un, prog);
+    sendPdf(res, f.name, f.pdf);
+  }
+  @Get('memo/:periodId/:unitId/anexo/:userId')
+  async annex(@Param('periodId', ParseUUIDPipe) p: string, @Param('unitId', ParseUUIDPipe) un: string, @Param('userId', ParseUUIDPipe) user: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
+    const f = await this.svc.annexPdf(u, p, un, user);
+    sendPdf(res, f.name, f.pdf);
+  }
 }
 
 @Controller('api/v1/attendance/gdp')

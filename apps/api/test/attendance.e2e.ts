@@ -158,3 +158,51 @@ describe('Flujo: justificar, autorizar y consolidar', () => {
     expect((await http().get('/api/v1/attendance/summary').set(as(LUIS))).body).toEqual({ mine: 1, toReview: 0 });
   });
 });
+
+describe('Memorándum para el gestor documental', () => {
+  let unitId: string;
+  let periodId: string;
+  beforeEach(async () => {
+    await upload(GDP, false);
+    const unit = await prisma.orgUnit.findFirstOrThrow({ where: { name: 'Área de Tecnología' } });
+    unitId = unit.id;
+    const boss = await prisma.user.findUniqueOrThrow({ where: { run: run(BOSS) } });
+    await prisma.orgUnit.update({ where: { id: unitId }, data: { responsibleId: boss.id } });
+    const gdp = await prisma.user.findUniqueOrThrow({ where: { run: run(GDP) } });
+    await prisma.user.update({ where: { id: gdp.id }, data: { position: 'Subdirectora de Gestión y Desarrollo de Personas' } });
+    await prisma.orgUnit.create({ data: { name: 'Subdirección de Gestión y Desarrollo de Personas', code: 'subdireccion_gestion_desarrollo_personas', responsibleId: gdp.id } });
+    periodId = (await prisma.attendancePeriod.findFirstOrThrow()).id;
+  });
+  const memo = (who: number) => http().get(`/api/v1/attendance/memo/${periodId}/${unitId}`).set(as(who));
+
+  it('lo prepara el responsable de la unidad o GDP, nadie más', async () => {
+    expect((await http().get('/api/v1/attendance/memo/options').set(as(BOSS))).body.units.map((u: { name: string }) => u.name)).toEqual(['Área de Tecnología']);
+    expect((await http().get('/api/v1/attendance/memo/options').set(as(ANA))).body.units).toEqual([]);
+    expect((await memo(ANA)).status).toBe(403);
+    expect((await memo(BOSS)).status).toBe(200);
+    expect((await memo(GDP)).status).toBe(200);
+  });
+  it('el texto sigue el formato, sin folio ni fecha, con destinatario, remitente y anexos', async () => {
+    const m = (await memo(BOSS)).body;
+    expect(m.text).toContain('MEMORÁNDUM N°: ____________');
+    expect(m.text).toContain('LIBRO DE ASISTENCIA MES DE OCTUBRE 2026');
+    expect(m.text).toContain('Valparaíso, ____ de ____________ de ______');
+    expect(m.text).toContain('A: GESTORA DE PERSONAS');
+    expect(m.text).toContain('De: JEFE DE ÁREA');
+    expect(m.text).toContain('funcionarios P 01 y T39');
+    expect(m.text).toContain('Asistencia Ana Pérez');
+    expect(m.people.map((p: { name: string }) => p.name)).toEqual(expect.arrayContaining(['Ana Pérez', 'Luis Soto']));
+    expect(m.unresolved).toBeGreaterThan(0);
+  });
+  it('descarga el borrador y el anexo en PDF', async () => {
+    const pdf = await http().get(`/api/v1/attendance/memo/${periodId}/${unitId}/pdf`).set(as(BOSS)).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (x: Buffer) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); });
+    expect(pdf.status).toBe(200);
+    expect((pdf.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
+    const ana = await prisma.user.findUniqueOrThrow({ where: { run: run(ANA) } });
+    const annex = await http().get(`/api/v1/attendance/memo/${periodId}/${unitId}/anexo/${ana.id}`).set(as(GDP));
+    expect(annex.status).toBe(200);
+    expect(annex.headers['content-disposition']).toContain('Asistencia Ana');
+    const other = await prisma.user.create({ data: { run: run(65000050), fullName: 'Fuera De La Unidad' } });
+    expect((await http().get(`/api/v1/attendance/memo/${periodId}/${unitId}/anexo/${other.id}`).set(as(GDP))).status).toBe(404);
+  });
+});

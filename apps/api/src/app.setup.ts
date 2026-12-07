@@ -22,7 +22,7 @@ declare module 'express-session' {
     googleAttempt?: { state: string; nonce: string; codeVerifier: string };
     /** Ruta interna a la que volver después del ingreso. */
     returnTo?: string;
-    notice?: 'no_autorizado' | 'estado_invalido' | 'error_claveunica' | 'error_google' | 'dominio_no_permitido' | 'cancelado';
+    notice?: 'no_autorizado' | 'no_autorizado_google' | 'correo_repetido' | 'estado_invalido' | 'error_claveunica' | 'error_google' | 'dominio_no_permitido' | 'cancelado';
   }
 }
 

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, Breadcrumb, Button, Card, EmptyState, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
+import { Alert, Breadcrumb, Button, Card, EmptyState, FormField, LinkButton, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
+import { useMemoOptions } from './MemoPage';
 import { api, errorMessage } from '../../lib/api';
 
 export interface Item {
@@ -113,11 +114,12 @@ export function AttendancePage() {
   const summary = useQuery({ queryKey: ['attendance', 'summary'], queryFn: () => api<{ mine: number; toReview: number }>('/attendance/summary'), retry: false });
   const team = useQuery({ queryKey: ['attendance', 'team'], queryFn: () => api<Team>('/attendance/team'), retry: false });
   const [tab, setTab] = useState<'mios' | 'equipo'>('mios');
+  const memo = useMemoOptions();
   const s = summary.data;
   return (
     <>
       <Breadcrumb items={[{ label: 'Asistencia: justificar horas' }]} />
-      <PageTitle>Justificar horas de asistencia</PageTitle>
+      <PageTitle actions={memo.data?.units.length ? <LinkButton to="/asistencia/memo" variant="secondary">Memorándum de la unidad</LinkButton> : undefined}>Justificar horas de asistencia</PageTitle>
       <p className="mb-4 text-[var(--color-muted)]">
         Los días con diferencias entre tu jornada y tus marcas se justifican aquí. Tu jefatura directa los autoriza y Gestión de Personas recibe el consolidado.
       </p>
