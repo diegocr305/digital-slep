@@ -1,0 +1,277 @@
+import {
+  BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res,
+  UnprocessableEntityException, UploadedFile, UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Prisma } from '@prisma/client';
+import type { Response } from 'express';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { Finding } from '../assets/etl/inventario-etl';
+import { AuditService } from '../audit/audit.service';
+import { AuthUser, CurrentUser } from '../auth/auth';
+import { ModuleAccessService, RequireModule } from '../catalog/modules.module';
+import { parse } from '../common/zod';
+import { maskRun } from '../documents/signature-common';
+import { PrismaService } from '../prisma/prisma.service';
+import { INCIDENCE_LABEL, IncidenceType, decodeBook, detectIncidences, parseAttendanceBook } from './libro-asistencia';
+
+export const REASONS: Record<string, string> = {
+  OLVIDO_MARCA: 'Olvido de marcar', FALLA_RELOJ: 'Falla del reloj control o de la tarjeta', COMETIDO: 'Cometido o comisión de servicio',
+  CAPACITACION: 'Capacitación o reunión fuera de la oficina', TELETRABAJO: 'Teletrabajo autorizado', PERMISO_PENDIENTE: 'Permiso o licencia aún no registrado',
+  ATENCION_SALUD: 'Atención de salud', OTRO: 'Otro motivo (explicar)',
+};
+export const STATUS_LABEL: Record<string, string> = { PENDIENTE: 'Pendiente de justificar', JUSTIFICADA: 'Esperando a la jefatura', APROBADA: 'Aprobada', RECHAZADA: 'Rechazada', ANULADA: 'Anulada' };
+const DATE = (d: Date) => d.toISOString().slice(0, 10);
+const day = (s: string) => new Date(`${s}T00:00:00Z`);
+
+const justifyBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(100), reason: z.enum(Object.keys(REASONS) as [string, ...string[]]), comment: z.string().trim().min(10, 'Explique el motivo (mínimo 10 caracteres)').max(1000) });
+const reviewBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(200), decision: z.enum(['APROBADA', 'RECHAZADA']), note: z.string().trim().max(1000).optional() });
+
+/** Celda de CSV segura: comillas dobles escapadas y sin que una fórmula se ejecute al abrir en Excel. */
+const cell = (v: unknown) => {
+  const s = String(v ?? '').replace(/\r?\n/g, ' ');
+  return `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+};
+
+@Injectable()
+export class AttendanceService {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly modules: ModuleAccessService) {}
+
+  private isGdp(u: AuthUser) { return this.modules.canUse(u, 'asistencia_gdp'); }
+
+  // ---------- Carga de GDP ----------
+  /** Vista previa o carga del libro de asistencia. Cruza con la plataforma para avisar quién no tiene ficha ni jefatura. */
+  async importBook(buffer: Buffer, actor: AuthUser, dryRun: boolean) {
+    let book: ReturnType<typeof parseAttendanceBook>;
+    try { book = parseAttendanceBook(decodeBook(buffer)); } catch (e) { throw new BadRequestException(`No se pudo leer el libro de asistencia: ${(e as Error).message}`); }
+    if (!book.employees.length) throw new BadRequestException('El archivo no trae funcionarios');
+    const findings: Finding[] = book.warnings.map((w) => ({ severity: 'warning' as const, code: 'LIBRO', message: w }));
+    const runs = book.employees.map((e) => e.run).filter((r): r is string => !!r);
+    const users = new Map((await this.prisma.user.findMany({ where: { run: { in: runs }, active: true }, include: { manager: { select: { id: true, active: true } }, memberships: { include: { orgUnit: true }, take: 1 } } })).map((u) => [u.run, u]));
+    const planned = book.employees.map((e) => ({ e, user: e.run ? users.get(e.run) : undefined, incidences: detectIncidences(e) })).filter((p) => p.incidences.length);
+    const rows = planned.map((p) => ({
+      name: p.e.name, unit: p.user?.memberships[0]?.orgUnit.name ?? p.e.department, incidences: p.incidences.length, minutes: p.incidences.reduce((n, i) => n + i.owedMinutes, 0),
+      state: !p.user ? 'sin_ficha' : p.user.manager?.active ? 'ok' : 'sin_jefatura',
+    }));
+    for (const p of planned) {
+      if (!p.e.run) findings.push({ severity: 'warning', code: 'RUN_INVALIDO', message: `${p.e.name}: el RUT del libro no es válido; sus días no se cargan.`, ref: `línea ${p.e.line}` });
+      else if (!p.user) findings.push({ severity: 'warning', code: 'SIN_FICHA', message: `${p.e.name} (${maskRun(p.e.run)}) no está activo en la plataforma: sus ${p.incidences.length} días no se cargan. Cárguelo en el organigrama.`, ref: `línea ${p.e.line}` });
+      else if (!p.user.manager?.active) findings.push({ severity: 'warning', code: 'SIN_JEFATURA', message: `${p.e.name} no tiene jefatura directa activa: nadie podrá autorizar sus justificaciones, solo GDP.`, ref: `línea ${p.e.line}` });
+    }
+    const existing = await this.prisma.attendancePeriod.findUnique({ where: { periodFrom_periodTo: { periodFrom: day(book.periodFrom), periodTo: day(book.periodTo) } } });
+    if (existing?.status === 'CERRADO') findings.push({ severity: 'error', code: 'PERIODO_CERRADO', message: 'Ese período ya está cerrado: no admite nuevas cargas.' });
+    if (existing && existing.status === 'ABIERTO') findings.push({ severity: 'info', code: 'PERIODO_EXISTENTE', message: 'Ese período ya estaba cargado: se actualizan los días nuevos y se conservan las justificaciones hechas.' });
+    const loadable = planned.filter((p) => p.user);
+    const summary = {
+      periodFrom: book.periodFrom, periodTo: book.periodTo, employees: book.employees.length, withIncidences: planned.length, incidences: planned.reduce((n, p) => n + p.incidences.length, 0),
+      loadable: loadable.length, loadableIncidences: loadable.reduce((n, p) => n + p.incidences.length, 0), noUser: planned.filter((p) => !p.user).length,
+      noManager: planned.filter((p) => p.user && !p.user.manager?.active).length,
+      errors: findings.filter((f) => f.severity === 'error').length, warnings: findings.filter((f) => f.severity === 'warning').length,
+    };
+    const result = { dryRun, applied: false, summary, findings, rows };
+    if (dryRun) return result;
+    if (summary.errors) throw new UnprocessableEntityException({ code: 'ETL_HAS_ERRORS', message: 'Corrija los errores antes de importar', ...result });
+    const sha = createHash('sha256').update(buffer).digest('hex');
+    await this.prisma.$transaction(async (tx) => {
+      const period = await tx.attendancePeriod.upsert({
+        where: { periodFrom_periodTo: { periodFrom: day(book.periodFrom), periodTo: day(book.periodTo) } },
+        create: { periodFrom: day(book.periodFrom), periodTo: day(book.periodTo), uploadedById: actor.id, sourceSha256: sha }, update: { sourceSha256: sha },
+      });
+      const seen = new Set<string>();
+      for (const p of loadable) {
+        for (const i of p.incidences) {
+          seen.add(`${p.user!.id}|${i.date}`);
+          const data = { type: i.type, entry: i.entry, exit: i.exit, owedMinutes: i.owedMinutes };
+          const cur = await tx.attendanceIncidence.findUnique({ where: { periodId_userId_date: { periodId: period.id, userId: p.user!.id, date: day(i.date) } } });
+          if (!cur) await tx.attendanceIncidence.create({ data: { periodId: period.id, userId: p.user!.id, date: day(i.date), ...data } });
+          else if (cur.status === 'PENDIENTE' || cur.status === 'ANULADA') await tx.attendanceIncidence.update({ where: { id: cur.id }, data: { ...data, status: 'PENDIENTE' } });
+        }
+      }
+      // Días que ya no figuran en el libro (GDP registró un permiso, por ejemplo) y nadie ha justificado: se anulan.
+      const open = await tx.attendanceIncidence.findMany({ where: { periodId: period.id, status: 'PENDIENTE' }, select: { id: true, userId: true, date: true } });
+      const stale = open.filter((o) => !seen.has(`${o.userId}|${DATE(o.date)}`)).map((o) => o.id);
+      if (stale.length) await tx.attendanceIncidence.updateMany({ where: { id: { in: stale } }, data: { status: 'ANULADA' } });
+      await this.audit.record({ actorId: actor.id, action: 'attendance.import', entity: 'AttendancePeriod', entityId: period.id, diff: { incidences: summary.loadableIncidences, anuladas: stale.length } }, tx);
+    }, { timeout: 120_000 });
+    return { ...result, applied: true };
+  }
+
+  private item(i: Prisma.AttendanceIncidenceGetPayload<object>) {
+    return {
+      id: i.id, date: DATE(i.date), type: i.type, typeLabel: INCIDENCE_LABEL[i.type as IncidenceType] ?? i.type, entry: i.entry, exit: i.exit, owedMinutes: i.owedMinutes,
+      status: i.status, statusLabel: STATUS_LABEL[i.status] ?? i.status, reason: i.reason, reasonLabel: i.reason ? REASONS[i.reason] ?? i.reason : null,
+      justification: i.justification, justifiedAt: i.justifiedAt, reviewedAt: i.reviewedAt, reviewNote: i.reviewNote,
+    };
+  }
+  private period(p: { id: string; periodFrom: Date; periodTo: Date; status: string }) { return { id: p.id, from: DATE(p.periodFrom), to: DATE(p.periodTo), status: p.status }; }
+
+  // ---------- Funcionario ----------
+  async mine(u: AuthUser) {
+    const rows = await this.prisma.attendanceIncidence.findMany({ where: { userId: u.id, status: { not: 'ANULADA' } }, include: { period: true }, orderBy: [{ date: 'asc' }] });
+    const byPeriod = new Map<string, { period: ReturnType<AttendanceService['period']>; items: ReturnType<AttendanceService['item']>[] }>();
+    for (const r of rows) {
+      const g = byPeriod.get(r.periodId) ?? { period: this.period(r.period), items: [] };
+      g.items.push(this.item(r));
+      byPeriod.set(r.periodId, g);
+    }
+    return { reasons: Object.entries(REASONS).map(([code, label]) => ({ code, label })), periods: [...byPeriod.values()].sort((a, b) => b.period.from.localeCompare(a.period.from)) };
+  }
+
+  async justify(u: AuthUser, raw: unknown) {
+    const b = parse(justifyBody, raw);
+    const rows = await this.prisma.attendanceIncidence.findMany({ where: { id: { in: b.ids } }, include: { period: true } });
+    if (rows.length !== b.ids.length || rows.some((r) => r.userId !== u.id)) throw new NotFoundException();
+    if (rows.some((r) => r.period.status !== 'ABIERTO')) throw new ConflictException('El período está cerrado');
+    if (rows.some((r) => !['PENDIENTE', 'RECHAZADA'].includes(r.status))) throw new ConflictException('Solo se justifican los días pendientes o rechazados');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.attendanceIncidence.updateMany({ where: { id: { in: b.ids } }, data: { status: 'JUSTIFICADA', reason: b.reason, justification: b.comment, justifiedAt: new Date(), reviewerId: null, reviewedAt: null, reviewNote: null } });
+      await this.audit.record({ actorId: u.id, action: 'attendance.justify', entity: 'AttendanceIncidence', diff: { days: b.ids.length, reason: b.reason } }, tx);
+    });
+    return { updated: b.ids.length };
+  }
+
+  // ---------- Jefatura ----------
+  async team(u: AuthUser) {
+    const reports = await this.prisma.user.findMany({ where: { managerId: u.id, active: true }, select: { id: true, fullName: true, position: true }, orderBy: { fullName: 'asc' } });
+    if (!reports.length) return { isBoss: false, people: [] };
+    const rows = await this.prisma.attendanceIncidence.findMany({ where: { userId: { in: reports.map((r) => r.id) }, status: { not: 'ANULADA' } }, include: { period: true }, orderBy: { date: 'asc' } });
+    return {
+      isBoss: true,
+      people: reports.map((r) => {
+        const mine = rows.filter((x) => x.userId === r.id);
+        return { id: r.id, name: r.fullName, position: r.position, toReview: mine.filter((x) => x.status === 'JUSTIFICADA').length, pending: mine.filter((x) => x.status === 'PENDIENTE').length, items: mine.map((x) => ({ ...this.item(x), period: this.period(x.period) })) };
+      }).filter((p) => p.items.length),
+    };
+  }
+
+  async review(u: AuthUser, raw: unknown) {
+    const b = parse(reviewBody, raw);
+    if (b.decision === 'RECHAZADA' && (b.note ?? '').length < 5) throw new BadRequestException('Escriba el motivo del rechazo para la persona (mínimo 5 caracteres)');
+    const rows = await this.prisma.attendanceIncidence.findMany({ where: { id: { in: b.ids } }, include: { period: true, user: { select: { managerId: true } } } });
+    if (rows.length !== b.ids.length) throw new NotFoundException();
+    const gdp = await this.isGdp(u);
+    if (rows.some((r) => r.user.managerId !== u.id && !gdp)) throw new ForbiddenException('Solo la jefatura directa autoriza estas justificaciones');
+    if (rows.some((r) => r.userId === u.id)) throw new ForbiddenException('No puede autorizar sus propias justificaciones');
+    if (rows.some((r) => r.period.status !== 'ABIERTO')) throw new ConflictException('El período está cerrado');
+    if (rows.some((r) => r.status !== 'JUSTIFICADA')) throw new ConflictException('Solo se autorizan los días justificados por la persona');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.attendanceIncidence.updateMany({ where: { id: { in: b.ids } }, data: { status: b.decision, reviewerId: u.id, reviewedAt: new Date(), reviewNote: b.note || null } });
+      await this.audit.record({ actorId: u.id, action: `attendance.${b.decision === 'APROBADA' ? 'approve' : 'reject'}`, entity: 'AttendanceIncidence', diff: { days: b.ids.length } }, tx);
+    });
+    return { updated: b.ids.length };
+  }
+
+  async summary(u: AuthUser) {
+    const [mine, review] = await Promise.all([
+      this.prisma.attendanceIncidence.count({ where: { userId: u.id, status: { in: ['PENDIENTE', 'RECHAZADA'] }, period: { status: 'ABIERTO' } } }),
+      this.prisma.attendanceIncidence.count({ where: { status: 'JUSTIFICADA', user: { managerId: u.id }, period: { status: 'ABIERTO' } } }),
+    ]);
+    return { mine, toReview: review };
+  }
+
+  // ---------- Gestión de Personas ----------
+  async periods() {
+    const ps = await this.prisma.attendancePeriod.findMany({ orderBy: { periodFrom: 'desc' }, include: { incidences: { where: { status: { not: 'ANULADA' } }, select: { status: true } } } });
+    return ps.map((p) => ({ ...this.period(p), total: p.incidences.length, ...this.counts(p.incidences) }));
+  }
+  private counts(items: { status: string }[]) {
+    const c = (s: string) => items.filter((i) => i.status === s).length;
+    return { pending: c('PENDIENTE'), awaiting: c('JUSTIFICADA'), approved: c('APROBADA'), rejected: c('RECHAZADA') };
+  }
+
+  private async load(id: string) {
+    const p = await this.prisma.attendancePeriod.findUnique({ where: { id } });
+    if (!p) throw new NotFoundException();
+    const rows = await this.prisma.attendanceIncidence.findMany({
+      where: { periodId: id, status: { not: 'ANULADA' } }, orderBy: [{ date: 'asc' }],
+      include: { user: { select: { id: true, run: true, fullName: true, position: true, manager: { select: { fullName: true } }, memberships: { include: { orgUnit: true }, take: 1 } } } },
+    });
+    return { p, rows };
+  }
+
+  /** Consolidado para GDP: por unidad y por persona, con el estado de cada justificación. */
+  async consolidated(id: string) {
+    const { p, rows } = await this.load(id);
+    const reviewers = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.reviewerId).filter((x): x is string => !!x))] } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const units = new Map<string, Map<string, { name: string; position: string | null; manager: string | null; items: ReturnType<AttendanceService['item']>[] }>>();
+    for (const r of rows) {
+      const unit = r.user.memberships[0]?.orgUnit.name ?? 'Sin unidad';
+      const people = units.get(unit) ?? new Map();
+      const person = people.get(r.userId) ?? { name: r.user.fullName, position: r.user.position, manager: r.user.manager?.fullName ?? null, items: [] };
+      person.items.push({ ...this.item(r), reviewer: r.reviewerId ? reviewers.get(r.reviewerId) ?? null : null });
+      people.set(r.userId, person);
+      units.set(unit, people);
+    }
+    return {
+      period: this.period(p), totals: { total: rows.length, ...this.counts(rows) },
+      units: [...units.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, people]) => ({
+        name, ...this.counts([...people.values()].flatMap((x) => x.items)), total: [...people.values()].reduce((n, x) => n + x.items.length, 0),
+        people: [...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((x) => ({ ...x, ...this.counts(x.items) })),
+      })),
+    };
+  }
+
+  async exportCsv(id: string, actor: AuthUser) {
+    const { p, rows } = await this.load(id);
+    const reviewers = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.reviewerId).filter((x): x is string => !!x))] } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const head = ['Unidad', 'RUN', 'Funcionario/a', 'Cargo', 'Jefatura directa', 'Fecha', 'Incidencia', 'Entrada', 'Salida', 'Minutos a justificar', 'Estado', 'Motivo', 'Justificación', 'Revisó', 'Fecha revisión', 'Observación de la jefatura'];
+    const lines = rows
+      .sort((a, b) => (a.user.memberships[0]?.orgUnit.name ?? '').localeCompare(b.user.memberships[0]?.orgUnit.name ?? '') || a.user.fullName.localeCompare(b.user.fullName) || a.date.getTime() - b.date.getTime())
+      .map((r) => [
+        r.user.memberships[0]?.orgUnit.name ?? 'Sin unidad', r.user.run, r.user.fullName, r.user.position ?? '', r.user.manager?.fullName ?? '', DATE(r.date), INCIDENCE_LABEL[r.type as IncidenceType] ?? r.type,
+        r.entry ?? '', r.exit ?? '', r.owedMinutes, STATUS_LABEL[r.status] ?? r.status, r.reason ? REASONS[r.reason] ?? r.reason : '', r.justification ?? '',
+        r.reviewerId ? reviewers.get(r.reviewerId) ?? '' : '', r.reviewedAt ? DATE(r.reviewedAt) : '', r.reviewNote ?? '',
+      ].map(cell).join(';'));
+    await this.audit.record({ actorId: actor.id, action: 'attendance.export', entity: 'AttendancePeriod', entityId: id, diff: { rows: rows.length } });
+    return { name: `consolidado-asistencia-${DATE(p.periodFrom)}-${DATE(p.periodTo)}.csv`, text: `\uFEFF${[head.map(cell).join(';'), ...lines].join('\r\n')}\r\n` };
+  }
+
+  async close(id: string, actor: AuthUser) {
+    const p = await this.prisma.attendancePeriod.findUnique({ where: { id } });
+    if (!p) throw new NotFoundException();
+    if (p.status === 'CERRADO') throw new ConflictException('El período ya está cerrado');
+    await this.prisma.attendancePeriod.update({ where: { id }, data: { status: 'CERRADO', closedAt: new Date() } });
+    await this.audit.record({ actorId: actor.id, action: 'attendance.close', entity: 'AttendancePeriod', entityId: id });
+    return { id };
+  }
+}
+
+@Controller('api/v1/attendance')
+@RequireModule('asistencia')
+export class AttendanceController {
+  constructor(private readonly svc: AttendanceService) {}
+  @Get('mine') mine(@CurrentUser() u: AuthUser) { return this.svc.mine(u); }
+  @Get('team') team(@CurrentUser() u: AuthUser) { return this.svc.team(u); }
+  @Get('summary') summary(@CurrentUser() u: AuthUser) { return this.svc.summary(u); }
+  @Post('justify') @HttpCode(200) justify(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.justify(u, b); }
+  @Post('review') @HttpCode(200) review(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.review(u, b); }
+}
+
+@Controller('api/v1/attendance/gdp')
+@RequireModule('asistencia_gdp')
+export class AttendanceGdpController {
+  constructor(private readonly svc: AttendanceService) {}
+
+  /** Libro de asistencia C-AUSEN (campo "file"). ?dryRun=true (por defecto) solo simula. */
+  @Post('import') @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  import(@UploadedFile() f: Express.Multer.File | undefined, @Query('dryRun') dryRun: string | undefined, @CurrentUser() u: AuthUser) {
+    if (!f?.buffer?.length) throw new BadRequestException('Adjunte el libro de asistencia');
+    return this.svc.importBook(f.buffer, u, dryRun !== 'false');
+  }
+  @Get('periods') periods() { return this.svc.periods(); }
+  @Get('periods/:id') consolidated(@Param('id', ParseUUIDPipe) id: string) { return this.svc.consolidated(id); }
+  @Get('periods/:id/export')
+  async export(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
+    const f = await this.svc.exportCsv(id, u);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
+    res.send(f.text);
+  }
+  @Post('periods/:id/close') @HttpCode(200) close(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.close(id, u); }
+}
+
+@Module({ controllers: [AttendanceController, AttendanceGdpController], providers: [AttendanceService] })
+export class AttendanceModule {}

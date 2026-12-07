@@ -15,6 +15,8 @@ type Notice = 'no_autorizado' | 'estado_invalido' | 'error_claveunica' | 'error_
 
 const promisify = (fn: (cb: (err?: unknown) => void) => void) => new Promise<void>((ok, ko) => fn((e) => (e ? ko(e) : ok())));
 
+/** Un intento de ingreso (state) vive 10 minutos; el code de ClaveÚnica vence a los 5. */
+const OIDC_ATTEMPT_TTL_MS = 10 * 60_000;
 function sameState(a: string, b: string) {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
@@ -100,6 +102,7 @@ export class AuthController {
     const cu = this.client();
     const state = createState();
     req.session.oidcState = state;
+    req.session.oidcStateAt = Date.now();
     const rt = safeReturnTo(returnTo);
     if (rt) req.session.returnTo = rt;
     else delete req.session.returnTo;
@@ -118,10 +121,12 @@ export class AuthController {
   ) {
     const cu = this.client();
     const expected = req.session.oidcState;
+    const issuedAt = req.session.oidcStateAt ?? 0;
     delete req.session.oidcState; // un solo uso
+    delete req.session.oidcStateAt;
 
     if (error) return this.fail(req, res, 'cancelado', 'auth.login.provider_error', { provider: 'claveunica', error: String(error).slice(0, 40) });
-    if (!code || !state || !expected || !sameState(state, expected)) return this.fail(req, res, 'estado_invalido', 'auth.login.state_invalid', { provider: 'claveunica' });
+    if (!code || !state || !expected || Date.now() - issuedAt > OIDC_ATTEMPT_TTL_MS || !sameState(state, expected)) return this.fail(req, res, 'estado_invalido', 'auth.login.state_invalid', { provider: 'claveunica' });
 
     let run: string;
     try {

@@ -146,6 +146,19 @@ describe('Pasos 3 a 6: callback', () => {
     expect((await agent.get('/api/v1/me')).status).toBe(401);
   });
 
+  it('un intento de ingreso vencido (más de 10 minutos) se rechaza sin llamar a ClaveÚnica', async () => {
+    const { agent, state } = await startLogin();
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000);
+    try {
+      const cb = await agent.get(`/auth/claveunica/callback?code=abc&state=${encodeURIComponent(state)}`);
+      expect(cb.headers.location).toBe('/login');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls).toHaveLength(0);
+    expect((await agent.get('/auth/notice')).body.notice).toBe('estado_invalido');
+  });
   it('si el usuario cancela en ClaveÚnica vuelve al login con aviso', async () => {
     const { agent } = await startLogin();
     const cb = await agent.get('/auth/claveunica/callback?error=access_denied');

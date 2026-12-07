@@ -38,6 +38,7 @@ const NOTICES: Record<string, string> = {
   error_google: 'No fue posible completar el ingreso con Google. Intenta nuevamente en unos minutos.',
   dominio_no_permitido: 'Debes ingresar con tu cuenta institucional del Servicio Local (no con una cuenta personal).',
   cancelado: 'El ingreso fue cancelado.',
+  sesion_expirada: 'Tu sesión expiró o fue cerrada. Inicia sesión nuevamente para continuar.',
 };
 
 /**
@@ -72,7 +73,8 @@ export function LoginPage() {
   const notice = useQuery({ queryKey: ['auth-notice'], queryFn: () => authApi<{ notice: string | null }>('/notice'), retry: false, staleTime: Infinity });
   const devMode = import.meta.env.DEV && cfg.data?.identityProvider === 'dev';
   const methods = cfg.data?.identityProvider === 'session' ? cfg.data.loginMethods : [];
-  const message = notice.data?.notice ? NOTICES[notice.data.notice] : null;
+  const expired = new URLSearchParams(window.location.search).get('motivo') === 'sesion_expirada';
+  const message = notice.data?.notice ? NOTICES[notice.data.notice] : expired ? NOTICES.sesion_expirada : null;
   return (
     <div className="flex min-h-screen flex-col bg-[#eef1f6]">
       <TopStripe />

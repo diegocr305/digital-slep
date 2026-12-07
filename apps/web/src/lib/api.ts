@@ -43,8 +43,19 @@ function headersFor(init: RequestInit & { json?: unknown }) {
 
 async function request<T>(url: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const res = await fetch(url, { ...init, headers: headersFor(init), body: init.json !== undefined ? JSON.stringify(init.json) : init.body, credentials: 'same-origin' });
+  if (res.status === 401) endExpiredSession(url);
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
   return res.json() as Promise<T>;
+}
+/**
+ * Sesión vencida o invalidada en el servidor: una API protegida respondió 401 mientras se usaba la plataforma.
+ * Se vuelve al login con aviso. `/me` y `/auth/*` se excluyen porque su 401 es el estado normal de "sin sesión".
+ */
+function endExpiredSession(url: string) {
+  if (url === '/api/v1/me' || url.startsWith('/auth/')) return;
+  if (import.meta.env.DEV && devSession.get()) return;
+  if (window.location.pathname.startsWith('/login')) return;
+  window.location.assign('/login?motivo=sesion_expirada');
 }
 
 export const api = <T>(path: string, init?: RequestInit & { json?: unknown }) => request<T>(`/api/v1${path}`, init);
@@ -66,6 +77,7 @@ export function uploadFiles<T>(path: string, files: Record<string, File | undefi
 /** Descarga un PDF autorizado y lo guarda con el nombre indicado. */
 export async function downloadDocument(documentId: string, signed: boolean, filename: string) {
   const res = await fetch(`/api/v1/documents/${documentId}/download${signed ? '?signed=true' : ''}`, { headers: headersFor({}), credentials: 'same-origin' });
+  if (res.status === 401) endExpiredSession('/api/v1/documents');
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');
@@ -92,6 +104,7 @@ export const hasAny = (me: Me | null, roles: string[]) => !!me?.roles.some((r) =
 /** Descarga el PDF de una solicitud de permiso (original o con constancia de firma). */
 export async function downloadPermit(id: string, signed: boolean, filename: string) {
   const res = await fetch(`/api/v1/permits/${id}/download${signed ? '?signed=true' : ''}`, { headers: headersFor({}), credentials: 'same-origin' });
+  if (res.status === 401) endExpiredSession('/api/v1/documents');
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');
@@ -130,3 +143,5 @@ export const downloadEvidence = (agreementId: string, evidenceId: string, filena
 /** Adjunto de un ticket, si la persona lo puede ver. */
 export const downloadTicketFile = (ticketId: string, evidenceId: string, filename: string) =>
   downloadFrom(`/api/v1/tickets/${ticketId}/evidence/${evidenceId}`, filename);
+/** Consolidado de justificaciones de un período (CSV) para Gestión de Personas. */
+export const downloadAttendanceCsv = (periodId: string, filename: string) => downloadFrom(`/api/v1/attendance/gdp/periods/${periodId}/export`, filename);

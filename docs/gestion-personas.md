@@ -1,6 +1,6 @@
 # Gestión de Personas: diseño de módulos
 
-Estado: **jerarquía, lector del libro de asistencia y API de permisos implementados** y pantallas web de permisos; rectificación de asistencia **en diseño**.
+Estado: **jerarquía, lector del libro de asistencia y API de permisos implementados** y pantallas web de permisos; rectificación de asistencia **implementada** (justificación, autorización por la jefatura directa y consolidado para GDP).
 
 ## 1. Base común: jerarquía de derivación (implementada)
 
@@ -58,19 +58,24 @@ Funcionario solicita (FES) -> Jefatura directa aprueba/rechaza (FES) -> Gestión
 - Reglas sencillas en la primera versión: fechas válidas, sin solapamiento con otra solicitud vigente, motivo obligatorio cuando corresponda.
 - Futuro: saldo de días y horas informado por GDP para mostrarlo al solicitar.
 
-## 4. Rectificación de asistencia
+## 4. Rectificación de asistencia (implementada)
 
 ```
-GDP carga el TXT del mes -> el sistema detecta por funcionario los días a justificar
-  -> correo al funcionario -> justifica en la plataforma
-  -> jefatura directa -> subdirección
-  -> consolidado + memorándum tipo (sin folio, materia "lista de asistencia", mes, funcionarios y áreas) para el gestor documental
-Alertas diarias: funcionario y jefatura directa, mientras haya pendientes.
+GDP carga el libro C-AUSEN del mes (Gestión de Personas > Rectificación de asistencia)
+  -> vista previa: personas con días por justificar, quién no tiene ficha o jefatura
+  -> cada persona justifica sus días (Asistencia: justificar horas), con motivo y explicación
+  -> su jefatura directa los aprueba o rechaza (rechazo con observación; la persona puede justificar de nuevo)
+  -> GDP ve el consolidado por unidad y persona, lo descarga en CSV y cierra el período
 ```
 
-- El lector del TXT se guardará como módulo del repositorio con pruebas (ETL documentado).
-- El TXT y la base de funcionarios contienen datos personales: se procesan en la plataforma y **no** se suben a Git.
-
+- **Detección:** días lun-vie sin permiso con falta de marca de entrada, de salida, sin marcas o jornada incompleta, desde 1 minuto de diferencia (`toleranceMinutes = 0`).
+- **Quién autoriza:** la jefatura directa de la ficha de la persona (`managerId`, que viene de la carga del organigrama). Si la persona no tiene jefatura o la jefatura está inactiva, solo GDP puede autorizar. Nadie autoriza sus propias justificaciones.
+- **Recarga del libro:** se pueden volver a cargar el mismo período. Se agregan los días nuevos, se conserva lo ya justificado y se anulan los días pendientes que ya no figuran (por ejemplo, GDP registró un permiso).
+- **Cierre:** al cerrar el período nadie puede justificar ni autorizar y no admite nuevas cargas.
+- **CSV del consolidado:** unidad, RUN, nombre, cargo, jefatura, día, incidencia, marcas, minutos, estado, motivo, justificación, quién autorizó y observación. Separado por `;` y con BOM para abrir en Excel.
+- **Avisos:** por ahora son los avisos de Inicio y los contadores de la página. Los correos y alertas diarias esperan el buzón institucional.
+- **Memorándum tipo:** pendiente de la plantilla (un memo de un mes anterior).
+- El libro y los nombres son datos personales: se procesan en la plataforma y no se suben a Git.
 ## Pendiente
 
 | Insumo | Para qué |

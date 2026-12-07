@@ -22,6 +22,9 @@ interface Dashboard {
 }
 
 const fmt = (d: string) => new Date(d).toLocaleDateString('es-CL');
+/** 12345678-9 -> 12.345.678-9 */
+const formatRun = (run: string) => run.replace(/^(\d+)-(.)$/, (_m, n: string, dv: string) => `${n.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}-${dv}`);
+const AUTH_LABEL: Record<string, string> = { claveunica: 'ClaveÚnica', google: 'Google Workspace institucional', dev: 'Identidad simulada (solo desarrollo)' };
 
 export function HomePage() {
   const { me } = useMe();
@@ -30,6 +33,7 @@ export function HomePage() {
   const planning = usePlanningMe();
   const nav = useNavItems(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0));
   const tickets = useQuery({ queryKey: ['tickets', 'summary'], queryFn: () => api<{ agent: boolean; waitingOnMe: number; queueNew: number; overdue: number }>('/tickets/summary'), retry: false });
+  const att = useQuery({ queryKey: ['attendance', 'summary'], queryFn: () => api<{ mine: number; toReview: number }>('/attendance/summary'), retry: false });
   const canRecover = hasAny(me, [...TI_STAFF, 'GESTION_PERSONAS']);
   const recov = useQuery({ queryKey: ['recoveries-summary'], queryFn: () => api<{ open: number; overdue: number }>('/recoveries/summary'), enabled: canRecover, retry: false });
   if (q.isLoading) return <p role="status">Cargando…</p>;
@@ -42,7 +46,22 @@ export function HomePage() {
   return (
     <>
       <GreetingCard title={`Hola, ${me?.fullName}`}>SLEP Valparaíso{profileOf(me) ? ` · ${profileOf(me)}` : ''}</GreetingCard>
+      {me && (
+        <Card title="Tu identidad" variant="outline">
+          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2" aria-label="Datos de la identidad autenticada">
+            <div><dt className="text-[var(--color-muted)]">Nombre</dt><dd className="font-semibold">{me.fullName}</dd></div>
+            <div><dt className="text-[var(--color-muted)]">RUN</dt><dd className="font-semibold">{formatRun(me.run)}</dd></div>
+            <div><dt className="text-[var(--color-muted)]">Ingresaste con</dt><dd className="font-semibold">{AUTH_LABEL[me.authMethod] ?? me.authMethod}</dd></div>
+            <div><dt className="text-[var(--color-muted)]">Perfil en SLEP Digital</dt><dd className="font-semibold">{profileOf(me) || 'Funcionario/a'}</dd></div>
+          </dl>
+        </Card>
+      )}
       <QuickAccess items={nav.quick} />
+      {!!att.data && (att.data.mine > 0 || att.data.toReview > 0) && (
+        <Alert tone="warning">
+          Asistencia: {att.data.mine > 0 ? `tienes ${att.data.mine} día(s) por justificar. ` : ''}{att.data.toReview > 0 ? `${att.data.toReview} día(s) de tu equipo esperan tu autorización. ` : ''}<Link className="underline" to="/asistencia">Ir a asistencia</Link>
+        </Alert>
+      )}
       {!!tickets.data && (tickets.data.waitingOnMe > 0 || (tickets.data.agent && (tickets.data.queueNew > 0 || tickets.data.overdue > 0))) && (
         <Alert tone={tickets.data.overdue ? 'danger' : 'info'}>
           Mesa de ayuda: {tickets.data.waitingOnMe > 0 ? ` solicitud(es) tuyas esperan tu respuesta o confirmación. ` : ''}{tickets.data.agent && tickets.data.queueNew > 0 ? ` nueva(s) en tu cola. ` : ''}{tickets.data.agent && tickets.data.overdue > 0 ? ` con plazo vencido. ` : ''}<Link className="underline" to="/mesa-ayuda">Abrir la mesa de ayuda</Link>

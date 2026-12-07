@@ -50,6 +50,17 @@ describe('Pantalla de ingreso', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/cuenta institucional/);
   });
 
+  it('con ?motivo=sesion_expirada informa que la sesión expiró', async () => {
+    window.history.pushState({}, '', '/login?motivo=sesion_expirada');
+    mockApi({
+      '/api/v1/me': () => ({ status: 401, body: {} }),
+      '/auth/config': { identityProvider: 'session', loginMethods: ['claveunica'], claveunicaEnv: 'qa' },
+      '/auth/notice': { notice: null },
+    });
+    renderApp(<LoginPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/sesión expiró/);
+    window.history.pushState({}, '', '/');
+  });
   it('solo Google: no muestra ClaveÚnica', async () => {
     mockApi({
       '/api/v1/me': () => ({ status: 401, body: {} }),

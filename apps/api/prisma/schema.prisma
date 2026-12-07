@@ -42,19 +42,20 @@ model User {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  manager          User?               @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
-  reports          User[]              @relation("Manager")
-  leaveRequests    LeaveRequest[]      @relation("LeaveRequester")
-  leaveBalances    LeaveBalance[]
-  responsibleFor   OrgUnit[]           @relation("UnitResponsible")
-  recoveries       EquipmentRecovery[] @relation("RecoveryUser")
-  schoolDirectors  SchoolDirector[]    @relation("SchoolDirectorUser")
-  instrumentGrants InstrumentGrant[]   @relation("GrantUser")
-  adpRecords       AdpRecord[]         @relation("AdpRecordAuthor")
-  ticketAgents     TicketAgent[]       @relation("TicketAgentUser")
-  ticketsRequested Ticket[]            @relation("TicketRequester")
-  ticketsAssigned  Ticket[]            @relation("TicketAssignee")
-  ticketEntries    TicketEntry[]       @relation("TicketEntryAuthor")
+  manager              User?                 @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports              User[]                @relation("Manager")
+  leaveRequests        LeaveRequest[]        @relation("LeaveRequester")
+  leaveBalances        LeaveBalance[]
+  responsibleFor       OrgUnit[]             @relation("UnitResponsible")
+  recoveries           EquipmentRecovery[]   @relation("RecoveryUser")
+  schoolDirectors      SchoolDirector[]      @relation("SchoolDirectorUser")
+  instrumentGrants     InstrumentGrant[]     @relation("GrantUser")
+  adpRecords           AdpRecord[]           @relation("AdpRecordAuthor")
+  ticketAgents         TicketAgent[]         @relation("TicketAgentUser")
+  ticketsRequested     Ticket[]              @relation("TicketRequester")
+  ticketsAssigned      Ticket[]              @relation("TicketAssignee")
+  ticketEntries        TicketEntry[]         @relation("TicketEntryAuthor")
+  attendanceIncidences AttendanceIncidence[] @relation("AttendanceEmployee")
 
   memberships          OrgMembership[]
   roles                UserRole[]
@@ -732,4 +733,47 @@ model TicketEntry {
   author     User     @relation("TicketEntryAuthor", fields: [authorId], references: [id])
 
   @@index([ticketId, createdAt])
+}
+
+// ---------- Rectificación de asistencia ----------
+/// Un libro de asistencia cargado por Gestión de Personas (un período, normalmente un mes).
+model AttendancePeriod {
+  id               String                @id @default(uuid()) @db.Uuid
+  periodFrom       DateTime              @db.Date
+  periodTo         DateTime              @db.Date
+  toleranceMinutes Int                   @default(0)
+  status           String                @default("ABIERTO") // ABIERTO | CERRADO
+  uploadedById     String                @db.Uuid
+  sourceSha256     String
+  closedAt         DateTime?
+  createdAt        DateTime              @default(now())
+  incidences       AttendanceIncidence[]
+
+  @@unique([periodFrom, periodTo])
+}
+
+/// Un día a justificar de una persona. La justifica ella, la autoriza su jefatura directa y GDP recibe el consolidado.
+model AttendanceIncidence {
+  id            String           @id @default(uuid()) @db.Uuid
+  periodId      String           @db.Uuid
+  userId        String           @db.Uuid
+  date          DateTime         @db.Date
+  type          String // SIN_MARCAS | SIN_MARCA_ENTRADA | SIN_MARCA_SALIDA | JORNADA_INCOMPLETA
+  entry         String?
+  exit          String?
+  owedMinutes   Int
+  status        String           @default("PENDIENTE") // PENDIENTE | JUSTIFICADA | APROBADA | RECHAZADA | ANULADA
+  reason        String?
+  justification String?
+  justifiedAt   DateTime?
+  reviewerId    String?          @db.Uuid
+  reviewedAt    DateTime?
+  reviewNote    String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  period        AttendancePeriod @relation(fields: [periodId], references: [id])
+  user          User             @relation("AttendanceEmployee", fields: [userId], references: [id])
+
+  @@unique([periodId, userId, date])
+  @@index([userId, status])
 }

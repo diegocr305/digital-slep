@@ -1,6 +1,9 @@
 # ClaveÚnica: pruebas en sandbox y evidencias para certificación
 
-Fuente: Manual de Integración ClaveÚnica v6.6 (`../../manuales/claveunica/manual-integracion-claveunica.pdf`), secciones 3 y 4, y Lineamientos Botón ClaveÚnica (`lineamientos-boton-oficial.pdf`).
+Fuente: Guía Técnica de Integración v8 (`../../manuales/claveunica/guia_tecnica_integracion_v8.pdf`; la v6.6 queda como histórico), secciones 3 y 4, y Lineamientos Botón ClaveÚnica (`lineamientos-boton-oficial.pdf`).
+
+> Los números de línea de la sección 3 pueden estar desfasados. Usar docs/certificacion-claveunica/INFORME_CUMPLIMIENTO.md y regenerar las capturas con 
+ode tools/certificacion/generar-evidencias.cjs.
 
 ## 1. Cargar las credenciales de prueba
 
@@ -86,6 +89,6 @@ Las pruebas automatizadas que respaldan cada fila están en `apps/api/test/clave
 2. **Desplegar en producción**: el manual exige que la revisión se haga sobre el ambiente productivo publicado. No acepta ambientes de desarrollo, QA ni sitios incompletos. Si el sitio no es accesible desde internet, se coordina por videollamada y el contacto administrativo debe estar presente.
 3. **Configurar las credenciales de producción** (`CLAVEUNICA_ENV=production`). Hasta la certificación, el login mostrará "La institución no está habilitada en ClaveÚnica"; es el comportamiento esperado.
 4. **Solicitar la certificación** desde el mismo trámite de CeroFilas con el que se pidieron las credenciales. Indicar el `client_id` de producción, la URL donde está el botón y adjuntar las capturas de la sección 3.
-5. **Plazo**: 9 días hábiles desde el ingreso del ticket. Las observaciones se responden por la Mesa de Servicio.
+5. **Plazo**: 6 días hábiles (guía v8) desde el ingreso del ticket. Las observaciones se responden por la Mesa de Servicio.
 
 Requisitos previos de infraestructura (pendientes): DNS y TLS de `digital.slepvalparaiso.gob.cl`, Nginx que enrute `/auth` y `/api` a la API bajo el mismo origen, base de datos de producción con la migración `user_sessions` y usuarios habilitados cargados.

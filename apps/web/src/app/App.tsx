@@ -10,6 +10,8 @@ import { AssetsPage } from '../features/assets/AssetsPage';
 import { InventoryImportPage } from '../features/assets/InventoryImportPage';
 import { RecoveryPage } from '../features/assets/RecoveryPage';
 import { AuthProvider, LoginPage, RequireAuth, useMe } from '../features/auth/auth';
+import { AttendanceGdpPage } from '../features/attendance/AttendanceGdpPage';
+import { AttendancePage } from '../features/attendance/AttendancePage';
 import { HomePage } from '../features/home/HomePage';
 import { NewTicketPage } from '../features/tickets/NewTicketPage';
 import { TicketAdminPage } from '../features/tickets/TicketAdminPage';
@@ -108,6 +110,8 @@ export function App() {
               <Route path="/planificacion/cargar-convenios" element={<AdpImportPage />} />
               <Route path="/planificacion/accesos" element={<GrantsPage />} />
               <Route path="/planificacion/:code" element={<InstrumentPending />} />
+              <Route path="/asistencia" element={<AttendancePage />} />
+              <Route path="/asistencia/gdp" element={<AttendanceGdpPage />} />
               <Route path="/mesa-ayuda" element={<TicketsPage />} />
               <Route path="/mesa-ayuda/nueva" element={<NewTicketPage />} />
               <Route path="/mesa-ayuda/administrar" element={<TicketAdminPage />} />

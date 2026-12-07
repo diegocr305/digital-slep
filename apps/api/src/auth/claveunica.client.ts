@@ -1,6 +1,6 @@
 /**
  * Cliente ClaveÚnica (OpenID Connect, Authorization Code Flow).
- * Referencia: Manual de Integración ClaveÚnica v6.6, secciones 3 (pasos 1 a 7) y 4 (certificación).
+ * Referencia: Guía Técnica de Integración a ClaveÚnica v8, secciones 3 (pasos 1 a 7) y 4 (certificación).
  *
  * - Las URLs son constantes del servicio oficial; NO se configuran por entorno
  *   (requisito: "todos los endpoints ... empiecen con accounts.claveunica.gob.cl").

@@ -10,6 +10,8 @@ import { pgPoolConfig } from './config/pg-pool';
 declare module 'express-session' {
   interface SessionData {
     oidcState?: string;
+    /** Momento (ms) en que se emitió el state: el intento de ingreso vence a los 10 minutos. */
+    oidcStateAt?: number;
     userId?: string;
     run?: string;
     /** Momento (ms) de la última autenticación: respalda la firma electrónica simple. */
