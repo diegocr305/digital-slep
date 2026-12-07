@@ -591,15 +591,16 @@ model AdpVerifier {
 
 /// Archivo de respaldo guardado en el almacenamiento de la plataforma (nunca una URL pÃºblica).
 model EvidenceFile {
-  id           String      @id @default(uuid()) @db.Uuid
-  key          String      @unique
-  filename     String
-  contentType  String
-  size         Int
-  sha256       String
-  uploadedById String      @db.Uuid
-  createdAt    DateTime    @default(now())
-  records      AdpRecord[]
+  id                String             @id @default(uuid()) @db.Uuid
+  key               String             @unique
+  filename          String
+  contentType       String
+  size              Int
+  sha256            String
+  uploadedById      String             @db.Uuid
+  createdAt         DateTime           @default(now())
+  records           AdpRecord[]
+  monitoringReports MonitoringReport[]
 }
 
 /// Registro inmutable de ADP EE. El vigente es el Ãºltimo por convenio, aÃ±o, tipo y medio.
@@ -779,4 +780,84 @@ model AttendanceIncidence {
 
   @@unique([periodId, userId, date])
   @@index([userId, status])
+}
+
+// ---------- Monitoreo de indicadores (FH, PAL, PEL, CDC, ADP II) ----------
+/// Un instrumento cargado: un año (FH, PAL, CDC), un período (PEL) o un convenio (ADP II).
+model MonitoringPlan {
+  id         String                @id @default(uuid()) @db.Uuid
+  instrument String // FH | PAL | PEL | CDC | ADP_II | PMG | CGE
+  code       String                @unique // FH-2027, PAL-2027, PEL-2021-2027, CDC-2027, ADP2-SGDP-2026-2029
+  title      String
+  periodFrom DateTime              @db.Date
+  periodTo   DateTime              @db.Date
+  /// MENSUAL | MONITOREOS | ANUAL | HITOS
+  cadence    String
+  /// [{ key, label, due? }]: los cortes de monitoreo del plan
+  periods    Json
+  status     String                @default("VIGENTE") // VIGENTE | BORRADOR | CERRADO
+  owner      String? // ADP II: directivo/a del convenio
+  meta       Json? // fuentes, resolución, cronograma
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+  indicators MonitoringIndicator[]
+
+  @@index([instrument])
+}
+
+model MonitoringIndicator {
+  id               String             @id @default(uuid()) @db.Uuid
+  planId           String             @db.Uuid
+  code             String
+  position         Int
+  group            String? // PEL: OE | LE; CDC: equipo
+  objective        String?
+  name             String
+  shortName        String?
+  formula          String?
+  /// % | M$ | texto ; kind = percent | variation | ratio | literal
+  unit             String?
+  kind             String             @default("percent")
+  goal             String?
+  goalValue        Decimal?           @db.Decimal(14, 4)
+  weight           Decimal?           @db.Decimal(6, 2)
+  responsibleUnit  String?
+  numeratorLabel   String?
+  denominatorLabel String?
+  verification     String?
+  notes            String?
+  extra            Json?
+  plan             MonitoringPlan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  reports          MonitoringReport[]
+
+  @@unique([planId, code])
+}
+
+/// Reporte inmutable de un indicador en un corte. Un nuevo reporte del mismo corte reemplaza al anterior (previousId).
+model MonitoringReport {
+  id          String              @id @default(uuid()) @db.Uuid
+  indicatorId String              @db.Uuid
+  periodKey   String
+  numerator   Decimal?            @db.Decimal(18, 4)
+  denominator Decimal?            @db.Decimal(18, 4)
+  result      Decimal?            @db.Decimal(18, 4)
+  resultText  String?
+  /// REPORTADO | VALIDADO | OBSERVADO | HISTORICO
+  status      String              @default("REPORTADO")
+  /// Estado original informado (antecedentes históricos), p. ej. «Reportado con observación»
+  statusText  String?
+  comment     String?
+  source      String              @default("plataforma") // plataforma | historico
+  sourceRef   String?
+  evidenceId  String?             @db.Uuid
+  authorId    String?             @db.Uuid
+  previousId  String?             @db.Uuid
+  reviewerId  String?             @db.Uuid
+  reviewedAt  DateTime?
+  reviewNote  String?
+  createdAt   DateTime            @default(now())
+  indicator   MonitoringIndicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+  evidence    EvidenceFile?       @relation(fields: [evidenceId], references: [id])
+
+  @@index([indicatorId, periodKey])
 }

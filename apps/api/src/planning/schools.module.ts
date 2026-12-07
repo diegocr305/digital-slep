@@ -154,13 +154,16 @@ export class GrantsService {
 
 @Controller('api/v1/planning')
 export class PlanningController {
-  constructor(private readonly schools: SchoolsService, private readonly grants: GrantsService, private readonly access: PlanningAccess) {}
+  constructor(private readonly schools: SchoolsService, private readonly grants: GrantsService, private readonly access: PlanningAccess, private readonly prisma: PrismaService) {}
 
   /** Qué ve la persona en la portada: si administra y qué instrumentos puede abrir. */
   @Get('me')
   async me(@CurrentUser() u: AuthUser) {
     const instruments = await this.access.visibleInstruments(u);
-    return { admin: await this.access.isAdmin(u), instruments: instruments.map((i) => ({ code: i, label: INSTRUMENT_LABEL[i as keyof typeof INSTRUMENT_LABEL] })) };
+    // Instrumentos con datos cargados: los demás se muestran «en construcción».
+    const loaded = new Set((await this.prisma.monitoringPlan.findMany({ select: { instrument: true }, distinct: ['instrument'] })).map((p) => p.instrument));
+    if (await this.prisma.adpAgreement.count()) loaded.add('ADP_EE');
+    return { admin: await this.access.isAdmin(u), instruments: instruments.map((i) => ({ code: i, label: INSTRUMENT_LABEL[i as keyof typeof INSTRUMENT_LABEL], loaded: loaded.has(i) })) };
   }
 
   @Get('schools') listSchools(@CurrentUser() u: AuthUser, @Query('query') query?: string) { return this.schools.list(u, query); }

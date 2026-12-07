@@ -113,3 +113,43 @@ Pendiente:
 - Alertas de plazos por correo (falta el buzón).
 - ADP II, FH, PAL, PEL, CDC, PMG y CGE.
 - Asociar al director de cada convenio con su ficha de funcionario (hoy el convenio guarda el nombre).
+
+## 7. Estado al 07-12-2026: módulo listo para usar
+
+| Instrumento | Qué está cargado | Monitoreo |
+|---|---|---|
+| ADP EE | 32 convenios, 335 indicadores, 794 medios de verificación; 66 establecimientos con su director | Medios con respaldo, bitácora UATP, evaluación de comisión, memo |
+| ADP II | Convenio SGDP 2026-2029 (5 indicadores, ponderaciones, metas por año) | 6 hitos: revisión a 6 meses y evaluación anual de cada año |
+| FH 2027 | 7 indicadores DIPRES con notas técnicas y fórmulas | Mensual (12 cortes) |
+| PAL 2027 | 8 acciones con ficha completa | 3 monitoreos (marzo, julio, diciembre) |
+| PEL 2021-2027 | 83 compromisos y 498 antecedentes 2021-2026 con estado, resultado y fuente | Anual |
+| CDC 2027 | 9 indicadores con ponderación por equipo | Mensual (12 cortes) |
+| PMG, CGE | Sin matriz | «En construcción» |
+
+Cómo funciona el monitoreo (FH, PAL, PEL, CDC, ADP II):
+- Cada indicador tiene su ficha: fórmula, meta, ponderación, unidad responsable, medios de verificación, notas técnicas y antecedentes.
+- **Reporta** (perfil «reporta» del instrumento, por indicador o «*»): numerador y denominador, o resultado en texto, avance, y respaldo en la plataforma. El resultado se calcula según el tipo: porcentaje, variación porcentual (FH 1-3) o razón (FH 6-7, M$).
+- **Revisa** (perfil «revisa», administración del instrumento o de Planificación): valida u observa. La observación llega por correo a quien reportó; quien reporta corrige con un registro nuevo, y el anterior queda en el historial.
+- **Matriz en Excel** por instrumento: estado y resultado vigente de cada indicador en cada corte.
+
+## 8. Carga masiva
+
+Desde la pantalla: Planificación > Administración del módulo:
+1. **Establecimientos y directores** (CSV del directorio).
+2. **Cargar convenios ADP EE** (Base_Convenios_ADP_EE.xlsx).
+3. **Cargar catálogos FH, PAL, PEL, CDC y ADP II** (Recursos_Monitoreo_*.json del aplicativo anterior, la versión más reciente).
+
+O de una vez en el servidor (copiar los tres archivos a una carpeta, por ejemplo `/opt/slep-digital/cargas/plani`, que es la carpeta del ejemplo):
+```
+sudo bash -c 'cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.qa) docker compose -f infra/compose/docker-compose.yml run --rm --no-deps -v /opt/slep-digital/cargas/plani:/cargas:ro api-qa node dist/scripts/planificacion-carga.js /cargas <RUN de quien carga>'
+```
+Primero muestra la vista previa; agregue `--aplicar` al final para guardar. Es idempotente: se puede repetir.
+
+## 9. Pendiente para terminar
+
+- **Asignar quién reporta y quién revisa** cada indicador (Planificación > Accesos por instrumento). Sin esto, solo la administración ve y registra.
+- **Matrices de PMG y CGE**, cuando existan.
+- **Aclaraciones del propio catálogo**: PAL2027-04 (universo de establecimientos) y PAL2027-05 (meta «Diagnóstico inicial» frente a 100 %); la corrección del convenio ADP II remitida el 01-12-2026, pendiente de formalizar (se cargó el convenio firmado).
+- **Datos del directorio**: el RBD 1541 aparece dos veces con datos distintos; un celular de 8 dígitos (Escuela Pacífico).
+- **ADP EE**: 22 indicadores sin metas y 6 convenios con ponderaciones que no suman 100 % (vienen así en la base).
+- Opcional: ficha imprimible por convenio ADP EE y alertas de plazo por hito (hoy se avisa al reportar y al observar).

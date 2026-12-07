@@ -15,7 +15,7 @@ describe('Portada de Planificación', () => {
     mockApi({ '/api/v1/me': ME, '/api/v1/planning/me': { admin: true, instruments: ALL } });
     renderApp(<PlanningHome />);
     expect(await screen.findByRole('link', { name: /^ADP EE/ })).toHaveAttribute('href', '/planificacion/adp-ee');
-    expect(screen.getByRole('link', { name: /CDC/ })).toHaveAttribute('href', '/planificacion/cdc');
+    expect(screen.getByRole('link', { name: /^CDC/ })).toHaveAttribute('href', '/planificacion/cdc');
     expect(screen.getByRole('link', { name: /Accesos por instrumento/ })).toBeInTheDocument();
     expect(screen.getAllByText('En construcción').length).toBeGreaterThan(5);
   });
@@ -23,7 +23,7 @@ describe('Portada de Planificación', () => {
     mockApi({ '/api/v1/me': ME, '/api/v1/planning/me': { admin: false, instruments: [{ code: 'ADP_EE', label: 'ADP EE' }] } });
     renderApp(<PlanningHome />);
     expect(await screen.findByRole('link', { name: /ADP EE/ })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /CDC/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^CDC/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Accesos por instrumento/ })).not.toBeInTheDocument();
   });
   it('sin acceso muestra un aviso', async () => {
@@ -33,9 +33,9 @@ describe('Portada de Planificación', () => {
   });
   it('un instrumento sin matriz muestra la página en construcción', async () => {
     mockApi({ '/api/v1/me': ME });
-    renderApp(<InstrumentPending />, { path: '/planificacion/:code', route: '/planificacion/cdc' });
+    renderApp(<InstrumentPending />, { path: '/planificacion/:code', route: '/planificacion/pmg' });
     expect(await screen.findByText('En construcción')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'CDC' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'PMG' })).toBeInTheDocument();
   });
 });
 

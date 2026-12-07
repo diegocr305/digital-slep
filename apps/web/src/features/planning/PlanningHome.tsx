@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Card, EmptyState, LinkButton, PageTitle } from '../../components/ui';
+import { MONITORED_ROUTES, MonitoringPage } from './MonitoringPage';
 import { api } from '../../lib/api';
 
-export interface PlanningMe { admin: boolean; instruments: { code: string; label: string }[] }
+export interface PlanningMe { admin: boolean; instruments: { code: string; label: string; loaded?: boolean }[] }
 export const usePlanningMe = (enabled = true) => useQuery({ queryKey: ['planning', 'me'], queryFn: () => api<PlanningMe>('/planning/me'), retry: false, enabled });
 
 const GROUPS: { title: string; items: { code: string; short: string; text: string; to?: string }[] }[] = [
@@ -29,6 +30,7 @@ export function PlanningHome() {
   if (q.isError || !q.data) return <Alert tone="warning">No tiene acceso al módulo de Planificación y Control de Gestión. Solicítelo a la administración.</Alert>;
   const { admin, instruments } = q.data;
   const allowed = new Set(instruments.map((i) => i.code));
+  const loaded = new Set(instruments.filter((i) => i.loaded).map((i) => i.code));
   return (
     <>
       <Breadcrumb items={[{ label: 'Planificación y Control de Gestión' }]} />
@@ -38,6 +40,7 @@ export function PlanningHome() {
           <div className="flex flex-wrap gap-2">
             <LinkButton to="/planificacion/establecimientos" variant="secondary">Establecimientos y directores</LinkButton>
             <LinkButton to="/planificacion/cargar-convenios" variant="secondary">Cargar convenios ADP EE</LinkButton>
+            <LinkButton to="/planificacion/cargar-catalogos" variant="secondary">Cargar catálogos FH, PAL, PEL, CDC y ADP II</LinkButton>
             <LinkButton to="/planificacion/accesos" variant="secondary">Accesos por instrumento</LinkButton>
           </div>
         </Card>
@@ -54,7 +57,7 @@ export function PlanningHome() {
                   <Link to={i.to ?? `/planificacion/${i.code.toLowerCase()}`} className="block rounded border border-[var(--color-border)] bg-white p-4 hover:shadow">
                     <span className="block text-2xl font-bold text-[var(--color-ink)]">{i.short}</span>
                     <span className="text-[var(--color-muted)]">{i.text}</span>
-                    {!i.to && <span className="mt-1 block text-sm text-[var(--color-muted)]">En construcción</span>}
+                    {!i.to && !loaded.has(i.code) && <span className="mt-1 block text-sm text-[var(--color-muted)]">En construcción</span>}
                   </Link>
                 </li>
               ))}
@@ -67,9 +70,11 @@ export function PlanningHome() {
   );
 }
 
-/** Instrumentos cuya matriz aún no se incorpora. */
+/** Instrumentos de Planificación: los de monitoreo de indicadores abren su pantalla; el resto, «en construcción». */
 export function InstrumentPending() {
-  const { code } = useParams();
+  const { code = '' } = useParams();
+  const instrument = MONITORED_ROUTES[code];
+  if (instrument) return <MonitoringPage instrument={instrument} />;
   const label = GROUPS.flatMap((g) => g.items).find((i) => i.code.toLowerCase() === code)?.short ?? 'Instrumento';
   return (
     <>

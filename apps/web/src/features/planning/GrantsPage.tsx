@@ -56,7 +56,7 @@ export function GrantsPage() {
               <SelectField label="Perfil" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
                 {roles.map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
               </SelectField>
-              {f.role !== 'administrador' && <FormField label="Alcance (RBD separados por coma, o * para todos)" value={f.resources} onChange={(e) => setF({ ...f, resources: e.target.value })} />}
+              {f.role !== 'administrador' && <FormField label={f.instrument === 'ADP_EE' ? 'Alcance (RBD separados por coma, o * para todos)' : 'Alcance (códigos de indicador separados por coma, p. ej. FH2027-01, o * para todos)'} value={f.resources} onChange={(e) => setF({ ...f, resources: e.target.value })} />}
               {f.role === 'comision' && (
                 <>
                   <FormField label="Resolución que designa la comisión" value={f.refNumber} onChange={(e) => setF({ ...f, refNumber: e.target.value })} required />

@@ -45,7 +45,8 @@ beforeEach(async () => {
 describe('Menú según el catálogo', () => {
   it('cada perfil ve lo suyo', async () => {
     const f = await codes(FUNC);
-    expect(f).toEqual(expect.arrayContaining(['inicio', 'permisos', 'movimientos', 'mesa_ayuda']));
+    expect(f).toEqual(expect.arrayContaining(['inicio', 'permisos', 'asistencia', 'mesa_ayuda']));
+    expect(f).not.toContain('movimientos'); // las actas las ve TI; el funcionario solo cuando debe firmar (pendientes)
     expect(f).not.toEqual(expect.arrayContaining(['activos']));
     expect(f).not.toContain('modulos');
     const t = await codes(TI);
