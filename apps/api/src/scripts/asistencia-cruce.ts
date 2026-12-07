@@ -22,5 +22,7 @@ console.log(`Sin jefatura directa (solo GDP podrá autorizar): ${noBoss.length}.
 for (const x of noBoss) console.log(`  - ${x.e.name} · ${people.get(x.e.run!)?.position ?? ''}`);
 const inactive = book.employees.filter((e) => e.run && people.has(e.run) && !people.get(e.run)!.active);
 console.log(`En el libro pero inactivos en funcionarios: ${inactive.length}.`);
+for (const e of inactive) console.log(`  - ${e.name} · ${e.department} · ${detectIncidences(e).length} día(s) por justificar`);
 const absent = plan.people.filter((p) => p.active && !book.employees.some((e) => e.run === p.run));
 console.log(`Activos en funcionarios que no aparecen en el libro: ${absent.length}.`);
+for (const a of absent) console.log(`  - ${a.fullName} · ${a.position ?? 'sin cargo'} · ${a.unitCode ?? 'sin unidad'}`);
