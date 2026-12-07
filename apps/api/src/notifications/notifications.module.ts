@@ -9,6 +9,7 @@ import { PermitsModule } from '../permits/permits.module';
 import { PermitsService } from '../permits/permits.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TicketsModule, TicketsService } from '../tickets/tickets.module';
+import { MonitoringModule, MonitoringService } from '../planning/monitoring.module';
 import { sendMail } from './mailer';
 import { Notice, NotifyService } from './notify.service';
 
@@ -24,7 +25,7 @@ export class PendingService {
   constructor(
     private readonly prisma: PrismaService, private readonly modules: ModuleAccessService, private readonly permits: PermitsService,
     private readonly attendance: AttendanceService, private readonly tickets: TicketsService, private readonly recovery: RecoveryService,
-    private readonly notify: NotifyService,
+    private readonly notify: NotifyService, private readonly monitoring: MonitoringService,
   ) {}
 
   /** Cada fuente se calcula por separado: si una falla, las demás se informan igual. */
@@ -67,6 +68,11 @@ export class PendingService {
       const r = await this.safe('recuperacion', () => this.recovery.summary(), { open: 0, overdue: 0 });
       if (r.open) items.push({ code: 'recuperacion', label: `Equipos por recuperar de personas desvinculadas${r.overdue ? ` (${r.overdue} vencidos)` : ''}`, count: r.open, to: '/equipamiento/recuperacion' });
     }
+    // Planificación: indicadores por reportar, observados por corregir y reportes por revisar.
+    const m = await this.safe('monitoreo', () => this.monitoring.pendingFor(u), { toReport: [], observed: [], toReview: [] } as Awaited<ReturnType<MonitoringService['pendingFor']>>);
+    if (m.toReport.length) items.push({ code: 'monitoreo_reportar', label: 'Indicadores de planificación por reportar', count: m.toReport.length, to: m.toReport[0].to, entries: m.toReport.slice(0, 10) });
+    if (m.observed.length) items.push({ code: 'monitoreo_observado', label: 'Reportes de indicadores observados por corregir', count: m.observed.length, to: m.observed[0].to, entries: m.observed.slice(0, 10) });
+    if (m.toReview.length) items.push({ code: 'monitoreo_revisar', label: 'Reportes de indicadores por revisar', count: m.toReview.length, to: m.toReview[0].to, entries: m.toReview.slice(0, 10) });
     return { total: items.reduce((n, i) => n + i.count, 0), items };
   }
 
@@ -222,5 +228,5 @@ export class MailPreviewController {
   }
 }
 
-@Module({ imports: [PermitsModule, AttendanceModule, TicketsModule], controllers: [PendingController, MailPreviewController], providers: [PendingService], exports: [PendingService] })
+@Module({ imports: [PermitsModule, AttendanceModule, TicketsModule, MonitoringModule], controllers: [PendingController, MailPreviewController], providers: [PendingService], exports: [PendingService] })
 export class NotificationsModule {}

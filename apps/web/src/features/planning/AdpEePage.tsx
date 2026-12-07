@@ -1,16 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
-import { api, downloadEvidence, errorMessage, postForm } from '../../lib/api';
+import { api, downloadEvidence, downloadFile, errorMessage, postForm } from '../../lib/api';
 
 interface Agreement { id: string; rbd: string; school: string; director: string; startYear: number; startDate: string; endDate: string; status: string }
 interface Rec { id: string; type: string; verifierId: string | null; data: Record<string, string | boolean | null>; author: string; at: string; evidence: { id: string; filename: string; size: number } | null }
 interface Verifier { id: string; number: number; medium: string; technicalNote: string | null; provisions: string | null; current: Rec | null }
-interface Indicator { id: string; position: number; area: string; objective: string; name: string; formula: string | null; goal: string | null; weight: number | null; weightRaw: string | null; assumptions: string | null; verifiers: Verifier[] }
+interface Indicator { id: string; position: number; area: string; objective: string; name: string; formula: string | null; goals: string[]; goal: string | null; weight: number | null; weightRaw: string | null; assumptions: string | null; verifiers: Verifier[] }
 interface Detail {
   id: string; rbd: string; school: string; director: string; currentDirector: string | null; startDate: string; endDate: string; status: string; statusNote: string | null;
   years: number[]; year: number; managementYear: number; abilities: { writeMedia: boolean; writeAccompaniment: boolean; evaluate: boolean };
   indicators: Indicator[]; accompaniment: Rec[]; commission: Rec | null; history: Rec[];
+  canEditIndicators?: boolean; quality?: { issues: string[]; weightSum: number | null };
 }
 const fmt = (d: string) => new Date(d).toLocaleDateString('es-CL', { timeZone: 'UTC' });
 const fmtTime = (d: string) => new Date(d).toLocaleString('es-CL');
@@ -99,11 +100,39 @@ function CommissionForm({ agreementId, year, current, onSaved }: { agreementId: 
   );
 }
 
+/** Corrección de metas por año y ponderación (solo administración, queda auditada con su respaldo). */
+function IndicatorEditor({ agreementId, i, onSaved }: { agreementId: string; i: Indicator; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [goals, setGoals] = useState(() => [...i.goals, '', '', '', '', ''].slice(0, 5));
+  const [weight, setWeight] = useState(i.weight == null ? '' : String(Math.round(i.weight * 10000) / 100));
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => api(`/planning/adp-ee/agreements/${agreementId}/indicators/${i.id}`, { method: 'POST', json: { goals, weight: weight.trim() === '' ? null : Number(weight.replace(',', '.')), reason } }),
+    onSuccess: () => { setError(null); setOpen(false); setReason(''); onSaved(); },
+    onError: (e) => setError(errorMessage(e)),
+  });
+  if (!open) return <div className="mt-2"><Button type="button" variant="secondary" onClick={() => setOpen(true)} aria-label={`Corregir metas del indicador ${i.position}`}>Corregir metas y ponderación</Button></div>;
+  return (
+    <form className="mt-3 grid gap-2 rounded border p-3 md:grid-cols-3" onSubmit={(e) => { e.preventDefault(); setError(null); save.mutate(); }} aria-label={`Corregir indicador ${i.position}`}>
+      {goals.map((g, k) => <FormField key={k} label={`Meta año ${k + 1}`} value={g} onChange={(e) => setGoals(goals.map((x, j) => (j === k ? e.target.value : x)))} />)}
+      <FormField label="Ponderación (%)" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
+      <div className="md:col-span-3"><TextAreaField label="Respaldo de la corrección" value={reason} onChange={(e) => setReason(e.target.value)} required minLength={10} hint="Por ejemplo: «convenio firmado, página 4». Queda registrado en la auditoría con el valor anterior." /></div>
+      <div className="flex gap-2 md:col-span-3">
+        <Button type="submit" disabled={save.isPending}>Guardar corrección</Button>
+        <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
+      </div>
+      {error && <div className="md:col-span-3"><Alert tone="danger">{error}</Alert></div>}
+    </form>
+  );
+}
+
 export function AdpEePage() {
   const qc = useQueryClient();
   const [id, setId] = useState('');
   const [year, setYear] = useState<number | undefined>();
   const [tab, setTab] = useState<Tab>('indicadores');
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const list = useQuery({ queryKey: ['planning', 'adp-ee', 'list'], queryFn: () => api<Agreement[]>('/planning/adp-ee/agreements'), retry: false });
   const detail = useQuery({
     queryKey: ['planning', 'adp-ee', id, year], enabled: !!id,
@@ -140,6 +169,17 @@ export function AdpEePage() {
             <div className="mt-3 max-w-xs">
               <SelectField label="Año de consulta" value={d.year} onChange={(e) => setYear(Number(e.target.value))}>{d.years.map((y) => <option key={y} value={y}>{y}</option>)}</SelectField>
             </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" onClick={() => downloadFile(`/api/v1/planning/adp-ee/agreements/${d.id}/ficha?year=${d.year}`, `ficha-adp-${d.rbd}-${d.year}.pdf`).catch((e) => setDownloadError(errorMessage(e)))}>Imprimir ficha de revisión (PDF)</Button>
+              <Button type="button" variant="secondary" onClick={() => downloadFile(`/api/v1/planning/adp-ee/agreements/${d.id}/export`, `historial-adp-${d.rbd}.csv`).catch((e) => setDownloadError(errorMessage(e)))}>Descargar historial (Excel)</Button>
+            </div>
+            {downloadError && <Alert tone="danger" onClose={() => setDownloadError(null)}>{downloadError}</Alert>}
+            {d.canEditIndicators && !!d.quality?.issues.length && (
+              <Alert tone="warning" title="Observaciones de la carga">
+                <ul className="list-disc pl-5">{d.quality.issues.map((x) => <li key={x}>{x}</li>)}</ul>
+                Corrija cada indicador con «Corregir metas y ponderación», indicando el respaldo.
+              </Alert>
+            )}
           </Card>
           <Tabs label="Secciones del convenio" tabs={TABS} value={tab} onChange={setTab} />
           {tab === 'indicadores' && d.indicators.map((i) => (
@@ -148,6 +188,7 @@ export function AdpEePage() {
               <p className="mt-1"><strong>Objetivo:</strong> {i.objective}</p>
               {i.formula && <p><strong>Fórmula:</strong> {i.formula}</p>}
               <p><strong>Meta del año {d.managementYear}:</strong> {i.goal || 'sin meta definida'}</p>
+              {d.canEditIndicators && <IndicatorEditor key={`${i.id}-${i.goals.join('|')}-${i.weight}`} agreementId={d.id} i={i} onSaved={refresh} />}
               <ul>{i.verifiers.map((v) => <VerifierRow key={`${v.id}-${v.current?.id ?? 'x'}`} agreementId={d.id} year={d.year} v={v} canWrite={d.abilities.writeMedia && d.status !== 'CERRADO'} onSaved={refresh} />)}</ul>
             </Card>
           ))}

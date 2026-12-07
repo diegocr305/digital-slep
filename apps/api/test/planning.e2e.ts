@@ -225,3 +225,80 @@ describe('ADP EE', () => {
     });
   });
 });
+
+describe('Mantenedor editable y accesos con buscador', () => {
+  beforeEach(async () => { await importSchools(CLAUDIA, false); });
+  const school = async (rbd: string) => prisma.school.findUniqueOrThrow({ where: { rbd }, include: { directors: { include: { user: true }, orderBy: { startedAt: 'asc' } } } });
+
+  it('los directores del directorio quedan sin acceso a la plataforma', async () => {
+    const d = await prisma.user.findUniqueOrThrow({ where: { run: DIR1 } });
+    expect(d).toMatchObject({ active: false, source: 'directorio' });
+  });
+  it('corrige datos del establecimiento y queda en la auditoría', async () => {
+    const s = await school('1533');
+    expect((await http().post(`/api/v1/planning/schools/${s.id}`).set(as(COORD)).send({ address: 'Nueva 123' })).status).toBe(403);
+    expect((await http().post(`/api/v1/planning/schools/${s.id}`).set(as(CLAUDIA)).send({ address: 'Nueva 123', name: 'Escuela Alemania' })).status).toBe(200);
+    expect((await school('1533')).address).toBe('Nueva 123');
+    expect(await prisma.auditEvent.count({ where: { action: 'planning.school.update' } })).toBe(1);
+  });
+  it('cambia el director (el anterior queda en el historial) y corrige el celular', async () => {
+    const s = await school('1511');
+    const post = (body: object) => http().post(`/api/v1/planning/schools/${s.id}/director`).set(as(CLAUDIA)).send(body);
+    expect((await post({ phone: '12345' })).status).toBe(400);
+    expect((await post({ phone: '987654321' })).status).toBe(200);
+    expect((await school('1511')).directors[0].phone).toBe('987654321');
+    expect((await post({ run: run(62000099) })).status).toBe(400); // no existe y falta el nombre
+    expect((await post({ run: run(62000099), name: 'Nueva Directora Ejemplo', startedAt: '2026-12-01' })).status).toBe(200);
+    const after = await school('1511');
+    expect(after.directors).toHaveLength(2);
+    expect(after.directors.filter((d) => !d.endedAt).map((d) => d.user.fullName)).toEqual(['Nueva Directora Ejemplo']);
+  });
+  it('buscador de personas y opciones de alcance por instrumento', async () => {
+    expect((await http().get('/api/v1/planning/people?query=Coord').set(as(COORD))).status).toBe(403);
+    const found = (await http().get('/api/v1/planning/people?query=coordinación uatp').set(as(CLAUDIA))).body;
+    expect(found.map((p: { name: string }) => p.name)).toEqual(['Coordinación UATP']);
+    expect(found[0].run).toMatch(/^\*\*\*/);
+    await importAgreements(CLAUDIA, false);
+    const opts = (await http().get('/api/v1/planning/grants/options?instrument=ADP_EE').set(as(CLAUDIA))).body;
+    expect(opts.map((o: { id: string }) => o.id).sort()).toEqual(['1511', '1533']);
+    const otro = await prisma.user.findUniqueOrThrow({ where: { run: OTRO } });
+    expect((await http().post('/api/v1/planning/grants').set(as(CLAUDIA)).send({ userId: otro.id, instrument: 'ADP_EE', role: 'coordinacion', resources: ['1511'] })).status).toBe(200);
+  });
+});
+
+describe('ADP EE: correcciones, ficha e historial', () => {
+  let a1: string;
+  beforeEach(async () => {
+    await importSchools(CLAUDIA, false);
+    await importAgreements(CLAUDIA, false);
+    a1 = (await prisma.adpAgreement.findFirstOrThrow({ where: { sourceKey: '1511-2022' } })).id;
+  });
+  it('la ficha informa las observaciones de calidad a la administración', async () => {
+    const f = (await http().get(`/api/v1/planning/adp-ee/agreements/${a1}?year=2023`).set(as(CLAUDIA))).body;
+    expect(f.canEditIndicators).toBe(true);
+    expect(f.quality.issues.join(' ')).toMatch(/suman 90 %/);
+    expect((await http().get(`/api/v1/planning/adp-ee/agreements/${a1}?year=2023`).set(as(COORD))).body.canEditIndicators).toBe(false);
+  });
+  it('corrige ponderación y metas con respaldo, solo la administración', async () => {
+    const ind = await prisma.adpIndicator.findFirstOrThrow({ where: { agreementId: a1, name: 'Indicador dos' } });
+    const post = (who: string, body: object) => http().post(`/api/v1/planning/adp-ee/agreements/${a1}/indicators/${ind.id}`).set(as(who)).send(body);
+    expect((await post(COORD, { weight: 40, reason: 'Convenio firmado, página 4' })).status).toBe(403);
+    expect((await post(CLAUDIA, { weight: 40 })).status).toBe(400); // sin respaldo
+    expect((await post(CLAUDIA, { weight: 40, goals: ['A', 'B'], reason: 'Convenio firmado, página 4' })).status).toBe(200);
+    const after = await prisma.adpIndicator.findUniqueOrThrow({ where: { id: ind.id } });
+    expect(Number(after.weight)).toBe(0.4);
+    expect(after.goals).toEqual(['A', 'B', '', '', '']);
+    expect((await http().get(`/api/v1/planning/adp-ee/agreements/${a1}`).set(as(CLAUDIA))).body.quality.issues.join(' ')).not.toMatch(/suman/);
+    const audit = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'planning.adp-ee.indicator.update' } });
+    expect(audit.diff).toMatchObject({ reason: 'Convenio firmado, página 4', before: { weight: 0.3 } });
+  });
+  it('descarga la ficha en PDF y el historial en CSV', async () => {
+    const pdf = await http().get(`/api/v1/planning/adp-ee/agreements/${a1}/ficha?year=2026`).set(as(COORD)).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (x: Buffer) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); });
+    expect(pdf.status).toBe(200);
+    expect((pdf.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
+    const csv = await http().get(`/api/v1/planning/adp-ee/agreements/${a1}/export`).set(as(COORD));
+    expect(csv.status).toBe(200);
+    expect(csv.headers['content-disposition']).toContain('historial-adp-1511-2022.csv');
+    expect((await http().get(`/api/v1/planning/adp-ee/agreements/${a1}/export`).set(as(OTRO))).status).toBe(404);
+  });
+});

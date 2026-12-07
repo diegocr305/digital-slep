@@ -35,7 +35,7 @@ export class SchoolsService {
       },
     });
     return rows.map((s) => ({
-      id: s.id, rbd: s.rbd, name: s.name, active: s.active, agreements: s._count.agreements,
+      id: s.id, rbd: s.rbd, name: s.name, active: s.active, agreements: s._count.agreements, hasAdp: s._count.agreements > 0,
       address: admin ? s.address : null,
       director: s.directors[0] ? { name: s.directors[0].user.fullName, email: admin ? s.directors[0].user.email : null, phone: admin ? s.directors[0].phone : null } : null,
     }));
@@ -81,7 +81,9 @@ export class SchoolsService {
 
   private async setDirector(tx: Tx, schoolId: string, d: { run: string; name: string; email: string | null; phone: string | null }) {
     let user = await tx.user.findUnique({ where: { run: d.run } });
-    if (!user) user = await tx.user.create({ data: { run: d.run, fullName: d.name, email: d.email, position: 'Director/a de establecimiento', source: 'directorio' } });
+    // Los directores que no son funcionarios del Servicio central quedan registrados SIN acceso a la plataforma (active: false).
+    // Si más adelante deben ingresar (por ejemplo, a ver su convenio ADP), TI o la administración los activa en Usuarios.
+    if (!user) user = await tx.user.create({ data: { run: d.run, fullName: d.name, email: d.email, position: 'Director/a de establecimiento', source: 'directorio', active: false } });
     else if (!user.email && d.email) user = await tx.user.update({ where: { id: user.id }, data: { email: d.email } });
     const cur = await tx.schoolDirector.findFirst({ where: { schoolId, endedAt: null } });
     if (cur?.userId === user.id) {
@@ -92,6 +94,54 @@ export class SchoolsService {
     await tx.schoolDirector.create({ data: { schoolId, userId: user.id, phone: d.phone, startedAt: today() } });
   }
 
+  /** Corrige los datos de un establecimiento (nombre, dirección, vigencia). */
+  async updateSchool(user: AuthUser, id: string, raw: unknown) {
+    await this.access.requireAdmin(user);
+    const b = parse(z.object({ name: z.string().trim().min(3).max(200).optional(), address: z.string().trim().max(200).nullable().optional(), active: z.boolean().optional() }), raw);
+    const s = await this.prisma.school.findUnique({ where: { id } });
+    if (!s) throw new NotFoundException();
+    await this.prisma.school.update({ where: { id }, data: b });
+    await this.audit.record({ actorId: user.id, action: 'planning.school.update', entity: 'School', entityId: id, diff: { before: { name: s.name, address: s.address, active: s.active }, after: b } as Prisma.InputJsonValue });
+    return { id };
+  }
+
+  /** Cambia el director vigente (el anterior queda en el historial) o corrige el celular del actual. */
+  async setSchoolDirector(user: AuthUser, id: string, raw: unknown) {
+    await this.access.requireAdmin(user);
+    const b = parse(z.object({
+      userId: z.string().uuid().optional(), run: z.string().trim().optional(), name: z.string().trim().min(5).max(150).optional(),
+      phone: z.string().trim().regex(/^(\+?56)?9\d{8}$/, 'Celular inválido (9 dígitos, empieza con 9)').optional().or(z.literal('')),
+      startedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    }), raw);
+    const school = await this.prisma.school.findUnique({ where: { id } });
+    if (!school) throw new NotFoundException();
+    const phone = b.phone ? b.phone.slice(-9) : null;
+    await this.prisma.$transaction(async (tx) => {
+      const cur = await tx.schoolDirector.findFirst({ where: { schoolId: id, endedAt: null } });
+      let target = b.userId ? await tx.user.findUnique({ where: { id: b.userId } }) : null;
+      if (!target && b.run) {
+        if (!isValidRun(b.run)) throw new BadRequestException('RUN inválido');
+        target = await tx.user.findUnique({ where: { run: normalizeRun(b.run) } });
+        if (!target) {
+          if (!b.name) throw new BadRequestException('La persona no está en la plataforma: indique su nombre completo');
+          target = await tx.user.create({ data: { run: normalizeRun(b.run), fullName: b.name, position: 'Director/a de establecimiento', source: 'directorio', active: false } });
+        }
+      }
+      if (!target) {
+        // Solo celular del director vigente
+        if (!cur) throw new BadRequestException('El establecimiento no tiene director: indique a la persona');
+        await tx.schoolDirector.update({ where: { id: cur.id }, data: { phone } });
+      } else if (cur?.userId === target.id) {
+        await tx.schoolDirector.update({ where: { id: cur.id }, data: { phone: phone ?? cur.phone } });
+      } else {
+        const start = b.startedAt ? new Date(`${b.startedAt}T00:00:00Z`) : today();
+        if (cur) await tx.schoolDirector.update({ where: { id: cur.id }, data: { endedAt: start } });
+        await tx.schoolDirector.create({ data: { schoolId: id, userId: target.id, phone, startedAt: start } });
+      }
+      await this.audit.record({ actorId: user.id, action: 'planning.school.director', entity: 'School', entityId: id, diff: { changed: !!target && cur?.userId !== target.id } }, tx);
+    });
+    return { id };
+  }
   async history(user: AuthUser, id: string) {
     await this.access.requireAdmin(user);
     const s = await this.prisma.school.findUnique({ where: { id }, include: { directors: { orderBy: { startedAt: 'desc' }, include: { user: { select: { fullName: true } } } } } });
@@ -101,7 +151,9 @@ export class SchoolsService {
 }
 
 const grantBody = z.object({
-  run: z.string().trim().min(3),
+  /** La persona se indica por su id (buscador) o por RUN. */
+  userId: z.string().uuid().optional(),
+  run: z.string().trim().min(3).optional(),
   instrument: z.enum(['PLANIFICACION', ...INSTRUMENTS]),
   role: z.string().trim(),
   resources: z.array(z.string().trim().min(1).max(40)).max(200).default([]),
@@ -125,8 +177,10 @@ export class GrantsService {
   async create(user: AuthUser, body: z.infer<typeof grantBody>) {
     await this.access.requireAdmin(user);
     if (!GRANT_ROLES[body.instrument]?.includes(body.role)) throw new BadRequestException('Ese perfil no existe en el instrumento');
-    if (!isValidRun(body.run)) throw new BadRequestException('RUN inválido');
-    const target = await this.prisma.user.findUnique({ where: { run: normalizeRun(body.run) } });
+    if (!body.userId && (!body.run || !isValidRun(body.run))) throw new BadRequestException('Elija a la persona o indique un RUN válido');
+    const target = body.userId
+      ? await this.prisma.user.findUnique({ where: { id: body.userId } })
+      : await this.prisma.user.findUnique({ where: { run: normalizeRun(body.run!) } });
     if (!target || !target.active) throw new NotFoundException('La persona no existe o está inactiva en la plataforma');
     const resources = body.role === 'administrador' ? ['*'] : body.resources;
     if (!resources.length) throw new BadRequestException('Indique los establecimientos o indicadores del perfil, o «*» para todos');
@@ -176,6 +230,39 @@ export class PlanningController {
     await this.access.requireAdmin(u);
     if (!f?.buffer?.length) throw new BadRequestException('Adjunte el archivo CSV del directorio');
     return this.schools.importDirectorio(decodeBook(f.buffer), u, dryRun !== 'false');
+  }
+
+  @Post('schools/:id') @HttpCode(200) updateSchool(@Param('id', ParseUUIDPipe) id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.schools.updateSchool(u, id, b); }
+  @Post('schools/:id/director') @HttpCode(200) setDirector(@Param('id', ParseUUIDPipe) id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.schools.setSchoolDirector(u, id, b); }
+
+  /** Buscador de personas activas para asignar accesos (solo administración de Planificación). */
+  @Get('people')
+  async people(@CurrentUser() u: AuthUser, @Query('query') query?: string) {
+    await this.access.requireAdmin(u);
+    const s = (query ?? '').trim();
+    if (s.length < 2) return [];
+    const words = s.split(/\s+/).slice(0, 4);
+    const rows = await this.prisma.user.findMany({
+      where: { active: true, AND: words.map((w) => ({ OR: [{ fullName: { contains: w, mode: 'insensitive' as const } }, { run: { contains: w.replace(/\./g, '') } }, { email: { contains: w, mode: 'insensitive' as const } }] })) },
+      select: { id: true, fullName: true, position: true, run: true, memberships: { select: { orgUnit: { select: { name: true } } }, take: 1 } }, orderBy: { fullName: 'asc' }, take: 20,
+    });
+    return rows.map((r) => ({ id: r.id, name: r.fullName, position: r.position, unit: r.memberships[0]?.orgUnit.name ?? null, run: maskRun(r.run) }));
+  }
+
+  /** Qué se puede asignar en cada instrumento: establecimientos con convenio (ADP EE) o indicadores cargados. */
+  @Get('grants/options')
+  async grantOptions(@CurrentUser() u: AuthUser, @Query('instrument') instrument?: string) {
+    await this.access.requireAdmin(u);
+    if (instrument === 'ADP_EE') {
+      const s = await this.prisma.school.findMany({ where: { agreements: { some: {} } }, orderBy: { name: 'asc' }, select: { rbd: true, name: true } });
+      return s.map((x) => ({ id: x.rbd, label: `${x.name} (RBD ${x.rbd})`, group: null }));
+    }
+    const ind = await this.prisma.monitoringIndicator.findMany({
+      where: { plan: { instrument: instrument ?? '' } }, orderBy: [{ plan: { code: 'asc' } }, { position: 'asc' }],
+      select: { code: true, name: true, shortName: true, responsibleUnit: true, plan: { select: { code: true } } },
+    });
+    const seen = new Set<string>();
+    return ind.filter((i) => (seen.has(i.code) ? false : (seen.add(i.code), true))).map((i) => ({ id: i.code, label: `${i.code} · ${i.shortName ?? i.name}`, group: i.responsibleUnit ?? i.plan.code }));
   }
 
   @Get('grants') listGrants(@CurrentUser() u: AuthUser) { return this.grants.list(u); }

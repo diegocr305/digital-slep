@@ -260,6 +260,54 @@ export class MonitoringService {
     return { file: r.evidence, data: await this.storage.get(r.evidence.key) };
   }
 
+  /**
+   * Pendientes de monitoreo de una persona, para la campana y el correo diario:
+   * - por reportar: indicadores asignados («reporta») sin reporte en el corte que corresponde ahora
+   *   (mensual: el mes en curso desde el día 20; monitoreos e hitos: desde 15 días antes de la fecha hasta 30 días después; anual: desde noviembre);
+   * - observados: reportes propios observados que aún no se corrigen;
+   * - por revisar: reportes en revisión de los indicadores que revisa (o de todo, si administra Planificación).
+   */
+  async pendingFor(u: AuthUser, now = new Date()) {
+    const grants = await this.prisma.instrumentGrant.findMany({ where: { userId: u.id, instrument: { in: [...MONITORED, 'PLANIFICACION'] } } });
+    const admin = grants.some((g) => g.instrument === 'PLANIFICACION' && g.role === 'administrador');
+    const covers = (instrument: string, code: string, roles: string[]) => grants.some((g) => g.instrument === instrument && roles.includes(g.role) && (g.resources.includes('*') || g.resources.includes(code)));
+    const out = { toReport: [] as { label: string; to: string }[], observed: [] as { label: string; to: string }[], toReview: [] as { label: string; to: string }[] };
+    if (!grants.length) return out;
+    const today = DATE(now);
+    const plans = await this.prisma.monitoringPlan.findMany({ where: { status: 'VIGENTE', instrument: { in: [...MONITORED] } }, include: { indicators: { select: { id: true, code: true, shortName: true, name: true } } } });
+    const link = (p: { id: string; instrument: string }, key: string) => `/planificacion/${p.instrument.toLowerCase()}?plan=${p.id}&corte=${encodeURIComponent(key)}`;
+    for (const p of plans) {
+      const periods = (p.periods as unknown as Period[]) ?? [];
+      const due = periods.filter((x) => {
+        if (p.cadence === 'MENSUAL') return x.key === today.slice(0, 7) && Number(today.slice(8, 10)) >= 20;
+        if (p.cadence === 'ANUAL') return x.key === today.slice(0, 4) && Number(today.slice(5, 7)) >= 11;
+        if (!x.due) return false;
+        const days = (Date.parse(`${x.due}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
+        return days <= 15 && days >= -30;
+      });
+      const mine = p.indicators.filter((i) => covers(p.instrument, i.code, ['reporta']));
+      if (due.length && mine.length) {
+        const reported = await this.prisma.monitoringReport.findMany({ where: { indicatorId: { in: mine.map((i) => i.id) }, periodKey: { in: due.map((x) => x.key) }, source: 'plataforma' }, select: { indicatorId: true, periodKey: true } });
+        const done = new Set(reported.map((r) => `${r.indicatorId}|${r.periodKey}`));
+        for (const x of due) for (const i of mine) if (!done.has(`${i.id}|${x.key}`)) out.toReport.push({ label: `${p.code} · ${i.code} · ${x.label}`, to: link(p, x.key) });
+      }
+    }
+    // Reportes propios observados cuyo último registro sigue observado.
+    const own = await this.prisma.monitoringReport.findMany({ where: { authorId: u.id, status: 'OBSERVADO' }, include: { indicator: { include: { plan: true } } } });
+    for (const r of own) {
+      const latest = await this.prisma.monitoringReport.findFirst({ where: { indicatorId: r.indicatorId, periodKey: r.periodKey, source: 'plataforma' }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      if (latest?.id === r.id) out.observed.push({ label: `${r.indicator.plan.code} · ${r.indicator.code} · ${r.periodKey}`, to: link(r.indicator.plan, r.periodKey) });
+    }
+    // Reportes en revisión que le toca revisar (no los propios).
+    const inReview = await this.prisma.monitoringReport.findMany({ where: { status: 'REPORTADO', authorId: { not: u.id } }, include: { indicator: { include: { plan: true } } } });
+    for (const r of inReview) {
+      if (!admin && !covers(r.indicator.plan.instrument, r.indicator.code, ['revisa', 'administrador'])) continue;
+      const latest = await this.prisma.monitoringReport.findFirst({ where: { indicatorId: r.indicatorId, periodKey: r.periodKey, source: 'plataforma' }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      if (latest?.id === r.id) out.toReview.push({ label: `${r.indicator.plan.code} · ${r.indicator.code} · ${r.periodKey}`, to: link(r.indicator.plan, r.periodKey) });
+    }
+    return out;
+  }
+
   /** Matriz del plan en CSV (para Excel): indicador, corte, estado y resultado vigente de cada corte. */
   async exportCsv(u: AuthUser, planId: string) {
     const { p, visible } = await this.loadPlan(u, planId);

@@ -15,6 +15,7 @@ import { parse } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { planAdpEe } from './etl/adp-ee-etl';
+import { renderAdpFicha } from './adp-ficha.pdf';
 import { PlanningAccess } from './planning-access';
 
 const slugName = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -134,7 +135,70 @@ export class AdpEeService {
       accompaniment: cur.filter((r) => r.type === 'ACOMPANAMIENTO').map(view).reverse(),
       commission: cur.filter((r) => r.type === 'COMISION').map(view)[0] ?? null,
       history: records.map(view).reverse(),
+      canEditIndicators: roles.has('administrador'),
+      quality: this.quality(a.indicators),
     };
+  }
+
+  /** Observaciones de calidad del convenio tal como vino de la base: metas vacías y ponderaciones que no suman 100 %. */
+  private quality(indicators: { position: number; goals: string[]; weight: Prisma.Decimal | null }[]) {
+    const weights = indicators.map((i) => (i.weight == null ? null : Number(i.weight)));
+    const sum = Math.round(weights.reduce<number>((n, w) => n + (w ?? 0), 0) * 10000) / 100;
+    const out: string[] = [];
+    const noGoals = indicators.filter((i) => !i.goals.some((g) => g.trim())).map((i) => i.position);
+    if (noGoals.length) out.push(`Indicador(es) sin metas: ${noGoals.join(', ')}.`);
+    if (weights.every((w) => w == null)) out.push('El convenio no tiene ponderaciones informadas.');
+    else if (Math.abs(sum - 100) > 0.1) out.push(`Las ponderaciones suman ${sum} %, no 100 %.`);
+    return { issues: out, weightSum: weights.some((w) => w != null) ? sum : null };
+  }
+
+  /** Corrige metas por año o ponderación de un indicador (solo administración). Queda en la auditoría con el valor anterior. */
+  async updateIndicator(user: AuthUser, agreementId: string, indicatorId: string, raw: unknown) {
+    const { roles } = await this.load(user, agreementId);
+    if (!roles.has('administrador')) throw new ForbiddenException('Solo la administración corrige metas y ponderaciones');
+    const b = parse(z.object({
+      goals: z.array(z.string().trim().max(500)).max(5).optional(),
+      weight: z.number().min(0).max(100).nullable().optional(),
+      reason: z.string().trim().min(10, 'Indique el respaldo de la corrección (mínimo 10 caracteres, p. ej. «convenio firmado, página 4»)').max(500),
+    }), raw);
+    const ind = await this.prisma.adpIndicator.findFirst({ where: { id: indicatorId, agreementId } });
+    if (!ind) throw new NotFoundException();
+    const data: Prisma.AdpIndicatorUpdateInput = {};
+    if (b.goals) data.goals = [...b.goals, '', '', '', '', ''].slice(0, 5);
+    if (b.weight !== undefined) { data.weight = b.weight == null ? null : Math.round(b.weight * 100) / 10000; data.weightRaw = b.weight == null ? null : `${b.weight}%`; }
+    await this.prisma.adpIndicator.update({ where: { id: indicatorId }, data });
+    await this.audit.record({
+      actorId: user.id, action: 'planning.adp-ee.indicator.update', entity: 'AdpIndicator', entityId: indicatorId,
+      diff: { reason: b.reason, before: { goals: ind.goals, weight: ind.weight == null ? null : Number(ind.weight) }, after: { goals: b.goals ?? null, weight: b.weight ?? null } } as Prisma.InputJsonValue,
+    });
+    return { id: indicatorId };
+  }
+
+  /** Historial completo del convenio (todos los años) en CSV para Excel. */
+  async exportCsv(user: AuthUser, id: string) {
+    const { a } = await this.load(user, id);
+    const records = await this.prisma.adpRecord.findMany({ where: { agreementId: id }, orderBy: [{ year: 'asc' }, { createdAt: 'asc' }], include: { author: { select: { fullName: true } }, evidence: { select: { filename: true } } } });
+    const verifiers = new Map(a.indicators.flatMap((i) => i.verifiers.map((v) => [v.id, `${i.position}.${v.number} ${v.medium}`] as [string, string])));
+    const TYPE: Record<string, string> = { MEDIO: 'Medio de verificación', ACOMPANAMIENTO: 'Acompañamiento UATP', COMISION: 'Evaluación de comisión' };
+    const cell = (v: unknown) => { const s = String(v ?? '').replace(/\r?\n/g, ' '); return `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
+    const head = ['Establecimiento', 'RBD', 'Director/a', 'Año', 'Fecha de registro', 'Tipo', 'Medio de verificación', 'Detalle', 'Quién registra', 'Respaldo'];
+    const lines = records.map((r) => {
+      const d = (r.data ?? {}) as Record<string, unknown>;
+      const detail = r.type === 'MEDIO' ? `${d.loaded ? 'Con carga' : 'Sin carga'}${d.comment ? ` · ${d.comment}` : ''}`
+        : r.type === 'ACOMPANAMIENTO' ? `${d.date ?? ''} · ${d.comment ?? ''}${d.commitment ? ` · Compromiso: ${d.commitment}${d.dueDate ? ` (${d.dueDate})` : ''}` : ''}`
+          : `${d.result ?? ''}${d.observations ? ` · ${d.observations}` : ''}${d.resolution ? ` · ${d.resolution}` : ''}`;
+      return [a.school.name, a.school.rbd, a.directorName, r.year, r.createdAt.toISOString().slice(0, 16).replace('T', ' '), TYPE[r.type] ?? r.type, r.verifierId ? verifiers.get(r.verifierId) ?? '' : '', detail, r.author.fullName, r.evidence?.filename ?? ''].map(cell).join(';');
+    });
+    await this.audit.record({ actorId: user.id, action: 'planning.adp-ee.export', entity: 'AdpAgreement', entityId: id });
+    return { name: `historial-adp-${a.school.rbd}-${a.startYear}.csv`, text: `\uFEFF${[head.map(cell).join(';'), ...lines].join('\r\n')}\r\n` };
+  }
+
+  /** Ficha de revisión del convenio para un año de gestión (PDF): metas del año, estado de cada medio, bitácora y evaluación. */
+  async fichaPdf(user: AuthUser, id: string, year?: number) {
+    const d = await this.get(user, id, year);
+    const pdf = await renderAdpFicha(d);
+    await this.audit.record({ actorId: user.id, action: 'planning.adp-ee.ficha', entity: 'AdpAgreement', entityId: id, diff: { year: d.year } });
+    return { name: `ficha-adp-${d.rbd}-${d.year}.pdf`, pdf };
   }
 
   async createRecord(user: AuthUser, id: string, body: unknown, file: Express.Multer.File | undefined) {
@@ -202,6 +266,26 @@ export class AdpEeController {
   }
 
   @Get('agreements') list(@CurrentUser() u: AuthUser) { return this.svc.list(u); }
+  @Post('agreements/:id/indicators/:indicatorId') @HttpCode(200)
+  updateIndicator(@Param('id', ParseUUIDPipe) id: string, @Param('indicatorId', ParseUUIDPipe) ind: string, @Body() b: unknown, @CurrentUser() u: AuthUser) {
+    return this.svc.updateIndicator(u, id, ind, b);
+  }
+  @Get('agreements/:id/export')
+  async export(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
+    const f = await this.svc.exportCsv(u, id);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
+    res.send(f.text);
+  }
+  @Get('agreements/:id/ficha')
+  async ficha(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response, @Query('year') year?: string) {
+    const f = await this.svc.fichaPdf(u, id, year ? Number(year) : undefined);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
+    res.send(f.pdf);
+  }
   @Get('agreements/:id') get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('year') year?: string) { return this.svc.get(u, id, year ? Number(year) : undefined); }
 
   /** Registro nuevo (inmutable). Multipart: campos del registro y, opcionalmente, "file" como respaldo. */

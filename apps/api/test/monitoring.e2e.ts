@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { NotifyService } from '../src/notifications/notify.service';
+import { MonitoringService } from '../src/planning/monitoring.module';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const CLAUDIA = run(66000001), REPORTA = run(66000002), REVISA = run(66000003), OTRO = run(66000004), REPORTA_PEL = run(66000005);
@@ -189,5 +190,45 @@ describe('Monitoreo', () => {
     expect(csv.headers['content-disposition']).toContain('matriz-FH-2027.csv');
     expect(csv.text).toContain('Marzo 2027 · estado');
     expect(csv.text).toContain('"En revisión";"123.77"');
+  });
+});
+
+describe('Pendientes de monitoreo', () => {
+  beforeEach(async () => { await upload(CLAUDIA, false); });
+  const authOf = async (r: string) => { const u = await prisma.user.findUniqueOrThrow({ where: { run: r } }); return { id: u.id, run: u.run, fullName: u.fullName, roles: [], authMethod: 'claveunica' as const }; };
+  it('por reportar desde el día 20 del mes, solo lo asignado; y por revisar para quien revisa', async () => {
+    const svc = app.get(MonitoringService);
+    expect((await svc.pendingFor(await authOf(REPORTA), new Date('2027-03-10T12:00:00Z'))).toReport).toEqual([]);
+    const late = await svc.pendingFor(await authOf(REPORTA), new Date('2027-03-22T12:00:00Z'));
+    expect(late.toReport.map((x) => x.label)).toEqual(['FH-2027 · FH2027-01 · Marzo 2027']);
+    expect(late.toReport[0].to).toMatch(/\/planificacion\/fh\?plan=.*&corte=2027-03/);
+    const fh = await prisma.monitoringPlan.findUniqueOrThrow({ where: { code: 'FH-2027' }, include: { indicators: true } });
+    const i1 = fh.indicators.find((i) => i.code === 'FH2027-01')!.id;
+    await http().post(`/api/v1/planning/monitoring/plans/${fh.id}/indicators/${i1}/reports`).set(as(REPORTA)).field('periodKey', '2027-03').field('numerator', '1').field('denominator', '2').field('comment', 'Avance de marzo.');
+    expect((await svc.pendingFor(await authOf(REPORTA), new Date('2027-03-22T12:00:00Z'))).toReport).toEqual([]);
+    expect((await svc.pendingFor(await authOf(REVISA))).toReview).toHaveLength(1);
+    expect((await svc.pendingFor(await authOf(CLAUDIA))).toReview).toHaveLength(1); // administración de Planificación
+    expect((await svc.pendingFor(await authOf(OTRO))).toReview).toEqual([]);
+  });
+  it('observado: aparece a quien reportó hasta que corrige', async () => {
+    const svc = app.get(MonitoringService);
+    const fh = await prisma.monitoringPlan.findUniqueOrThrow({ where: { code: 'FH-2027' }, include: { indicators: true } });
+    const i1 = fh.indicators.find((i) => i.code === 'FH2027-01')!.id;
+    const send = () => http().post(`/api/v1/planning/monitoring/plans/${fh.id}/indicators/${i1}/reports`).set(as(REPORTA)).field('periodKey', '2027-03').field('numerator', '1').field('denominator', '2').field('comment', 'Avance de marzo.');
+    await send();
+    const r = await prisma.monitoringReport.findFirstOrThrow({ where: { indicatorId: i1 } });
+    await http().post(`/api/v1/planning/monitoring/reports/${r.id}/review`).set(as(REVISA)).send({ decision: 'OBSERVADO', note: 'Falta respaldo' });
+    expect((await svc.pendingFor(await authOf(REPORTA))).observed).toHaveLength(1);
+    await send();
+    expect((await svc.pendingFor(await authOf(REPORTA))).observed).toHaveLength(0);
+  });
+  it('ADP II: el hito aparece 15 días antes de su fecha', async () => {
+    const adp = await prisma.monitoringPlan.findUniqueOrThrow({ where: { code: 'ADP2-SGDP-2026-2029' } });
+    const u = await prisma.user.findUniqueOrThrow({ where: { run: REPORTA } });
+    await prisma.instrumentGrant.create({ data: { userId: u.id, instrument: 'ADP_II', role: 'reporta', resources: ['*'] } });
+    const svc = app.get(MonitoringService);
+    expect((await svc.pendingFor(await authOf(REPORTA), new Date('2026-12-10T12:00:00Z'))).toReport.filter((x) => x.label.startsWith('ADP2'))).toEqual([]);
+    const near = (await svc.pendingFor(await authOf(REPORTA), new Date('2026-12-20T12:00:00Z'))).toReport.filter((x) => x.label.startsWith(adp.code));
+    expect(near.map((x) => x.label)).toEqual(['ADP2-SGDP-2026-2029 · SGDP-2026-I1 · Año 1 · revisión a 6 meses']);
   });
 });

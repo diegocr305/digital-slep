@@ -108,10 +108,10 @@ Resultado del informe sobre los archivos reales:
 - Directorio: 66 establecimientos y 2 filas con el RBD 1541 repetido y datos distintos. Hay 4 celulares con formato no estándar o doble.
 - Cruce: los 32 RBD están en el directorio. En 6 convenios el director del convenio no es el del directorio, y 34 de los 66 establecimientos no tienen convenio ADP.
 
-Pendiente:
-- Descarga del historial en Excel y ficha imprimible de revisión (existían en el prototipo).
-- Alertas de plazos por correo (falta el buzón).
-- ADP II, FH, PAL, PEL, CDC, PMG y CGE.
+Pendiente en esa fecha (estado actual en las secciones 7 a 10):
+- Descarga del historial en Excel y ficha imprimible de revisión: **hecho** (sección 10).
+- Alertas de plazos: **hecho** en la campanita y el resumen diario; el envío por correo espera el buzón.
+- ADP II, FH, PAL, PEL y CDC: **hecho** (sección 7). PMG y CGE esperan su matriz.
 - Asociar al director de cada convenio con su ficha de funcionario (hoy el convenio guarda el nombre).
 
 ## 7. Estado al 07-12-2026: módulo listo para usar
@@ -147,9 +147,35 @@ Primero muestra la vista previa; agregue `--aplicar` al final para guardar. Es i
 
 ## 9. Pendiente para terminar
 
-- **Asignar quién reporta y quién revisa** cada indicador (Planificación > Accesos por instrumento). Sin esto, solo la administración ve y registra.
+- **Asignar quién reporta y quién revisa** cada indicador (Planificación > Accesos por instrumento). Lo hace Claudia Oyarzún. Sin esto, solo la administración ve y registra.
 - **Matrices de PMG y CGE**, cuando existan.
 - **Aclaraciones del propio catálogo**: PAL2027-04 (universo de establecimientos) y PAL2027-05 (meta «Diagnóstico inicial» frente a 100 %); la corrección del convenio ADP II remitida el 01-12-2026, pendiente de formalizar (se cargó el convenio firmado).
-- **Datos del directorio**: el RBD 1541 aparece dos veces con datos distintos; un celular de 8 dígitos (Escuela Pacífico).
-- **ADP EE**: 22 indicadores sin metas y 6 convenios con ponderaciones que no suman 100 % (vienen así en la base).
-- Opcional: ficha imprimible por convenio ADP EE y alertas de plazo por hito (hoy se avisa al reportar y al observar).
+- **Datos del directorio**: el RBD 1541 aparece dos veces con datos distintos; un celular de 8 dígitos (Escuela Pacífico). Se corrigen en el mantenedor (sección 10).
+- **ADP EE**: 22 indicadores sin metas y 6 convenios con ponderaciones que no suman 100 % (vienen así en la base). Se corrigen en la ficha del convenio, con respaldo (sección 10).
+- **Buzón institucional y clave de aplicación** para que salgan los correos; mientras tanto, los avisos quedan en la campanita.
+
+## 10. Mantenedor, correcciones y avisos
+
+**Directores y ADP.** Solo los directores con convenio de desempeño son ADP (32 de 66). El listado de establecimientos muestra la columna «ADP» con el número de convenios. Los directores que llegan desde el directorio quedan registrados **sin acceso a la plataforma** (inactivos), porque no son funcionarios del Servicio central. Si alguno debe ingresar, TI lo activa en Usuarios o con `user-status.js <RUN> activar`.
+
+**Mantenedor editable** (Establecimientos y directores > Editar, solo administración):
+- Nombre, dirección y vigencia del establecimiento.
+- Cambio de director: RUN de la nueva persona, su nombre si no está en la plataforma y fecha de asunción. El anterior queda en el historial con fecha de término.
+- Corrección del celular del director vigente (9 dígitos, empieza con 9).
+- Historial de directores del establecimiento.
+- Cada cambio queda en la auditoría (`planning.school.update`, `planning.school.director`).
+
+**Accesos con buscador.** En Accesos por instrumento se busca a la persona por nombre, RUN o correo (solo personas activas) y el alcance se elige de una lista: establecimientos con convenio (ADP EE) o indicadores del instrumento agrupados por unidad responsable. «Todos» guarda `*` e incluye lo que se cargue después.
+
+**Correcciones de ADP EE.** La administración ve en la ficha del convenio las observaciones de la carga (indicadores sin metas, ponderaciones que no suman 100 %) y corrige cada indicador con «Corregir metas y ponderación». La corrección exige un respaldo de al menos 10 caracteres (por ejemplo, «convenio firmado, página 4») y queda en la auditoría con el valor anterior (`planning.adp-ee.indicator.update`). Volver a cargar la base no pisa las correcciones: los convenios que ya existen se omiten y solo se crean los nuevos.
+
+**Descargas de ADP EE** (quien tenga acceso al convenio):
+- «Imprimir ficha de revisión (PDF)»: metas del año de gestión, estado de cada medio, bitácora UATP y evaluación de comisión.
+- «Descargar historial (Excel)»: CSV con todos los registros del convenio en todos los años.
+
+**Avisos de monitoreo** (campanita, página Pendientes y resumen diario):
+- Por reportar: cortes mensuales desde el día 20 del mes; anuales (PEL) desde noviembre; monitoreos de PAL (fecha: día 1 del mes del corte) e hitos de ADP II desde 15 días antes hasta 30 días después de su fecha. Solo de los indicadores asignados a la persona.
+- Observado: el reporte propio observado aparece hasta que se corrige.
+- Por revisar: reportes pendientes de revisión, para quien revisa (nunca los propios).
+
+Manual de uso: `docs/manuales/manual-planificacion.md`.

@@ -1,3 +1,4 @@
+
 # Herramientas reutilizables
 
 Scripts de apoyo que no forman parte de la aplicación. Se guardan aquí para reutilizarlos. Ninguno contiene credenciales ni datos personales; los archivos que procesan (manuales, fuentes, planillas de GDP) quedan **fuera del repositorio** (`../sources`, `../manuales`).
@@ -39,11 +40,22 @@ Resultados y plan en `docs/organigrama.md`.
 | `apps/api/src/scripts/create-admin.ts` | Crea o habilita el primer Administrador de Plataforma |
 | `apps/api/src/scripts/firmagob-test.ts` | Prueba de firma contra FirmaGob TEST |
 | `apps/api/src/scripts/libro-asistencia-resumen.ts <csv> [tol]` | ETL del Libro de Asistencia (C-AUSEN) de GDP: valida el archivo y resume días a justificar sin datos personales |
+| `apps/api/src/scripts/user-status.ts <RUN> activar\|desactivar` | Activa o desactiva a una persona (por ejemplo, un director que debe ingresar) |
+| `apps/api/src/scripts/login-check.ts [RUN\|correo]` | Diagnostica por qué una persona no puede ingresar (estado, correo, perfiles) |
+| `apps/api/src/scripts/grant-role.ts <PERFIL> "nombre"... [--aplicar]` | Asigna un perfil a personas buscadas por nombre; sin `--aplicar` solo muestra a quién encontró |
+| `apps/api/src/scripts/send-digest.ts [--prueba] [--solo correo]` | Resumen diario de pendientes por correo (asistencia, permisos, actas, monitoreo) |
+| `apps/api/src/scripts/planificacion-carga.ts <carpeta> <RUN> [--aplicar]` | Carga masiva de Planificación: directorio (`*Directorio*.csv`), convenios ADP EE (`*Base_Convenios_ADP_EE*.xlsx`) y el catálogo más reciente (`Recursos_Monitoreo_*.json`). Sin `--aplicar` es vista previa |
+| `apps/api/src/scripts/asistencia-cruce.ts` | Cruce del libro de asistencia con el organigrama (personas ausentes o inactivas), sin escribir en la base |
+
 | `infra/scripts/local-stack-test.ps1` | Prueba de extremo a extremo del stack de servidor (prod + QA) en Docker Desktop |
 | `infra/scripts/setup-database.sh <prod\|qa> <endpoint>` | Crea base y roles de un ambiente y genera sus `.env` sin exponer contraseñas |
 | `infra/scripts/rds-ca.sh <endpoint>` | Extrae del bundle de AWS la CA exacta de la base (Prisma solo lee el primer certificado de `sslcert`) |
 | `infra/scripts/certs-letsencrypt.sh <correo>` | Certificado TLS de origen (Let's Encrypt) con renovación automática |
 | `infra/scripts/backup-db.sh`, `restore-test.sh` | Respaldo y prueba de restauración por ambiente |
+
+En el servidor estos scripts se ejecutan compilados (`node dist/scripts/<script>.js`) dentro del contenedor de la API; el comando completo está en `docs/deployment.md` y en `docs/planificacion-control-gestion.md` (sección 8). Con `tsx` fallan los que levantan la aplicación de Nest (falta la metadata de los decoradores): compilar antes con `npm run build`.
+
+
 
 ## Notas para Windows PowerShell 5.1
 
