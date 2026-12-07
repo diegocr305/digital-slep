@@ -25,14 +25,20 @@ export const ROLE_LABEL_PLANNING: Record<string, string> = {
   administrador: 'Administrador/a', coordinacion: 'Coordinación UATP', comision: 'Comisión evaluadora', reporta: 'Reporta', revisa: 'Revisa',
 };
 
+/** Perfiles de plataforma que administran el módulo completo. */
+export const PLANNING_ADMIN_ROLES: string[] = ['ADMIN_PLATAFORMA', 'PLANIFICACION_CONTROL'];
+
 /** Quién puede ver y hacer qué en el módulo de Planificación. La autorización siempre se decide aquí, en el servidor. */
 @Injectable()
 export class PlanningAccess {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Administración de plataforma o administradora general de Planificación. */
+  /**
+   * Administración del módulo: perfil de plataforma «Planificación y Control de Gestión» (lo asigna la administración o TI en Usuarios),
+   * Administración de Plataforma, o el acceso «Planificación (administración general)» asignado dentro del módulo.
+   */
   async isAdmin(user: AuthUser) {
-    if (user.roles.includes('ADMIN_PLATAFORMA')) return true;
+    if (user.roles.some((r) => PLANNING_ADMIN_ROLES.includes(r))) return true;
     return !!(await this.prisma.instrumentGrant.findFirst({ where: { userId: user.id, instrument: 'PLANIFICACION', role: 'administrador' }, select: { id: true } }));
   }
 

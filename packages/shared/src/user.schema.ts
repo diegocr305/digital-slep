@@ -13,6 +13,7 @@ export const ROLE_LABEL: Record<(typeof ROLES)[number], string> = {
   SUBDIRECTOR: 'Subdirector(a)',
   DIRECTOR_EJECUTIVO: 'Director(a) Ejecutivo(a)',
   GESTION_PERSONAS: 'Gestión de Personas',
+  PLANIFICACION_CONTROL: 'Planificación y Control de Gestión',
 };
 
 /**

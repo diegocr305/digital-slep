@@ -122,6 +122,17 @@ describe('Accesos por instrumento', () => {
     expect(me.admin).toBe(true);
     expect(me.instruments).toHaveLength(8);
   });
+  it('el perfil de plataforma «Planificación y Control de Gestión» administra el módulo y asigna accesos', async () => {
+    const pc = await prisma.user.create({ data: { run: run(62000020), fullName: 'Perfil Planificación' } });
+    expect((await http().get('/api/v1/planning/me').set(as(run(62000020)))).body).toMatchObject({ admin: false, instruments: [] });
+    await prisma.userRole.create({ data: { userId: pc.id, role: 'PLANIFICACION_CONTROL' } });
+    const me = (await http().get('/api/v1/planning/me').set(as(run(62000020)))).body;
+    expect(me.admin).toBe(true);
+    expect(me.instruments).toHaveLength(8);
+    const ok = await http().post('/api/v1/planning/grants').set(as(run(62000020))).send({ run: OTRO, instrument: 'FH', role: 'reporta', resources: ['*'] });
+    expect(ok.status).toBe(200);
+    expect((await http().get('/api/v1/planning/grants').set(as(run(62000020)))).status).toBe(200);
+  });
 });
 
 describe('ADP EE', () => {

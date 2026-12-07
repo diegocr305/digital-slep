@@ -156,6 +156,10 @@ Primero muestra la vista previa; agregue `--aplicar` al final para guardar. Es i
 
 ## 10. Mantenedor, correcciones y avisos
 
+**Perfil de plataforma.** El perfil **Planificación y Control de Gestión** (`PLANIFICACION_CONTROL`) se asigna en Administración → Usuarios y da la administración completa del módulo: todos los instrumentos, cargas, correcciones, revisión de reportes (recibe los avisos «por revisar») y Accesos por instrumento, donde se da a cada persona lo que reporta o revisa. Equivale al acceso «Planificación (administración general)», que se mantiene por compatibilidad.
+
+**Por qué el catálogo es un JSON.** El aplicativo anterior (Google Apps Script) guardaba las fichas de FH, PAL, PEL, CDC y ADP II en un archivo de recursos `Recursos_Monitoreo_*.json`. Ese es el único lugar donde están juntas las notas técnicas, fórmulas, metas, ponderaciones, cortes y los antecedentes 2021-2026 del PEL; no existe una planilla equivalente. Por eso la carga lo lee directamente. Cuando un instrumento tenga su matriz oficial en Excel (PMG, CGE o una versión nueva), se puede agregar un cargador para ese formato.
+
 **Directores y ADP.** Solo los directores con convenio de desempeño son ADP (32 de 66). El listado de establecimientos muestra la columna «ADP» con el número de convenios. Los directores que llegan desde el directorio quedan registrados **sin acceso a la plataforma** (inactivos), porque no son funcionarios del Servicio central. Si alguno debe ingresar, TI lo activa en Usuarios o con `user-status.js <RUN> activar`.
 
 **Mantenedor editable** (Establecimientos y directores > Editar, solo administración):

@@ -213,8 +213,10 @@ export class MonitoringService {
         { instrument: 'PLANIFICACION', role: 'administrador' }, // la administración general de Planificación también valida
       ] }, select: { userId: true },
     });
+    // También quienes tienen el perfil de plataforma «Planificación y Control de Gestión».
+    const planningAdmins = await this.prisma.userRole.findMany({ where: { role: 'PLANIFICACION_CONTROL', user: { active: true } }, select: { userId: true } });
     const label = periods.find((x) => x.key === b.periodKey)?.label ?? b.periodKey;
-    this.notify.toUsers(reviewers.map((x) => x.userId).filter((x) => x !== u.id), 'monitoreo_por_revisar', () => ({
+    this.notify.toUsers([...new Set([...reviewers, ...planningAdmins].map((x) => x.userId))].filter((x) => x !== u.id), 'monitoreo_por_revisar', () => ({
       subject: `${p.code}: ${i.code} reportado para ${label}`,
       title: 'Reporte de indicador por revisar',
       intro: [`${u.fullName} reportó el indicador ${i.code} de ${p.title} para el corte «${label}».`],
@@ -269,10 +271,10 @@ export class MonitoringService {
    */
   async pendingFor(u: AuthUser, now = new Date()) {
     const grants = await this.prisma.instrumentGrant.findMany({ where: { userId: u.id, instrument: { in: [...MONITORED, 'PLANIFICACION'] } } });
-    const admin = grants.some((g) => g.instrument === 'PLANIFICACION' && g.role === 'administrador');
+    const admin = u.roles.includes('PLANIFICACION_CONTROL') || grants.some((g) => g.instrument === 'PLANIFICACION' && g.role === 'administrador');
     const covers = (instrument: string, code: string, roles: string[]) => grants.some((g) => g.instrument === instrument && roles.includes(g.role) && (g.resources.includes('*') || g.resources.includes(code)));
     const out = { toReport: [] as { label: string; to: string }[], observed: [] as { label: string; to: string }[], toReview: [] as { label: string; to: string }[] };
-    if (!grants.length) return out;
+    if (!grants.length && !admin) return out;
     const today = DATE(now);
     const plans = await this.prisma.monitoringPlan.findMany({ where: { status: 'VIGENTE', instrument: { in: [...MONITORED] } }, include: { indicators: { select: { id: true, code: true, shortName: true, name: true } } } });
     const link = (p: { id: string; instrument: string }, key: string) => `/planificacion/${p.instrument.toLowerCase()}?plan=${p.id}&corte=${encodeURIComponent(key)}`;

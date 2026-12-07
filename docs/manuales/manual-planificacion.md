@@ -15,7 +15,9 @@ Este manual tiene tres partes:
 
 ## Parte 1. Administración del módulo
 
-La administración general la asigna la administración de la plataforma (Accesos por instrumento, instrumento «Planificación (administración general)»). Con ese perfil se ve la tarjeta **Administración del módulo** en la portada de Planificación.
+La administración del módulo se da con el perfil de plataforma **Planificación y Control de Gestión**. Lo asigna la administración de la plataforma o TI en **Administración → Usuarios**: editar a la persona, marcar el perfil y guardar. Con ese perfil se ve la tarjeta **Administración del módulo** en la portada de Planificación y se administran todos los instrumentos.
+
+También existe el acceso «Planificación (administración general)» dentro de Accesos por instrumento, con el mismo efecto. Se recomienda usar el perfil de plataforma, porque queda junto a los demás perfiles de la persona.
 
 ### 1.1 Cargas iniciales (una vez, y cuando cambien los archivos)
 
