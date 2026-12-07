@@ -10,6 +10,8 @@ import { PermitsService } from '../permits/permits.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TicketsModule, TicketsService } from '../tickets/tickets.module';
 import { MonitoringModule, MonitoringService } from '../planning/monitoring.module';
+import { CdpModule } from '../presupuesto/cdp.module';
+import { CdpService } from '../presupuesto/cdp.service';
 import { sendMail } from './mailer';
 import { Notice, NotifyService } from './notify.service';
 
@@ -25,7 +27,7 @@ export class PendingService {
   constructor(
     private readonly prisma: PrismaService, private readonly modules: ModuleAccessService, private readonly permits: PermitsService,
     private readonly attendance: AttendanceService, private readonly tickets: TicketsService, private readonly recovery: RecoveryService,
-    private readonly notify: NotifyService, private readonly monitoring: MonitoringService,
+    private readonly notify: NotifyService, private readonly monitoring: MonitoringService, private readonly cdp: CdpService,
   ) {}
 
   /** Cada fuente se calcula por separado: si una falla, las demás se informan igual. */
@@ -73,6 +75,14 @@ export class PendingService {
     if (m.toReport.length) items.push({ code: 'monitoreo_reportar', label: 'Indicadores de planificación por reportar', count: m.toReport.length, to: m.toReport[0].to, entries: m.toReport.slice(0, 10) });
     if (m.observed.length) items.push({ code: 'monitoreo_observado', label: 'Reportes de indicadores observados por corregir', count: m.observed.length, to: m.observed[0].to, entries: m.observed.slice(0, 10) });
     if (m.toReview.length) items.push({ code: 'monitoreo_revisar', label: 'Reportes de indicadores por revisar', count: m.toReview.length, to: m.toReview[0].to, entries: m.toReview.slice(0, 10) });
+    // Presupuesto: solicitudes de CDP por visar, devueltas, por firmar y (en el área) por revisar.
+    if (await can('cdp')) {
+      const c = await this.safe('cdp', () => this.cdp.pendingFor(u), { toApprove: [], toSign: [], returned: [], tray: [] } as Awaited<ReturnType<CdpService['pendingFor']>>);
+      if (c.toApprove.length) items.push({ code: 'cdp_visar', label: 'Solicitudes de CDP esperan tu visación', count: c.toApprove.length, to: c.toApprove[0].to, entries: c.toApprove.slice(0, 10) });
+      if (c.toSign.length) items.push({ code: 'cdp_firmar', label: 'Certificados de disponibilidad esperan tu firma', count: c.toSign.length, to: c.toSign[0].to, entries: c.toSign.slice(0, 10) });
+      if (c.returned.length) items.push({ code: 'cdp_devueltas', label: 'Solicitudes de CDP devueltas para corregir', count: c.returned.length, to: c.returned[0].to, entries: c.returned.slice(0, 10) });
+      if (c.tray.length && (await can('cdp_bandeja'))) items.push({ code: 'cdp_revisar', label: 'Solicitudes de CDP por revisar en Presupuesto', count: c.tray.length, to: c.tray[0].to, entries: c.tray.slice(0, 10) });
+    }
     return { total: items.reduce((n, i) => n + i.count, 0), items };
   }
 
@@ -228,5 +238,5 @@ export class MailPreviewController {
   }
 }
 
-@Module({ imports: [PermitsModule, AttendanceModule, TicketsModule, MonitoringModule], controllers: [PendingController, MailPreviewController], providers: [PendingService], exports: [PendingService] })
+@Module({ imports: [PermitsModule, AttendanceModule, TicketsModule, MonitoringModule, CdpModule], controllers: [PendingController, MailPreviewController], providers: [PendingService], exports: [PendingService] })
 export class NotificationsModule {}

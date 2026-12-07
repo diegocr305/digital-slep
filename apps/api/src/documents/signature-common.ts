@@ -38,6 +38,8 @@ export const SIGNER_ROLE_LABEL: Record<string, string> = {
   JEFATURA: 'Jefatura directa',
   RESPONSABLE: 'Responsable del centro de responsabilidad',
   GDP: 'Gestión de Personas',
+  CDP_PRESUPUESTO: 'Presupuesto',
+  CDP_SUBDIRECCION: 'Subdirección de Planificación y Control de Gestión',
 };
 
 /** RUN enmascarado para documentos y verificación pública: ***678-5. */

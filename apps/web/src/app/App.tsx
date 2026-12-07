@@ -25,6 +25,11 @@ import { CatalogImportPage } from '../features/planning/CatalogImportPage';
 import { GrantsPage } from '../features/planning/GrantsPage';
 import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/planning/PlanningHome';
 import { SchoolsPage } from '../features/planning/SchoolsPage';
+import { CdpDetailPage } from '../features/presupuesto/CdpDetailPage';
+import { CdpFormPage } from '../features/presupuesto/CdpFormPage';
+import { CdpListPage } from '../features/presupuesto/CdpListPage';
+import { PresupuestoAdminPage } from '../features/presupuesto/PresupuestoAdminPage';
+import { TrayPage } from '../features/presupuesto/TrayPage';
 import { MovementDetailPage } from '../features/movements/MovementDetailPage';
 import { MovementsPage } from '../features/movements/MovementsPage';
 import { NewMovementPage } from '../features/movements/NewMovementPage';
@@ -118,6 +123,12 @@ export function App() {
               <Route path="/asistencia" element={<AttendancePage />} />
               <Route path="/asistencia/gdp" element={<AttendanceGdpPage />} />
               <Route path="/asistencia/memo" element={<MemoPage />} />
+              <Route path="/presupuesto" element={<CdpListPage />} />
+              <Route path="/presupuesto/nueva" element={<CdpFormPage />} />
+              <Route path="/presupuesto/solicitudes/:id" element={<CdpDetailPage />} />
+              <Route path="/presupuesto/solicitudes/:id/editar" element={<CdpFormPage />} />
+              <Route path="/presupuesto/bandeja" element={<RequireRole roles={['PRESUPUESTO', 'ADMIN_PLATAFORMA']}><TrayPage /></RequireRole>} />
+              <Route path="/presupuesto/administrar" element={<RequireRole roles={['PRESUPUESTO', 'ADMIN_PLATAFORMA']}><PresupuestoAdminPage /></RequireRole>} />
               <Route path="/mesa-ayuda" element={<TicketsPage />} />
               <Route path="/mesa-ayuda/nueva" element={<NewTicketPage />} />
               <Route path="/mesa-ayuda/administrar" element={<TicketAdminPage />} />

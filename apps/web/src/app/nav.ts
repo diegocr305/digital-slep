@@ -27,7 +27,7 @@ export function useNavItems(me: Me | null, planning: boolean) {
   return { items, quick: items.filter((n) => n.quick) };
 }
 /** Perfil que se muestra bajo el nombre: el rol de mayor responsabilidad que tenga la persona. */
-const ORDER = ['ADMIN_PLATAFORMA', 'DIRECTOR_EJECUTIVO', 'SUBDIRECTOR', 'GESTION_PERSONAS', 'PLANIFICACION_CONTROL', 'ADMIN_TI', 'OPERADOR_TI', 'JEFATURA', 'AUDITOR', 'FUNCIONARIO'] as const;
+const ORDER = ['ADMIN_PLATAFORMA', 'DIRECTOR_EJECUTIVO', 'SUBDIRECTOR', 'GESTION_PERSONAS', 'PLANIFICACION_CONTROL', 'PRESUPUESTO', 'ADMIN_TI', 'OPERADOR_TI', 'JEFATURA', 'AUDITOR', 'FUNCIONARIO'] as const;
 export const profileOf = (me: Me | null) => {
   const r = ORDER.find((x) => me?.roles.includes(x));
   return r ? ROLE_LABEL[r] : undefined;

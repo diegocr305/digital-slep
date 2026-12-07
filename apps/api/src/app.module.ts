@@ -25,6 +25,7 @@ import { MonitoringModule } from './planning/monitoring.module';
 import { PlanningAccessModule } from './planning/planning-access';
 import { SchoolsModule } from './planning/schools.module';
 import { TicketsModule } from './tickets/tickets.module';
+import { CdpModule } from './presupuesto/cdp.module';
 
 @Controller()
 export class CoreController {
@@ -61,7 +62,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, MailModule, AuthModule, CatalogModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, MonitoringModule, TicketsModule, AttendanceModule, NotificationsModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, MailModule, AuthModule, CatalogModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, MonitoringModule, CdpModule, TicketsModule, AttendanceModule, NotificationsModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

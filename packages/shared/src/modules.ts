@@ -27,6 +27,8 @@ export interface ModuleDef {
 const TI: RoleName[] = ['ADMIN_PLATAFORMA', 'ADMIN_TI', 'OPERADOR_TI'];
 const READ_ALL: RoleName[] = [...TI, 'AUDITOR', 'CONSULTA_SERVICIOS_GENERALES'];
 const GDP: RoleName[] = ['GESTION_PERSONAS', 'ADMIN_PLATAFORMA'];
+/** Área de Presupuesto: emite los CDP y administra el módulo. */
+const PRESUPUESTO: RoleName[] = ['PRESUPUESTO', 'ADMIN_PLATAFORMA'];
 
 export const MODULES: ModuleDef[] = [
   { code: 'inicio', name: 'Inicio', description: 'Portada con accesos rápidos', section: 'Trabajo diario', icon: 'home', to: '/inicio', managed: false, restricted: true },
@@ -39,6 +41,9 @@ export const MODULES: ModuleDef[] = [
   { code: 'recuperacion', name: 'Equipos por recuperar', description: 'Equipos en poder de personas desvinculadas', section: 'Equipamiento TI', icon: 'laptop', to: '/equipamiento/recuperacion', roles: [...TI, 'GESTION_PERSONAS'], managed: true },
   { code: 'cargar_inventario', name: 'Cargar inventario', description: 'Carga del Excel de inventario con vista previa', section: 'Equipamiento TI', icon: 'upload', to: '/equipamiento/cargar-inventario', roles: TI, managed: true },
   { code: 'planificacion', name: 'Planificación y Control de Gestión', description: 'Convenios e instrumentos de gestión', section: 'Planificación', icon: 'assignment', to: '/planificacion', quick: true, managed: false, selfManaged: true },
+  { code: 'cdp', name: 'Solicitudes de CDP', description: 'Pedir un certificado de disponibilidad presupuestaria, visar y firmar', section: 'Presupuesto', icon: 'assignment', to: '/presupuesto', quick: true, managed: true },
+  { code: 'cdp_bandeja', name: 'Bandeja de Presupuesto', description: 'Revisión de solicitudes, emisión de CDP y libro', section: 'Presupuesto', icon: 'folder', to: '/presupuesto/bandeja', roles: PRESUPUESTO, managed: true },
+  { code: 'cdp_admin', name: 'Administrar Presupuesto', description: 'Firmantes del CDP y catálogos (PAC, imputaciones, leyes)', section: 'Presupuesto', icon: 'settings', to: '/presupuesto/administrar', roles: PRESUPUESTO, managed: true },
   { code: 'personas', name: 'Gestión de Personas', description: 'Saldos, festivos y libro de asistencia', section: 'Gestión de Personas', icon: 'people', to: '/personas', quick: true, roles: GDP, managed: true },
   { code: 'asistencia_gdp', name: 'Rectificación de asistencia', description: 'Carga del libro de asistencia y consolidado de justificaciones', section: 'Gestión de Personas', icon: 'event', to: '/asistencia/gdp', quick: true, roles: GDP, managed: true },
   { code: 'organigrama', name: 'Cargar organigrama', description: 'Carga de funcionarios, unidades y jefaturas', section: 'Gestión de Personas', icon: 'upload', to: '/administracion/organigrama', quick: true, roles: GDP, managed: true },

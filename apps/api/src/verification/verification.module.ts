@@ -1,5 +1,5 @@
 import { Controller, Get, Injectable, Module, NotFoundException, Param } from '@nestjs/common';
-import { MOVEMENT_TYPE_LABEL, MovementType, PERMIT_KIND_LABEL, PERMIT_STATUS_LABEL, PERMIT_UNIT, PermitKind, PermitStatus, fmtAmount } from '@slep/shared';
+import { CDP_CERT_STATUS_LABEL, MOVEMENT_TYPE_LABEL, MovementType, PERMIT_KIND_LABEL, PERMIT_STATUS_LABEL, PERMIT_UNIT, PermitKind, PermitStatus, fmtAmount } from '@slep/shared';
 import { Public } from '../auth/auth';
 import { loadEnv } from '../config/env';
 import { SIGNER_ROLE_LABEL, authMethodLabel, isTestAuth, maskRun } from '../documents/signature-common';
@@ -9,6 +9,8 @@ import { PrismaService } from '../prisma/prisma.service';
 /** Eventos del documento que se muestran públicamente (sin IP, sin descargas, sin datos internos). */
 const EVENT_LABEL: Record<string, string> = {
   'document.finalize_fes': 'Acta final generada para firma electrónica simple',
+  'document.cdp_void': 'Certificado anulado por Presupuesto: sin efecto',
+  'document.cdp_replaced': 'Certificado reemplazado por otro posterior: sin efecto',
   'document.finalize_manual': 'Acta final generada para firma manuscrita',
   'signature.fes.sign': 'Firma electrónica simple registrada',
   'signature.fes.complete': 'Firmas completas: documento firmado',
@@ -41,13 +43,14 @@ export class VerificationService {
     const doc = await this.prisma.document.findUnique({
       where: { verificationCode: code },
       include: {
-        case: { include: { movement: { include: { items: { select: { description: true, missing: true } } } }, leave: true } },
+        case: { include: { movement: { include: { items: { select: { description: true, missing: true } } } }, leave: true, cdp: true } },
         signatureRequests: { include: { signers: { orderBy: { role: 'asc' } } } },
       },
     });
     const m = doc?.case.movement;
     const leave = doc?.case.leave;
-    if (!doc || (!m && !leave)) throw new NotFoundException({ valid: false, message: 'No existe un documento con ese código' });
+    const cdp = doc?.case.cdp;
+    if (!doc || (!m && !leave && !cdp)) throw new NotFoundException({ valid: false, message: 'No existe un documento con ese código' });
 
     const events = await this.prisma.auditEvent.findMany({
       where: { entity: 'Document', entityId: doc.id, action: { in: Object.keys(EVENT_LABEL) } },
@@ -70,7 +73,15 @@ export class VerificationService {
             : null,
       },
       institution: 'Servicio Local de Educación Pública de Valparaíso',
-      document: leave ? {
+      document: cdp ? {
+        kind: 'CDP',
+        title: `Certificado de Disponibilidad Presupuestaria N° ${cdp.number}`,
+        version: doc.version,
+        template: `${doc.templateName} v${doc.templateVersion}`,
+        generatedAt: doc.createdAt,
+        cdpStatus: CDP_CERT_STATUS_LABEL[cdp.status] ?? cdp.status,
+        cdp: { number: cdp.number, year: cdp.year, program: cdp.program, issuedOn: cdp.issuedAt ? cdp.issuedAt.toISOString().slice(0, 10) : null, amount: Number(cdp.actAmount) },
+      } : leave ? {
         kind: 'PERMISO',
         title: `Solicitud de ${PERMIT_KIND_LABEL[leave.kind as PermitKind]}`,
         requestId: leave.id,
@@ -104,7 +115,7 @@ export class VerificationService {
         originalSha256: doc.originalSha256,
         signedSha256: doc.signedSha256,
         signers: signers.map((s) => ({
-          role: SIGNER_ROLE_LABEL[s.role] ?? s.role,
+          role: s.capacity ?? SIGNER_ROLE_LABEL[s.role] ?? s.role,
           name: s.signerName,
           runMasked: maskRun(s.signerRun),
           status: s.status,
@@ -114,7 +125,7 @@ export class VerificationService {
       },
       events: events.map((e) => ({
         at: e.at,
-        label: EVENT_LABEL[e.action] + (e.action === 'signature.fes.sign' && (e.diff as { role?: string })?.role ? `: ${SIGNER_ROLE_LABEL[(e.diff as { role: string }).role] ?? ''}` : ''),
+        label: (cdp && e.action === 'document.finalize_fes' ? 'Certificado final generado para firma electrónica simple' : EVENT_LABEL[e.action]) + (e.action === 'signature.fes.sign' && (e.diff as { role?: string })?.role ? `: ${SIGNER_ROLE_LABEL[(e.diff as { role: string }).role] ?? ''}` : ''),
       })),
     };
   }

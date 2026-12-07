@@ -17,12 +17,17 @@ interface PermitDoc {
   permit: { kind: string; amount: string; startDate: string; endDate: string };
   requester: { name: string; runMasked: string; unit?: string | null };
 }
+interface CdpDoc {
+  kind: 'CDP';
+  title: string; version: number; template: string; generatedAt: string; cdpStatus: string;
+  cdp: { number: number; year: number; program: string; issuedOn: string | null; amount: number };
+}
 interface Verification {
   valid: true;
   code: string;
   environment: { production: boolean; note: string | null };
   institution: string;
-  document: MovementDoc | PermitDoc;
+  document: MovementDoc | PermitDoc | CdpDoc;
   signature: {
     type: string; state: 'firmado' | 'pendiente' | 'anulado' | 'otro'; status: string; originalSha256: string; signedSha256: string | null;
     signers: { role: string; name: string; runMasked: string; status: string; signedAt: string | null; authMethod: string | null }[];
@@ -115,7 +120,13 @@ export function VerifyPage() {
             {v.environment.note && <Alert tone="warning">{v.environment.note}</Alert>}
 
             <Card title="Documento">
-              {v.document.kind === 'PERMISO' ? (
+              {v.document.kind === 'CDP' ? (
+                <Fields items={[
+                  ['Documento', v.document.title], ['Institución', v.institution], ['Programa', v.document.cdp.program], ['Año', String(v.document.cdp.year)],
+                  ['Fecha de emisión', v.document.cdp.issuedOn ? dmy(v.document.cdp.issuedOn) : null], ['Monto comprometido por el acto', `$ ${v.document.cdp.amount.toLocaleString('es-CL')}`],
+                  ['Estado del certificado', v.document.cdpStatus], ['Generado', fmt(v.document.generatedAt)], ['Versión', `v${v.document.version}`],
+                ]} />
+              ) : v.document.kind === 'PERMISO' ? (
                 <Fields items={[
                   ['Documento', v.document.title], ['Institución', v.institution],
                   ['Funcionario/a', ` ()`], ['Unidad', v.document.requester.unit],

@@ -48,60 +48,72 @@ Perfil del corte revisado:
 
 Catálogos que trae el formulario (hoja oculta «DATOS»): 66 establecimientos y los jardines VTF (códigos 5101xxx), programas (01, 50 y el P02), subvenciones (REGULAR, PIE, SEP, MANTENCIÓN, JUNJI, FAEP, PRO-RETENCIÓN), causales de trato directo (Art. 10) y compra ágil, y los ID del Plan Anual de Compras (PAC).
 
-## 4. Dónde va en la plataforma
+## 4. Decisiones del 08-12-2026
 
-Un módulo **Presupuesto** con su propio perfil de plataforma, igual que Planificación:
+Respuestas del equipo sobre el alcance:
+1. **Presupuesto** está en la Subdirección de Planificación y Control de Gestión (PyCG), como Área de Presupuesto.
+2. **Los establecimientos quedan fuera por ahora.** Canalizan sus compras por su Plan Anual de Compras, que se relaciona con el PME. Las toma UATP y, según el área (por ejemplo computadores), TI u otra unidad como responsable y las demás como apoyo. Aún no está definido si ese esquema se mantiene.
+3. **Flujo del nivel central (P01 y P02):** el analista del área hace la solicitud, adjunta las bases técnicas y el formulario (ahora digital); la revisa el encargado del área; la visa el subdirector o jefe del centro de responsabilidad como **última firma**; llega a Presupuesto, donde la revisa el analista de Presupuesto y la encargada. La encargada hoy cumple **dos roles** (encargada de Presupuesto y subdirectora subrogante), así que el sistema muestra siempre **con qué calidad se firma**.
+4. **La numeración queda pendiente** de consulta con el área: ver `presupuesto-checklist-area.md`.
+5. **El historial se pedirá** al área; no se carga todavía.
+6. **Acceso:** el módulo lo ven y usan todos los funcionarios (pedir, visar, firmar). La administración y la emisión son solo del perfil **Presupuesto**.
+7. **Alcance:** hasta la **emisión del CDP**. El proceso de compras no se arma en la plataforma: el paquete sigue yendo **por correo** a Compras. El CDP lleva **firma electrónica y trazabilidad** completa.
+
+## 5. Cómo quedó en la plataforma
 
 | Perfil o actor | Cómo se obtiene | Qué hace |
 |---|---|---|
-| **Presupuesto** (perfil de plataforma, nuevo) | Lo asigna la administración o TI en Usuarios | Bandeja de solicitudes, revisión, distribución, saldo, emisión del CDP, libro, catálogos, conciliación. Asigna analista a cada solicitud |
-| Requirente | Cualquier funcionario | Crea la solicitud, adjunta, corrige lo observado, ve el estado |
-| Jefatura de unidad | Del organigrama (jefatura directa del requirente, como en permisos) | Visa o devuelve |
-| Subdirección requirente | Del organigrama (subdirector de la cadena) | Visa o devuelve. Reemplaza la «firma y timbre» del formulario |
-| Visación UATP | Perfil dentro del módulo, cuando la regla lo exija | Visa compras que requieren aprobación técnico-pedagógica |
-| Firmante del CDP | Perfil dentro del módulo (subdirección de PyCG titular y subrogante) | Firma el certificado |
-| **Compras** (perfil de plataforma, nuevo, o acceso dentro del módulo) | Encargado y analistas de Adquisiciones | Recibe el paquete vigente, acusa recibo, registra proceso, OC o REX |
+| Cualquier funcionario | Ya lo tiene | Crea solicitudes, las sigue, corrige lo devuelto, visa si es jefatura, firma si es firmante |
+| Jefatura directa | Del organigrama (`managerId`) | Primera visación |
+| Responsable del centro de responsabilidad | Del organigrama (primer subdirector o director hacia arriba) | Segunda visación, la última antes de Presupuesto. Si la jefatura directa ya es el responsable, hay una sola |
+| **Presupuesto** (perfil de plataforma nuevo) | Lo asigna la administración o TI en Usuarios | Bandeja, revisión, emisión, libro, catálogos y firmantes |
+| Firmantes del CDP | Se registran en *Administrar Presupuesto* con su calidad y vigencia | Firman el certificado como Presupuesto y como Subdirección de PyCG |
 
-Separación de funciones: quien emite no visa su propia solicitud, y la subdirección requirente es un rol distinto de la subdirección que firma el CDP, aunque a veces sea la misma persona.
+Módulos nuevos en el menú: **Solicitudes de CDP** (todos), **Bandeja de Presupuesto** y **Administrar Presupuesto** (solo el perfil Presupuesto).
 
-Lo que se reutiliza de la plataforma:
-- **Organigrama y cadena de jefaturas** (`org/hierarchy.ts`): la ruta jefatura → subdirección se calcula igual que en permisos.
-- **Establecimientos** del mantenedor de Planificación (RBD). Faltan los jardines VTF, que habría que agregar.
-- **Archivos** (respaldos validados por su firma, hasta 10 MB) y **auditoría**.
-- **Campanita, pendientes y correos institucionales** (`PendingService`, `NotifyService`).
-- **PDF** del certificado con el formato institucional, como el memo de asistencia o la ficha ADP.
-- **Firma**: la misma integración que permisos (firma simple ahora, FirmaGob cuando esté habilitada).
+Reglas de separación: quien hizo la solicitud no la visa, no la revisa ni puede ser su firmante; el analista de Presupuesto que hizo una solicitud no la revisa.
 
-## 5. Flujo propuesto
+### Flujo
 
 ```
-Borrador → Jefatura → Subdirección requirente → [UATP si aplica] → Presupuesto (analista)
-        → CDP en borrador → Firmas → Emitido → Remitido a Compras → Recibido → Con OC/REX (conciliado)
+Borrador → Jefatura directa → Responsable del centro → Presupuesto → CDP en firma → CDP emitido
 ```
 
-En cualquier etapa de visación se puede **devolver** con observación por campo (vuelve al requirente, que corrige y crea una versión nueva), **rechazar** o el requirente puede **desistir**. Un cambio de monto, programa o distribución reabre las visaciones ya dadas. Después de emitido, solo se **rectifica** (nuevo CDP que reemplaza al anterior, que queda en el historial) o se **anula** con motivo.
+- **Devolver** (con observación y campos a corregir), **rechazar** y **desistir** en cualquier etapa abierta.
+- Cada vez que se envía queda una **versión**. Si el cambio **no es sustantivo** (por ejemplo, agregar la evidencia PME), se **conservan** las visaciones. Si cambia el programa, la subvención, el nombre, los productos o montos, el PAC o las bases técnicas, se **piden de nuevo**.
+- Cada acción queda en la **bitácora** con quién, en qué calidad, el motivo y quién sigue. También queda en la auditoría.
 
-Cada acción guarda quién, cuándo, con qué rol, el motivo, la versión y quién sigue. El requirente siempre ve en qué etapa está y quién la tiene.
+### Validaciones del requirente (bloquean el envío)
 
-## 6. Etapas de construcción
+Bases técnicas o TDR; al menos un producto con precio; evidencia del PME si la subvención es SEP; justificación si la compra está fuera del PAC; código PAC si está en el PAC (y que exista en el catálogo, cuando el catálogo está cargado). El nombre que empieza con «P01» o «P02» distinto del programa elegido solo avisa.
 
-1. **Solicitud digital y bandejas.** Formulario en pantalla con los mismos campos del Excel (programa, RBD, subvención, PME, UATP, PAC, imputación sugerida, ítems, neto, impuesto, total, despacho, adjuntos). Reglas por subvención (SEP exige evidencia PME). Visación de jefatura y subdirección, devoluciones, versiones, campanita y correo. Bandeja de Presupuesto con asignación de analista. Catálogos cargables (PAC, imputaciones, folios).
-2. **Emisión del CDP.** Distribución por RBD y fuente que cuadra con el total. Saldo **acreditado por Presupuesto** (lo ingresa el analista con su respaldo, sin cálculo automático). Correlativo del CDP. PDF igual al formato actual. Firma de Presupuesto y subdirección de PyCG. Remisión del paquete vigente a Compras y acuse.
-3. **Libro de CDP.** Carga de la planilla 2026 como historia, filtros por programa, folio, imputación, RBD y estado, exportación a Excel, aviso de CDP sin OC/REX, rectificación y anulación trazables. Compras registra proceso, OC o REX.
-4. **Control presupuestario** (después de decidirlo con el área). Presupuesto por folio e imputación, cálculo automático de comprometido y saldo, bloqueo si no hay saldo, protección contra doble descuento si dos CDP se emiten a la vez. Requiere definir la fuente oficial (SIGFE u otra) y cuándo se reserva, compromete y libera.
-5. **Integraciones** (opcional): Comisión Evaluadora por código de licitación, Mercado Público para traer OC, Ceropapel.
+### Emisión
 
-Las etapas 1 a 3 se pueden probar en QA con datos ficticios sin depender de ninguna decisión de la etapa 4.
+1. Presupuesto toma la solicitud (o se la asignan) y revisa el listado de requisitos.
+2. Completa el **borrador del CDP**: folio presupuestario, imputación, año de ejercicio, total presupuestado, comprometido a la fecha y monto del acto, **fuente, fecha y respaldo del saldo acreditado**, y la **distribución por RBD y fuente**. El saldo final se calcula: total − comprometido − monto del acto.
+3. **Bloquean la emisión**, y queda registrado: saldo final negativo, distribución que no cuadra con el monto del acto, imputación fuera del catálogo vigente, falta de la ley de presupuestos del año, falta del respaldo del saldo, número repetido, firmante vencido o que es el requirente.
+4. **Asigna el número** (propone el siguiente por año y programa; editable), genera el PDF con el formato vigente y lo deja **en firma**.
+5. Firman Presupuesto y la Subdirección con **firma electrónica simple** (ClaveÚnica), en ese orden. Cada firma muestra y guarda la **calidad** con que se firma. Un firmante puede devolver el certificado sin firmarlo: vuelve a Presupuesto y conserva el número.
+6. Con todas las firmas se agrega la **constancia** (QR, huella SHA-256, firmantes y su calidad) y el CDP queda **emitido**, con verificación pública en `/verificar`.
+7. **Rectificar** crea un CDP nuevo que reemplaza al emitido cuando éste se emite; **anular** lo deja sin efecto con su motivo. Los dos quedan en el libro y en la verificación pública.
 
-## 7. Decisiones pendientes con el área
+El **libro de CDP** lista los certificados numerados con filtros y exporta a Excel (CSV, sin fórmulas ejecutables).
 
-1. **Ubicación de Presupuesto.** El CDP dice «Subdirección de PyCG, Área de Presupuesto», pero en el organigrama cargado el cargo de analista de Presupuesto figura en la Subdirección de Administración y Finanzas.
-2. **Quién firma el CDP** y quién subroga. Hoy firman profesional o encargada de Presupuesto y la subdirección de PyCG.
-3. **Visaciones de la solicitud**: ¿jefatura y subdirección siempre? ¿Los establecimientos solicitan directamente o a través de una unidad del nivel central?
-4. **Reglas por tipo**: cuándo se exige PME, aprobación UATP, justificación fuera del PAC (que autoriza la subdirección DAF) y qué adjuntos son obligatorios.
-5. **Numeración**: correlativos del formulario y del CDP, ¿por programa (P01 y P02 por separado) y por año?
-6. **Saldo**: en las etapas 1 a 3 lo ingresa Presupuesto con respaldo. ¿Cuál es la fuente oficial y quiere el área el cálculo automático (etapa 4)?
-7. **Compras**: ¿quiénes reciben, y registran ellos el proceso, la OC y la REX en la plataforma?
-8. **Planilla vigente**: la entregada llega al CDP 153; ¿existe una más reciente para cargar la historia?
-9. **Saldos negativos** en 39 filas de la planilla: ¿error o filas de distribución?
-10. **P01**: ¿también se emiten CDP del programa 01 con el mismo flujo?
+### Lo que se reutilizó
+
+Organigrama y cadena de jefaturas, archivos de respaldo (validados por su firma), auditoría, campanita y correos institucionales, el PDF con constancia de firma de permisos y actas, y la verificación pública de documentos.
+
+## 6. Qué no está (a propósito)
+
+- **Compras:** el paquete se envía por correo; no hay perfil ni pantallas de Compras, ni registro de OC, REX o compromiso.
+- **Control presupuestario automático:** el saldo lo acredita Presupuesto con su respaldo. No hay reserva ni descuento automático. Se evalúa después de definir la fuente oficial.
+- **Carga del historial** de CDP: se pidió al área.
+- **Establecimientos** como requirentes.
+- **Firma electrónica avanzada (FirmaGob):** pendiente de credenciales.
+- **Subrogancias de jefaturas** configurables, **visación DAF** de compras fuera del PAC y **alerta de compras similares**: quedan en el checklist.
+
+## 7. Decisiones pendientes
+
+Están en `presupuesto-checklist-area.md`, agrupadas para revisarlas con el área: numeración (CDP, formulario y folio), firma y calidades, visaciones, requisitos, saldo, contenido del certificado, rectificación, entrega a Compras y datos para cargar.
+
+Manual de uso: `docs/manuales/manual-presupuesto.md`.

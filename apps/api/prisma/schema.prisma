@@ -147,6 +147,7 @@ model Case {
   documents Document[]
   movement  Movement?
   leave     LeaveRequest?
+  cdp       Cdp?
 
   @@index([module, kind, status])
 }
@@ -237,6 +238,8 @@ model SignatureSigner {
   role           String // FUNCIONARIO | TI | FISCAL | ACTUARIO ...
   signerRun      String
   signerName     String
+  /// Calidad en que firma (por ejemplo, Encargada de Presupuesto). Se guarda tal como se designó, aunque después cambie la configuración.
+  capacity       String?
   /// Usuario habilitado que debe firmar (firma electrÃ³nica simple: solo Ã©l puede hacerlo).
   userId         String?          @db.Uuid
   status         String           @default("PENDIENTE")
@@ -860,4 +863,199 @@ model MonitoringReport {
   evidence    EvidenceFile?       @relation(fields: [evidenceId], references: [id])
 
   @@index([indicatorId, periodKey])
+}
+
+// ---------- Presupuesto: solicitudes de CDP ----------
+model CdpRequest {
+  id             String          @id @default(uuid()) @db.Uuid
+  year           Int
+  /// Correlativo INTERNO de la solicitud en el año (no es un folio oficial).
+  seq            Int
+  program        String // P01 | P02
+  status         String          @default("BORRADOR")
+  title          String
+  subsidy        String
+  requesterId    String          @db.Uuid
+  requesterName  String
+  requesterUnit  String?
+  /// Campos del formulario (ver cdp.rules.ts).
+  data           Json
+  netAmount      Decimal         @db.Decimal(16, 0)
+  taxAmount      Decimal         @db.Decimal(16, 0)
+  totalAmount    Decimal         @db.Decimal(16, 0)
+  /// Última versión enviada (0 = nunca enviada).
+  version        Int             @default(0)
+  /// Quienes deben visar esta versión, en orden: [{stage, approverId, approverName, label}].
+  route          Json            @default("[]")
+  /// N.º de formulario que registra Presupuesto (criterio de numeración pendiente).
+  formNumber     String?
+  assigneeId     String?         @db.Uuid
+  assigneeName   String?
+  returnedFrom   String?
+  returnedReason String?
+  returnedFields Json?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  submittedAt    DateTime?
+  closedAt       DateTime?
+  versions       CdpVersion[]
+  approvals      CdpApproval[]
+  attachments    CdpAttachment[]
+  events         CdpEvent[]
+  cdps           Cdp[]
+
+  @@unique([year, seq])
+  @@index([status])
+  @@index([requesterId])
+  @@index([assigneeId])
+}
+
+model CdpVersion {
+  id              String     @id @default(uuid()) @db.Uuid
+  requestId       String     @db.Uuid
+  version         Int
+  data            Json
+  totalAmount     Decimal    @db.Decimal(16, 0)
+  /// Huella de lo sustantivo (programa, subvención, ítems, montos, PAC, bases técnicas): si cambia, se reabren las visaciones.
+  substantiveHash String
+  createdById     String     @db.Uuid
+  createdAt       DateTime   @default(now())
+  request         CdpRequest @relation(fields: [requestId], references: [id])
+
+  @@unique([requestId, version])
+}
+
+model CdpApproval {
+  id              String     @id @default(uuid()) @db.Uuid
+  requestId       String     @db.Uuid
+  version         Int
+  stage           String // JEFATURA | SUBDIRECCION
+  approverId      String     @db.Uuid
+  approverName    String
+  decision        String // VISADO | DEVUELTO | RECHAZADO
+  reason          String?
+  substantiveHash String
+  at              DateTime   @default(now())
+  request         CdpRequest @relation(fields: [requestId], references: [id])
+
+  @@index([requestId, stage])
+  @@index([approverId])
+}
+
+model CdpAttachment {
+  id             String     @id @default(uuid()) @db.Uuid
+  requestId      String     @db.Uuid
+  kind           String // BASES | PME | PAC | UATP | OTRO
+  evidenceId     String     @db.Uuid
+  filename       String
+  addedById      String     @db.Uuid
+  addedInVersion Int
+  createdAt      DateTime   @default(now())
+  removedAt      DateTime?
+  request        CdpRequest @relation(fields: [requestId], references: [id])
+
+  @@index([requestId])
+}
+
+/// Bitácora visible de la solicitud: quién, con qué calidad, qué hizo, por qué y quién sigue.
+model CdpEvent {
+  id              String     @id @default(uuid()) @db.Uuid
+  requestId       String     @db.Uuid
+  version         Int
+  actorId         String?    @db.Uuid
+  actorName       String
+  /// Calidad con que actuó: Solicitante, Jefatura directa, Analista de Presupuesto, Firma como Encargada de Presupuesto...
+  capacity        String
+  action          String
+  reason          String?
+  fromStatus      String?
+  toStatus        String?
+  nextResponsible String?
+  at              DateTime   @default(now())
+  request         CdpRequest @relation(fields: [requestId], references: [id])
+
+  @@index([requestId, at])
+}
+
+model Cdp {
+  id                String     @id @default(uuid()) @db.Uuid
+  requestId         String     @db.Uuid
+  caseId            String?    @unique @db.Uuid
+  year              Int
+  program           String
+  /// N.º del certificado: lo asigna Presupuesto al enviarlo a firma (criterio de numeración pendiente).
+  number            Int?
+  status            String     @default("BORRADOR") // BORRADOR | EN_FIRMA | EMITIDO | ANULADO | REEMPLAZADO
+  activity          String
+  financing         String
+  budgetFolio       String
+  projectCode       String     @default("0")
+  subtitle          String
+  item              String
+  assignment        String
+  glosa             String
+  exerciseYear      Int
+  totalBudget       Decimal    @db.Decimal(16, 0)
+  committed         Decimal    @db.Decimal(16, 0)
+  actAmount         Decimal    @db.Decimal(16, 0)
+  finalBalance      Decimal    @db.Decimal(16, 0)
+  /// Origen del saldo acreditado por Presupuesto (sistema, planilla, fecha de consulta) y su respaldo.
+  balanceSource     String
+  balanceDate       DateTime   @db.Date
+  balanceEvidenceId String?    @db.Uuid
+  observations      String?
+  issuedAt          DateTime?
+  replacesId        String?    @db.Uuid
+  voidReason        String?
+  voidedAt          DateTime?
+  voidedById        String?    @db.Uuid
+  createdById       String     @db.Uuid
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  request           CdpRequest @relation(fields: [requestId], references: [id])
+  case              Case?      @relation(fields: [caseId], references: [id])
+  lines             CdpLine[]
+
+  @@unique([year, program, number])
+  @@index([requestId])
+  @@index([status])
+}
+
+model CdpLine {
+  id       String  @id @default(uuid()) @db.Uuid
+  cdpId    String  @db.Uuid
+  position Int
+  /// RBD, o VS / AC cuando es del nivel central.
+  rbd      String
+  subsidy  String
+  name     String
+  amount   Decimal @db.Decimal(16, 0)
+  cdp      Cdp     @relation(fields: [cdpId], references: [id], onDelete: Cascade)
+
+  @@index([cdpId])
+}
+
+/// Quiénes pueden firmar el CDP, en qué calidad y hasta cuándo (subrogancias).
+model CdpSigner {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  slot      String // PRESUPUESTO | SUBDIRECCION
+  capacity  String
+  active    Boolean   @default(true)
+  validFrom DateTime? @db.Date
+  validTo   DateTime? @db.Date
+  createdAt DateTime  @default(now())
+
+  @@index([slot, active])
+  @@index([userId])
+}
+
+model CdpCatalog {
+  id     String  @id @default(uuid()) @db.Uuid
+  kind   String // PAC | IMPUTACION | LEY
+  code   String
+  label  String
+  active Boolean @default(true)
+
+  @@unique([kind, code])
 }
