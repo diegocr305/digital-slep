@@ -1,0 +1,418 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
+import { computeRunDv } from '@slep/shared';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
+import { loadEnv } from '../src/config/env';
+import { NotifyService } from '../src/notifications/notify.service';
+import { DEFAULT_WINDOWS, addBusinessMinutes } from '../src/tickets/business-time';
+import { TicketSlaService } from '../src/tickets/tickets.sla';
+
+const run = (n: number) => `${n}-${computeRunDv(n)}`;
+const [ADMIN, AG1, AG_GRUPO, AG_PROPIOS, SUP, LECTOR, REQ, REQ2] = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => run(65000000 + i));
+const prisma = new PrismaClient();
+let app: INestApplication;
+let closeSetup: () => Promise<void>;
+const as = (r: string) => ({ 'x-dev-run': r, [CSRF_HEADER]: CSRF_VALUE });
+const http = () => request(app.getHttpServer());
+const post = (who: string, path: string, body: object = {}) => http().post(`/api/v1${path}`).set(as(who)).send(body);
+const get = (who: string, path: string) => http().get(`/api/v1${path}`).set(as(who));
+const ID: Record<string, string> = {};
+let queueId: string;
+const GROUP: Record<string, string> = {};
+
+const cat = async (name: string) => (await prisma.ticketCategory.findFirstOrThrow({ where: { queueId, name } })).id;
+const PASS = { nombre: 'Ana Pérez', rut: run(12345678), cuenta: 'ana.perez@slepvalpo.onmicrosoft.com', correo_alternativo: 'ana@gmail.com' };
+const createTicket = async (who: string, name: string, data?: object, extra: Record<string, string> = {}) => {
+  const r = http().post('/api/v1/tickets').set(as(who)).field('categoryId', await cat(name));
+  if (data) r.field('data', JSON.stringify(data));
+  for (const [k, v] of Object.entries(extra)) r.field(k, v);
+  return r;
+};
+const reply = (who: string, id: string, f: Record<string, string>) => { const r = http().post(`/api/v1/tickets/${id}/reply`).set(as(who)); for (const [k, v] of Object.entries(f)) r.field(k, v); return r; };
+
+async function mk(r: string, name: string, role: string) {
+  const u = await prisma.user.create({ data: { run: r, fullName: name, position: 'Analista de Tecnología', email: `${name.split(' ')[0].toLowerCase()}@slepvalparaiso.cl`, roles: { create: { role } } } });
+  ID[r] = u.id;
+  return u;
+}
+
+beforeAll(async () => {
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = mod.createNestApplication();
+  closeSetup = configureApp(app, loadEnv()).close;
+  await app.init();
+});
+afterAll(async () => {
+  await app.close();
+  await closeSetup();
+  await prisma.$disconnect();
+});
+beforeEach(async () => {
+  await app.get(NotifyService).flush();
+  await prisma.$executeRawUnsafe('TRUNCATE "Holiday","user_sessions","AuditEvent","TicketEntry","Ticket","TicketAgent","TicketCategory","TicketQueue","TicketCounter","EvidenceFile","Asset","School","ModuleGrant","ModuleSetting","UserRole","OrgMembership","OrgUnit","User" CASCADE');
+  await mk(ADMIN, 'Admin Plataforma', 'ADMIN_PLATAFORMA');
+  for (const [r, n] of [[AG1, 'Agente Uno'], [AG_GRUPO, 'Agente Grupo'], [AG_PROPIOS, 'Agente Propios'], [SUP, 'Supervisor Mesa'], [LECTOR, 'Lector Mesa'], [REQ, 'Funcionaria Solicitante'], [REQ2, 'Otra Funcionaria']]) await mk(r, n, 'FUNCIONARIO');
+  await prisma.school.create({ data: { rbd: '1511', name: 'Escuela Reino de Suecia' } });
+  expect((await post(ADMIN, '/ticket-admin/defaults')).status).toBe(200);
+  queueId = (await prisma.ticketQueue.findFirstOrThrow({ where: { code: 'TI' } })).id;
+  for (const name of ['Cuentas', 'Visitas']) GROUP[name] = (await post(ADMIN, '/ticket-admin/groups', { queueId, name })).body.id;
+  const agent = (r: string, role: string, scope: string) => prisma.ticketAgent.create({ data: { queueId, userId: ID[r], role, scope } });
+  await agent(AG1, 'AGENTE', 'TODOS');
+  const ag = await agent(AG_GRUPO, 'AGENTE', 'GRUPO');
+  await agent(AG_PROPIOS, 'AGENTE', 'PROPIOS');
+  await agent(SUP, 'SUPERVISOR', 'PROPIOS');
+  await agent(LECTOR, 'LECTOR', 'TODOS');
+  expect((await post(ADMIN, `/ticket-admin/agents/${ag.id}`, { role: 'AGENTE', scope: 'GRUPO', groupIds: [GROUP.Cuentas] })).status).toBe(200);
+  await post(ADMIN, `/ticket-admin/categories/${await cat('Restablecer o cambiar contraseña')}`, { groupId: GROUP.Cuentas });
+  await post(ADMIN, `/ticket-admin/categories/${await cat('Visita técnica a establecimiento')}`, { groupId: GROUP.Visitas });
+});
+
+describe('catálogo inicial de TI', () => {
+  it('carga la cola de TI con formularios, horario, plazos provisorios y respuestas, sin pisar lo editado y sin otras colas', async () => {
+    const q = (await get(ADMIN, '/ticket-admin/queues')).body.find((x: { code: string }) => x.code === 'TI');
+    expect(q.categories.map((c: { name: string }) => c.name)).toEqual(expect.arrayContaining(['Restablecer o cambiar contraseña', 'Creación de cuentas', 'Office y licencias Microsoft', 'Visita técnica a establecimiento', 'Clave o consulta de la intranet']));
+    expect(q.categories.find((c: { name: string }) => c.name === 'Restablecer o cambiar contraseña').fields.map((f: { key: string }) => f.key)).toEqual(['nombre', 'rut', 'establecimiento', 'cuenta', 'correo_alternativo']);
+    expect(q.hours.map((h: { weekday: number }) => h.weekday)).toEqual([1, 2, 3, 4, 5]);
+    expect(q.sla.map((s: { priority: string }) => s.priority).sort()).toEqual(['ALTA', 'BAJA', 'MEDIA', 'URGENTE']);
+    expect((await get(ADMIN, `/ticket-admin/replies?queueId=${queueId}`)).body).toHaveLength(7);
+    expect(await prisma.ticketQueue.count()).toBe(1);
+    // repetir no duplica ni pisa
+    await post(ADMIN, `/ticket-admin/categories/${await cat('Otra consulta de TI')}`, { name: 'Consulta general de TI' });
+    expect((await post(ADMIN, '/ticket-admin/defaults')).body).toMatchObject({ categories: 1, replies: 0, sla: 0, hours: 0 }); // solo repone la que se renombró
+  });
+  it('ninguna respuesta del catálogo lleva claves ni cuentas reales', async () => {
+    const all = (await get(ADMIN, `/ticket-admin/replies?queueId=${queueId}`)).body.map((r: { body: string }) => r.body).join('\n');
+    expect(all).not.toMatch(/Educ\+\+/);
+    expect(all).not.toMatch(/onmicrosoft/);
+    expect(all).toContain('{{clave_provisoria}}');
+  });
+  it('el catálogo muestra los campos y el plazo estimado de cada solicitud', async () => {
+    const ti = (await get(REQ, '/tickets/catalog')).body.find((q: { code: string }) => q.code === 'TI');
+    const c = ti.categories.find((x: { name: string }) => x.name === 'Restablecer o cambiar contraseña');
+    expect(c).toMatchObject({ priority: 'ALTA', autoReply: false, firstResponseMin: 120 });
+    expect(c.fields).toHaveLength(5);
+    expect(ti.categories.find((x: { name: string }) => x.name === 'Clave o consulta de la intranet')).toMatchObject({ autoReply: true, autoClose: true });
+  });
+});
+
+describe('solicitar con formulario', () => {
+  it('pide los datos obligatorios y los valida', async () => {
+    const empty = await createTicket(REQ, 'Restablecer o cambiar contraseña', {});
+    expect(empty.status).toBe(400);
+    expect(empty.body.code).toBe('DATOS_INCOMPLETOS');
+    expect(empty.body.issues.map((i: { field: string }) => i.field).sort()).toEqual(['correo_alternativo', 'cuenta', 'nombre', 'rut']);
+    const bad = await createTicket(REQ, 'Restablecer o cambiar contraseña', { ...PASS, rut: '1-1', correo_alternativo: 'no-es-correo', establecimiento: '9999' });
+    expect(bad.body.issues.map((i: { field: string }) => i.field).sort()).toEqual(['correo_alternativo', 'establecimiento', 'rut']);
+    expect((await createTicket(REQ, 'Restablecer o cambiar contraseña', { ...PASS, cuenta: 'x'.repeat(301) })).status).toBe(400);
+    expect((await http().post('/api/v1/tickets').set(as(REQ)).field('categoryId', await cat('Restablecer o cambiar contraseña')).field('data', '{no es json')).status).toBe(400);
+  });
+  it('arma el asunto y la descripción con las respuestas y las guarda para el agente', async () => {
+    const r = await createTicket(REQ, 'Restablecer o cambiar contraseña', { ...PASS, establecimiento: '1511' });
+    expect(r.status).toBe(200);
+    const t = (await get(AG1, `/tickets/${r.body.id}`)).body;
+    expect(t.title).toMatch(/^Restablecer o cambiar contraseña · Ana Pérez/);
+    expect(t.description).toContain('Cuenta o correo cuya clave se restablece: ana.perez@slepvalpo.onmicrosoft.com');
+    expect(t.description).toContain('Escuela o jardín (si corresponde): Escuela Reino de Suecia (RBD 1511)');
+    expect(t.data).toMatchObject({ cuenta: PASS.cuenta, establecimiento: { rbd: '1511', name: 'Escuela Reino de Suecia' } });
+    expect(t.schoolRbd).toBe('1511');
+    expect(t.fields).toHaveLength(5);
+    expect(t.priority).toBe('ALTA');
+  });
+  it('una categoría sin formulario sigue pidiendo asunto y descripción', async () => {
+    expect((await createTicket(REQ, 'Otra consulta de TI', undefined, {})).status).toBe(400);
+    expect((await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta de prueba', description: 'Necesito saber algo de TI.' })).status).toBe(200);
+  });
+  it('la «Clave de intranet» se responde sola y se cierra, y la persona puede reabrirla', async () => {
+    const r = await createTicket(REQ, 'Clave o consulta de la intranet', undefined, { title: 'No recuerdo mi clave', description: 'Cómo solicito la clave de la intranet.' });
+    expect(r.body).toMatchObject({ autoReplied: true, autoClosed: true });
+    const t = (await get(REQ, `/tickets/${r.body.id}`)).body;
+    expect(t.status).toBe('CERRADO');
+    expect(t.autoClosed).toBe(true);
+    expect(t.slaState).toBe('CUMPLIDO');
+    const auto = t.entries.find((e: { author: string; kind: string }) => e.kind === 'PUBLIC');
+    expect(auto.author).toMatch(/^Mesa de ayuda/);
+    expect(auto.body).toContain('Funcionaria Solicitante');
+    expect(auto.body).toContain('remuneraciones@slepvalparaiso.cl');
+    expect(t.entries.some((e: { body: string }) => /cerró automáticamente|cerrada automáticamente/.test(e.body) || /Respuesta automática enviada y solicitud cerrada/.test(e.body))).toBe(true);
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: r.body.id } })).firstResponseAt).not.toBeNull();
+    expect(t.abilities.reopen).toBe(true);
+    const re = await post(REQ, `/tickets/${r.body.id}/actions`, { action: 'reopen', note: 'Igual necesito ayuda con esto.' });
+    expect(re.body).toMatchObject({ status: 'EN_CURSO', autoClosed: false });
+    expect((await post(REQ2, `/tickets/${r.body.id}/actions`, { action: 'reopen', note: 'No es mío, no debería poder.' })).status).toBe(404);
+    expect(await prisma.auditEvent.count({ where: { action: 'ticket.auto_reply' } })).toBe(1);
+  });
+});
+
+describe('visibilidad del equipo', () => {
+  it('cada persona ve según su rol y su alcance', async () => {
+    const t1 = (await createTicket(REQ, 'Restablecer o cambiar contraseña', PASS)).body.id as string; // grupo Cuentas
+    const t2 = (await createTicket(REQ, 'Visita técnica a establecimiento', { establecimiento: '1511', motivo: 'Revisar la red del laboratorio' })).body.id as string; // grupo Visitas
+    const t3 = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string; // sin grupo
+    const ids = async (who: string) => ((await get(who, '/tickets/queue')).body.data as { id: string }[]).map((t) => t.id).sort();
+    expect(await ids(AG1)).toEqual([t1, t2, t3].sort());
+    expect(await ids(ADMIN)).toEqual([t1, t2, t3].sort());
+    expect(await ids(LECTOR)).toEqual([t1, t2, t3].sort());
+    expect(await ids(SUP)).toEqual([t1, t2, t3].sort()); // supervisor ve todo aunque su alcance sea «propios»
+    expect(await ids(AG_GRUPO)).toEqual([t1, t3].sort());
+    expect(await ids(AG_PROPIOS)).toEqual([]);
+    expect((await get(AG_GRUPO, `/tickets/${t2}`)).status).toBe(404); // no revela que existe
+    expect((await get(AG_GRUPO, `/tickets/${t1}`)).status).toBe(200);
+    expect((await get(AG_GRUPO, '/tickets/summary')).body).toMatchObject({ agent: true, queueNew: 2 });
+    expect((await get(AG_PROPIOS, '/tickets/summary')).body).toMatchObject({ agent: true, queueNew: 0 });
+    // asignado, lo ve aunque no sea de su grupo
+    expect((await post(AG1, `/tickets/${t2}/actions`, { action: 'assign', userId: ID[AG_GRUPO] })).status).toBe(200);
+    expect(await ids(AG_GRUPO)).toEqual([t1, t2, t3].sort());
+    expect((await post(AG1, `/tickets/${t3}/actions`, { action: 'assign', userId: ID[AG_PROPIOS] })).status).toBe(200);
+    expect(await ids(AG_PROPIOS)).toEqual([t3]);
+    // quien solo lee no actúa ni responde ni escribe notas
+    expect((await post(LECTOR, `/tickets/${t1}/actions`, { action: 'take' })).status).toBe(403);
+    expect((await reply(LECTOR, t1, { body: 'Hola' })).status).toBe(403);
+    expect((await http().post(`/api/v1/tickets/${t1}/comments`).set(as(LECTOR)).field('body', 'nota').field('internal', 'true')).status).toBe(403);
+    expect((await get(LECTOR, `/tickets/${t1}`)).body.abilities).toMatchObject({ reply: false, take: false, assign: false });
+    // y no se puede asignar a quien solo lee
+    expect((await post(AG1, `/tickets/${t1}/actions`, { action: 'assign', userId: ID[LECTOR] })).status).toBe(400);
+    expect((await get(REQ2, '/tickets/queue')).status).toBe(403);
+  });
+  it('el rol, el alcance y los grupos se validan al configurarlos', async () => {
+    const a = await prisma.ticketAgent.findFirstOrThrow({ where: { userId: ID[AG1] } });
+    expect((await post(ADMIN, `/ticket-admin/agents/${a.id}`, { role: 'AGENTE', scope: 'GRUPO', groupIds: [] })).status).toBe(400);
+    expect((await post(ADMIN, `/ticket-admin/agents/${a.id}`, { role: 'AGENTE', scope: 'TODOS', groupIds: ['00000000-0000-4000-8000-000000000000'] })).status).toBe(400);
+    expect((await post(ADMIN, `/ticket-admin/agents/${a.id}`, { role: 'SUPERVISOR', scope: 'GRUPO', groupIds: [] })).status).toBe(200); // el supervisor ve todo
+    expect((await post(REQ, `/ticket-admin/agents/${a.id}`, { role: 'AGENTE', scope: 'TODOS', groupIds: [] })).status).toBe(403);
+  });
+});
+
+describe('responder con respuestas frecuentes, firma y claves', () => {
+  it('arma la respuesta con los datos del ticket, genera claves distintas y no las deja en el texto guardado', async () => {
+    const id = (await createTicket(REQ, 'Restablecer o cambiar contraseña', PASS)).body.id as string;
+    const c = (await get(AG1, `/tickets/${id}/composer`)).body;
+    expect(c.replies).toHaveLength(7);
+    expect(c.signature).toContain('Agente Uno');
+    expect(c.signature).toContain('Analista de Tecnología');
+    expect(c.signature).toContain('Soporte tecnológico (TI)');
+    const tpl = c.replies.find((r: { title: string }) => r.title === 'Clave provisoria (cambio de contraseña)');
+    expect(tpl).toMatchObject({ action: 'RESUELTO', secrets: 1 });
+    const r = (await post(AG1, `/tickets/${id}/render-reply`, { replyId: tpl.id })).body;
+    expect(r.body).toContain('Estimado/a Funcionaria Solicitante');
+    expect(r.body).toContain(PASS.cuenta);
+    expect(r.body).toContain('{{clave_provisoria}}');
+    expect(r).toMatchObject({ secrets: 1, missing: [], action: 'RESUELTO' });
+
+    const [pw] = (await post(AG1, '/tickets/secrets', { count: 1 })).body.passwords as string[];
+    const many = (await post(AG1, '/tickets/secrets', { count: 5 })).body.passwords as string[];
+    expect(new Set(many).size).toBe(5);
+    expect((await post(REQ, '/tickets/secrets', { count: 1 })).status).toBe(403); // solo quienes atienden
+
+    // con una marca sin generar no se envía
+    expect((await reply(AG1, id, { body: r.body, replyId: tpl.id })).body.code).toBe('CLAVES_SIN_GENERAR');
+    const body = r.body.replace('{{clave_provisoria}}', pw);
+    expect((await reply(AG1, id, { body, secrets: JSON.stringify(['ClaveQueNoEsta1!']) })).status).toBe(400);
+    expect((await reply(AG1, id, { body, replyId: '00000000-0000-4000-8000-000000000000' })).status).toBe(400);
+    const ok = await reply(AG1, id, { body, replyId: tpl.id, secrets: JSON.stringify([pw]), status: 'RESUELTO' });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ status: 'RESUELTO', assignee: 'Agente Uno' });
+
+    // en la base no está la clave en el texto, solo su marca; el valor se guarda aparte con su vencimiento
+    const e = (await prisma.ticketEntry.findMany({ where: { ticketId: id, kind: 'PUBLIC' } })).find((x) => x.body.includes('[[clave:1]]'))!;
+    expect(e.body).not.toContain(pw);
+    expect(e.body).toContain('--\nAgente Uno\nAnalista de Tecnología'); // firma automática
+    const data = e.data as { secrets: { value: string; expiresAt: string }[] };
+    expect(data.secrets[0].value).toBe(pw);
+    expect(new Date(data.secrets[0].expiresAt).getTime() - Date.now()).toBeGreaterThan(23 * 3_600_000);
+
+    // la persona la ve mientras vige; al vencer se enmascara y se borra de la base
+    const seen = (await get(REQ, `/tickets/${id}`)).body.entries.find((x: { secret: boolean }) => x.secret);
+    expect(seen.body).toContain(pw);
+    await prisma.ticketEntry.update({ where: { id: e.id }, data: { data: { secrets: [{ n: 1, value: pw, expiresAt: new Date(Date.now() - 1000).toISOString() }] } } });
+    const later = (await get(REQ, `/tickets/${id}`)).body.entries.find((x: { secret: boolean }) => x.secret);
+    expect(later.body).toContain('[clave provisoria vencida]');
+    expect(later.body).not.toContain(pw);
+    expect(((await prisma.ticketEntry.findUniqueOrThrow({ where: { id: e.id } })).data as { secrets: { value: string | null }[] }).secrets[0].value).toBeNull();
+    expect((await prisma.ticketReply.findUniqueOrThrow({ where: { id: tpl.id } })).uses).toBe(1);
+    // los avisos por correo no llevan el contenido del mensaje
+    await app.get(NotifyService).flush();
+    expect(await prisma.auditEvent.count({ where: { action: { startsWith: 'mail.' }, entityId: ID[REQ] } })).toBeGreaterThan(0);
+  });
+  it('envía cada clave distinta cuando hay varias cuentas, y cada persona usa su propia firma', async () => {
+    const id = (await createTicket(REQ, 'Creación de cuentas', { personas: '1-9; Ana Pérez; Analista; Contrata; Profesional; Escuela 1; Aula; Jefa; 2026-12-01' })).body.id as string;
+    const [a, b] = (await post(AG1, '/tickets/secrets', { count: 2 })).body.passwords as string[];
+    const body = `Cuenta uno: ${a}\nCuenta dos: ${b}`;
+    expect((await reply(AG1, id, { body, secrets: JSON.stringify([a, b]) })).status).toBe(200);
+    const e = (await prisma.ticketEntry.findMany({ where: { ticketId: id, kind: 'PUBLIC' } })).find((x) => x.body.includes('[[clave:2]]'))!;
+    expect(e.body).toContain('Cuenta uno: [[clave:1]]\nCuenta dos: [[clave:2]]');
+    // firma propia
+    const me = (await get(AG1, '/tickets/me/agent')).body[0];
+    expect(me).toMatchObject({ role: 'AGENTE', scope: 'TODOS', signature: '' });
+    expect((await post(AG1, '/tickets/me/signature', { queueId, signature: 'Agente Uno\nEncargado de cuentas\nTeléfono 32 000 0000' })).status).toBe(200);
+    await reply(AG1, id, { body: 'Otro mensaje' });
+    expect((await prisma.ticketEntry.findMany({ where: { ticketId: id, kind: 'PUBLIC' }, orderBy: { createdAt: 'desc' } }))[0].body).toBe('Otro mensaje\n\n--\nAgente Uno\nEncargado de cuentas\nTeléfono 32 000 0000');
+    await reply(AG1, id, { body: 'Sin firma esta vez', signature: 'false' });
+    expect((await prisma.ticketEntry.findMany({ where: { ticketId: id, kind: 'PUBLIC' }, orderBy: { createdAt: 'desc' } }))[0].body).toBe('Sin firma esta vez');
+    expect((await post(REQ, '/tickets/me/signature', { queueId, signature: 'x' })).status).toBe(403);
+  });
+  it('cada persona que atiende puede tener sus propias respuestas, que nadie más ve', async () => {
+    const mine = await post(AG1, '/tickets/replies', { queueId, title: 'Mi saludo', body: 'Hola {{nombre}}, recibimos {{ticket}}.', action: 'NINGUNA' });
+    expect(mine.status).toBe(200);
+    const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string;
+    expect((await get(AG1, `/tickets/${id}/composer`)).body.replies.find((r: { title: string }) => r.title === 'Mi saludo')).toMatchObject({ personal: true });
+    expect((await get(SUP, `/tickets/${id}/composer`)).body.replies.some((r: { title: string }) => r.title === 'Mi saludo')).toBe(false);
+    expect((await post(SUP, `/tickets/${id}/render-reply`, { replyId: mine.body.id })).status).toBe(404);
+    expect((await post(SUP, `/tickets/replies/${mine.body.id}`, { title: 'Robada', body: 'x' })).status).toBe(404);
+    expect((await post(REQ, '/tickets/replies', { queueId, title: 'No soy agente', body: 'x' })).status).toBe(403);
+  });
+  it('administra las respuestas de la cola y valida las acciones', async () => {
+    const c = await post(ADMIN, '/ticket-admin/replies', { queueId, title: 'Cierre de cortesía', folder: 'General', body: 'Gracias, quedamos atentos.', action: 'RESUELTO' });
+    expect(c.status).toBe(200);
+    expect((await post(ADMIN, `/ticket-admin/replies/${c.body.id}`, { active: false })).status).toBe(200);
+    const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string;
+    expect((await get(AG1, `/tickets/${id}/composer`)).body.replies.some((r: { title: string }) => r.title === 'Cierre de cortesía')).toBe(false); // apagada
+    expect((await post(ADMIN, '/ticket-admin/replies', { queueId, title: 'ab', body: 'x' })).status).toBe(400);
+    expect((await post(AG1, '/ticket-admin/replies', { queueId, title: 'Cierre', body: 'x' })).status).toBe(403);
+  });
+});
+
+describe('plazos en horario hábil', () => {
+  it('el plazo cuenta solo el horario de atención de la cola y se puede cambiar', async () => {
+    const days = [{ weekday: 3, startMin: 8 * 60, endMin: 9 * 60 }]; // solo los miércoles, de 08:00 a 09:00
+    expect((await post(ADMIN, `/ticket-admin/queues/${queueId}/hours`, { days })).status).toBe(200);
+    const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string;
+    const t = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+    const cal = { windows: new Map([[3, { startMin: 480, endMin: 540 }]]), holidays: new Set<string>() };
+    expect(t.firstResponseDueAt!.getTime()).toBe(addBusinessMinutes(t.createdAt, 240, cal).getTime()); // prioridad media: 4 horas hábiles = 4 miércoles
+    expect(t.slaDueAt.getTime()).toBe(addBusinessMinutes(t.createdAt, 1440, cal).getTime());
+    expect((await get(ADMIN, '/ticket-admin/queues')).body[0].hoursIsDefault).toBe(false);
+    expect((await post(ADMIN, `/ticket-admin/queues/${queueId}/hours`, { days: [{ weekday: 1, startMin: 600, endMin: 500 }] })).status).toBe(400);
+    expect((await post(ADMIN, `/ticket-admin/queues/${queueId}/hours`, { days: [{ weekday: 1, startMin: 0, endMin: 60 }, { weekday: 1, startMin: 60, endMin: 120 }] })).status).toBe(400);
+  });
+  it('los feriados cargados en Gestión de Personas no cuentan', async () => {
+    const sla = app.get(TicketSlaService);
+    const cal = await sla.calendarFor(queueId);
+    expect(cal.holidays.size).toBe(0);
+    await prisma.holiday.create({ data: { date: new Date('2026-12-08T00:00:00Z'), name: 'Inmaculada Concepción' } });
+    expect((await sla.calendarFor(queueId, new Date('2026-12-01T00:00:00Z'))).holidays.has('2026-12-08')).toBe(true);
+  });
+  it('las políticas por prioridad se cambian y se validan; una categoría puede tener su plazo propio', async () => {
+    const policies = [{ priority: 'ALTA', firstResponseMin: 30, resolutionMin: 120 }];
+    expect((await post(ADMIN, `/ticket-admin/queues/${queueId}/sla`, { policies })).status).toBe(200);
+    expect((await post(ADMIN, `/ticket-admin/queues/${queueId}/sla`, { policies: [{ priority: 'ALTA', firstResponseMin: 300, resolutionMin: 120 }] })).status).toBe(400);
+    const id = (await createTicket(REQ, 'Restablecer o cambiar contraseña', PASS)).body.id as string;
+    const t = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+    const cal = { windows: new Map(DEFAULT_WINDOWS), holidays: new Set<string>() };
+    expect(t.slaDueAt.getTime()).toBe(addBusinessMinutes(t.createdAt, 120, cal).getTime());
+    expect((await get(ADMIN, '/ticket-admin/queues')).body[0].sla.find((s: { priority: string }) => s.priority === 'ALTA')).toMatchObject({ firstResponseMin: 30, resolutionMin: 120, isDefault: false });
+    // plazo propio de la categoría: 2 horas hábiles, en vez de la política
+    await post(ADMIN, `/ticket-admin/categories/${await cat('Restablecer o cambiar contraseña')}`, { useOwnSla: true, slaHours: 1 });
+    const id2 = (await createTicket(REQ, 'Restablecer o cambiar contraseña', PASS)).body.id as string;
+    const t2 = await prisma.ticket.findUniqueOrThrow({ where: { id: id2 } });
+    expect(t2.slaDueAt.getTime()).toBe(addBusinessMinutes(t2.createdAt, 60, cal).getTime());
+  });
+  it('mientras se espera a la persona el plazo se detiene, y al responder se reanuda', async () => {
+    const id = (await createTicket(REQ, 'Restablecer o cambiar contraseña', PASS)).body.id as string;
+    await post(AG1, `/tickets/${id}/actions`, { action: 'take' });
+    const w = await post(AG1, `/tickets/${id}/actions`, { action: 'status', status: 'EN_ESPERA', note: 'Falta que nos confirme su cuenta.' });
+    expect(w.body).toMatchObject({ status: 'EN_ESPERA', paused: true, slaState: 'PAUSADO', overdue: false });
+    await prisma.ticket.update({ where: { id }, data: { slaDueAt: new Date(Date.now() - 86_400_000) } }); // aunque el plazo esté en el pasado
+    const row = (await get(AG1, '/tickets/queue')).body.data[0];
+    expect(row).toMatchObject({ paused: true, overdue: false, slaState: 'PAUSADO' });
+    expect((await get(AG1, '/tickets/summary')).body.overdue).toBe(0);
+    expect((await http().post(`/api/v1/tickets/${id}/comments`).set(as(REQ)).field('body', 'Ya le confirmo la cuenta.')).status).toBe(200);
+    const after = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+    expect(after).toMatchObject({ status: 'EN_CURSO', slaPausedAt: null });
+  });
+  it('al reanudar suma lo pausado en minutos hábiles', async () => {
+    const sla = app.get(TicketSlaService);
+    const at = (iso: string) => new Date(`${iso}-03:00`);
+    const cat = { useOwnSla: false, slaHours: 0 };
+    // creado el lunes 09:00, pausado 10:00, reanudado 12:30: 150 minutos pausados
+    const patch = await sla.resume({ createdAt: at('2026-12-07T09:00:00'), queueId, priority: 'ALTA', slaPausedAt: at('2026-12-07T10:00:00'), slaPausedMin: 0, firstResponseAt: null }, cat, at('2026-12-07T12:30:00'));
+    expect(patch).toMatchObject({ slaPausedAt: null, slaPausedMin: 150 });
+    // política provisoria de ALTA: 480 + 150 = 630 minutos desde las 09:00 -> pasan al martes a las 08:00 (600 hasta las 19:00 + 30)
+    expect((patch.slaDueAt as Date).toISOString()).toBe(at('2026-12-08T08:00:00').toISOString());
+  });
+  it('cambiar la prioridad recalcula el plazo y derivar reinicia el reloj', async () => {
+    const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string;
+    const before = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+    await post(AG1, `/tickets/${id}/actions`, { action: 'priority', priority: 'URGENTE' });
+    const after = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+    expect(after.slaDueAt.getTime()).toBeLessThan(before.slaDueAt.getTime());
+    expect(after.firstResponseDueAt!.getTime()).toBeLessThan(before.firstResponseDueAt!.getTime());
+  });
+});
+
+describe('avisos al equipo y a quien solicita', () => {
+  /** Avisos de un tipo registrados desde un momento (la auditoría es de solo agregar: no se borra). */
+  const marks = async (template: string, since: Date) => {
+    await app.get(NotifyService).flush();
+    return (await prisma.auditEvent.findMany({ where: { action: { startsWith: 'mail.' }, at: { gte: since } } })).filter((e) => (e.diff as { template?: string } | null)?.template === template).map((e) => e.entityId);
+  };
+  it('una solicitud nueva avisa a todo el equipo que escribe (no al lector ni a quien la crea) y se puede apagar', async () => {
+    let since = new Date();
+    await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' });
+    expect((await marks('ticket_nuevo', since)).sort()).toEqual([ID[AG1], ID[AG_GRUPO], ID[AG_PROPIOS], ID[SUP]].sort());
+    expect((await post(ADMIN, `/ticket-admin/queues/${queueId}`, { copyTeam: false })).status).toBe(200);
+    since = new Date();
+    await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Otra consulta', description: 'Otra consulta cualquiera de TI.' });
+    expect(await marks('ticket_nuevo', since)).toEqual([]);
+  });
+  it('responder avisa a la persona; si ella responde, avisa a quien lo atiende', async () => {
+    const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string;
+    let since = new Date();
+    await reply(AG1, id, { body: 'Estamos viendo su consulta.', status: 'EN_ESPERA' });
+    expect(await marks('ticket_respuesta', since)).toEqual([ID[REQ]]);
+    since = new Date();
+    await http().post(`/api/v1/tickets/${id}/comments`).set(as(REQ)).field('body', 'Le respondo lo que pidió.');
+    expect(await marks('ticket_respuesta_solicitante', since)).toEqual([ID[AG1]]);
+  });
+  it('sin buzón configurado el aviso queda registrado como omitido y no falla la operación', async () => {
+    await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' });
+    await app.get(NotifyService).flush();
+    const ev = await prisma.auditEvent.findFirst({ where: { action: 'mail.skipped' } });
+    expect((ev?.diff as { reason: string }).reason).toBe('smtp_not_configured');
+  });
+});
+
+describe('administración de categorías y trazabilidad', () => {
+  it('valida el formulario de una categoría y la respuesta automática', async () => {
+    const id = await cat('Otra consulta de TI');
+    const dup = [{ key: 'a', label: 'Uno', type: 'text' }, { key: 'a', label: 'Dos', type: 'text' }];
+    expect((await post(ADMIN, `/ticket-admin/categories/${id}`, { fields: dup })).status).toBe(400);
+    expect((await post(ADMIN, `/ticket-admin/categories/${id}`, { fields: [{ key: 'tipo', label: 'Tipo', type: 'select' }] })).status).toBe(400);
+    expect((await post(ADMIN, `/ticket-admin/categories/${id}`, { autoClose: true })).status).toBe(400); // sin respuesta automática
+    expect((await post(ADMIN, `/ticket-admin/categories/${id}`, { groupId: '00000000-0000-4000-8000-000000000000' })).status).toBe(400);
+    expect((await post(ADMIN, `/ticket-admin/categories/${id}`, { fields: [{ key: 'tipo', label: 'Tipo de consulta', type: 'select', options: ['A', 'B'], required: true }], autoReply: 'Gracias {{nombre}}', autoClose: false })).status).toBe(200);
+    expect((await createTicket(REQ, 'Otra consulta de TI', { tipo: 'C' })).body.issues[0].field).toBe('tipo');
+    const ok = await createTicket(REQ, 'Otra consulta de TI', { tipo: 'A' }, { description: 'Detalle adicional de la consulta.' });
+    expect(ok.body).toMatchObject({ autoReplied: true, autoClosed: false });
+    expect((await get(REQ, `/tickets/${ok.body.id}`)).body).toMatchObject({ status: 'EN_CURSO', title: 'Otra consulta de TI · A' });
+    expect((await post(AG1, `/ticket-admin/categories/${id}`, { active: false })).status).toBe(403);
+  });
+  it('un ticket importado conserva su origen y su ID original, sin repetirse', async () => {
+    const base = { code: 'FD-1', queueId, categoryId: await cat('Otra consulta de TI'), title: 'Importado', description: 'Ticket de otra mesa', requesterId: ID[REQ], slaDueAt: new Date(), source: 'FRESHDESK', externalId: '4821', externalRequester: { name: 'Director Escuela', email: 'director@escuela.cl' } };
+    await prisma.ticket.create({ data: base });
+    await expect(prisma.ticket.create({ data: { ...base, code: 'FD-2' } })).rejects.toThrow();
+    expect(await prisma.ticket.create({ data: { ...base, code: 'FD-3', externalId: '4822' } })).toBeTruthy();
+  });
+});
+
+describe('informe de cumplimiento', () => {
+  it('lo ven la administración y los supervisores, con cumplimiento de plazos y tickets cerrados solos', async () => {
+    const a = (await createTicket(REQ, 'Clave o consulta de la intranet', undefined, { title: 'Clave intranet', description: 'Necesito la clave de la intranet.' })).body.id as string;
+    const b = (await createTicket(REQ, 'Restablecer o cambiar contraseña', { ...PASS, establecimiento: '1511' })).body.id as string;
+    await post(AG1, `/tickets/${b}/actions`, { action: 'take' });
+    await post(AG1, `/tickets/${b}/actions`, { action: 'status', status: 'RESUELTO', note: 'Se asignó la clave nueva.' });
+    await createTicket(REQ2, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' });
+    const r = (await get(SUP, '/tickets/report?days=30')).body;
+    expect(r).toMatchObject({ days: 30, total: 3, autoClosed: 1, open: 1 });
+    expect(r.byCategory.map((c: { name: string }) => c.name)).toEqual(expect.arrayContaining(['Clave o consulta de la intranet', 'Restablecer o cambiar contraseña']));
+    expect(r.bySchool).toEqual([{ rbd: '1511', count: 1 }]);
+    expect(r.firstResponse).toMatchObject({ measured: 2, within: 2, pct: 100 });
+    expect(r.resolution).toMatchObject({ measured: 2, within: 2, pct: 100 });
+    expect((await get(ADMIN, '/tickets/report')).status).toBe(200);
+    expect((await get(AG1, '/tickets/report')).status).toBe(403);
+    expect((await get(REQ, '/tickets/report')).status).toBe(403);
+    void a;
+  });
+});

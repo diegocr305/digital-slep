@@ -17,6 +17,7 @@ import { HomePage } from '../features/home/HomePage';
 import { PendingPage, usePending } from '../features/home/PendingPage';
 import { NewTicketPage } from '../features/tickets/NewTicketPage';
 import { TicketAdminPage } from '../features/tickets/TicketAdminPage';
+import { AgentSettingsPage, TicketReportPage } from '../features/tickets/AgentSettingsPage';
 import { TicketDetailPage } from '../features/tickets/TicketDetailPage';
 import { TicketsPage } from '../features/tickets/TicketsPage';
 import { AdpEePage } from '../features/planning/AdpEePage';
@@ -131,6 +132,8 @@ export function App() {
               <Route path="/presupuesto/bandeja" element={<RequireRole roles={['PRESUPUESTO', 'ADMIN_PLATAFORMA']}><TrayPage /></RequireRole>} />
               <Route path="/presupuesto/administrar" element={<RequireRole roles={['PRESUPUESTO', 'ADMIN_PLATAFORMA']}><PresupuestoAdminPage /></RequireRole>} />
               <Route path="/mesa-ayuda" element={<TicketsPage />} />
+              <Route path="/mesa-ayuda/mi-configuracion" element={<AgentSettingsPage />} />
+              <Route path="/mesa-ayuda/informe" element={<TicketReportPage />} />
               <Route path="/mesa-ayuda/nueva" element={<NewTicketPage />} />
               <Route path="/mesa-ayuda/administrar" element={<TicketAdminPage />} />
               <Route path="/mesa-ayuda/:id" element={<TicketDetailPage />} />

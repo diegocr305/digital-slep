@@ -6,6 +6,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import { DEFAULT_WINDOWS, addBusinessMinutes } from '../src/tickets/business-time';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const ADMIN = run(64000001), AGENT = run(64000002), AGENT2 = run(64000003), FUNC = run(64000004), FUNC2 = run(64000005), INFRA = run(64000006);
@@ -29,7 +30,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 beforeEach(async () => {
-  await prisma.$executeRawUnsafe('TRUNCATE "user_sessions","AuditEvent","TicketEntry","Ticket","TicketAgent","TicketCategory","TicketQueue","TicketCounter","EvidenceFile","Asset","ModuleGrant","ModuleSetting","UserRole","OrgMembership","OrgUnit","User" CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE "Holiday","user_sessions","AuditEvent","TicketEntry","Ticket","TicketAgent","TicketCategory","TicketQueue","TicketCounter","EvidenceFile","Asset","ModuleGrant","ModuleSetting","UserRole","OrgMembership","OrgUnit","User" CASCADE');
   const mk = (r: string, fullName: string, role: 'ADMIN_PLATAFORMA' | 'FUNCIONARIO') => prisma.user.create({ data: { run: r, fullName, roles: { create: { role } } } });
   await mk(ADMIN, 'Admin Plataforma', 'ADMIN_PLATAFORMA');
   const a1 = await mk(AGENT, 'Agente TI Uno', 'FUNCIONARIO');
@@ -40,7 +41,8 @@ beforeEach(async () => {
   expect((await http().post('/api/v1/ticket-admin/defaults').set(as(ADMIN))).status).toBe(200);
   const qs = await prisma.ticketQueue.findMany({ include: { categories: true } });
   const ti = qs.find((q) => q.code === 'TI')!;
-  const infra = qs.find((q) => q.code === 'INFRA')!;
+  // Las colas sugeridas ahora son solo TI: Infraestructura se crea aparte para probar la derivación entre colas.
+  const infra = await prisma.ticketQueue.create({ data: { code: 'INFRA', name: 'Infraestructura', categories: { create: { name: 'Reparación o mantención', priority: 'MEDIA', slaHours: 120, useOwnSla: true } } }, include: { categories: true } });
   queueTi = ti.id;
   catTi = ti.categories.find((c) => c.name === 'Equipo con falla')!.id;
   catInfra = infra.categories.find((c) => c.name === 'Reparación o mantención')!.id;
@@ -66,7 +68,10 @@ describe('Solicitar y seguir', () => {
     expect(b.body.code).toMatch(/-0002$/);
     const t = await prisma.ticket.findUniqueOrThrow({ where: { id: a.body.id } });
     expect(t).toMatchObject({ status: 'NUEVO', priority: 'ALTA', requesterId: (await prisma.user.findUniqueOrThrow({ where: { run: FUNC } })).id });
-    expect(Math.round((t.slaDueAt.getTime() - t.createdAt.getTime()) / 3_600_000)).toBe(24);
+    // Prioridad alta: 8 horas hábiles (480 min) según la política provisoria, contadas en horario de atención de TI.
+  const cal = { windows: new Map(DEFAULT_WINDOWS), holidays: new Set<string>() };
+  expect(t.slaDueAt.getTime()).toBe(addBusinessMinutes(t.createdAt, 480, cal).getTime());
+  expect(t.firstResponseDueAt!.getTime()).toBe(addBusinessMinutes(t.createdAt, 120, cal).getTime());
   });
   it('valida categoría y datos mínimos', async () => {
     expect((await create(FUNC, { categoryId: '00000000-0000-4000-8000-000000000000' })).status).toBe(400);
@@ -154,7 +159,9 @@ describe('Atención por la cola', () => {
     expect((await comment(AGENT, id, 'Revisar garantía antes de cambiar', true)).status).toBe(200);
     expect((await comment(AGENT, id, 'Estamos revisando su caso.')).status).toBe(200);
     const mine = (await get(FUNC, id)).body.entries.map((e: { body: string }) => e.body);
-    expect(mine).toContain('Estamos revisando su caso.');
+    const answer = mine.find((b: string) => b.startsWith('Estamos revisando su caso.'));
+    expect(answer).toBeTruthy();
+    expect(answer).toContain('--\nAgente TI Uno'); // la respuesta pública de quien atiende lleva su firma
     expect(mine).not.toContain('Revisar garantía antes de cambiar');
     expect((await get(AGENT, id)).body.entries.map((e: { body: string }) => e.body)).toContain('Revisar garantía antes de cambiar');
   });

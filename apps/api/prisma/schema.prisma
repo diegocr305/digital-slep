@@ -661,28 +661,48 @@ model TicketQueue {
   categories  TicketCategory[]
   agents      TicketAgent[]
   tickets     Ticket[]
+  /// Copia a todo el equipo cuando llega una solicitud nueva o responde quien solicita (por correo, cuando el buzón esté configurado).
+  copyTeam    Boolean          @default(true)
+  hours       TicketHours[]
+  sla         TicketSla[]
+  groups      TicketGroup[]
+  replies     TicketReply[]
 }
 
 model TicketCategory {
-  id       String      @id @default(uuid()) @db.Uuid
-  queueId  String      @db.Uuid
-  name     String
-  priority String      @default("MEDIA") // BAJA | MEDIA | ALTA | URGENTE
-  slaHours Int         @default(72)
-  active   Boolean     @default(true)
-  queue    TicketQueue @relation(fields: [queueId], references: [id])
-  tickets  Ticket[]
+  id          String      @id @default(uuid()) @db.Uuid
+  queueId     String      @db.Uuid
+  name        String
+  priority    String      @default("MEDIA") // BAJA | MEDIA | ALTA | URGENTE
+  slaHours    Int         @default(72)
+  active      Boolean     @default(true)
+  queue       TicketQueue @relation(fields: [queueId], references: [id])
+  tickets     Ticket[]
+  description String?
+  /// Campos que debe completar quien solicita: [{key, label, type, required, options?, help?, prefill?}]
+  fields      Json        @default("[]")
+  /// Respuesta automática (con variables) y, si autoClose, cierra la solicitud al crearla.
+  autoReply   String?
+  autoClose   Boolean     @default(false)
+  /// true: el plazo de solución es slaHours (horas hábiles) en vez del de la política por prioridad.
+  useOwnSla   Boolean     @default(false)
+  groupId     String?     @db.Uuid
 
   @@unique([queueId, name])
 }
 
 /// Persona que atiende una cola.
 model TicketAgent {
-  id      String      @id @default(uuid()) @db.Uuid
-  queueId String      @db.Uuid
-  userId  String      @db.Uuid
-  queue   TicketQueue @relation(fields: [queueId], references: [id])
-  user    User        @relation("TicketAgentUser", fields: [userId], references: [id])
+  id        String      @id @default(uuid()) @db.Uuid
+  queueId   String      @db.Uuid
+  userId    String      @db.Uuid
+  queue     TicketQueue @relation(fields: [queueId], references: [id])
+  user      User        @relation("TicketAgentUser", fields: [userId], references: [id])
+  /// AGENTE | SUPERVISOR | LECTOR
+  role      String      @default("AGENTE")
+  /// Qué tickets de la cola ve: TODOS | GRUPO (los de sus grupos y los asignados a él) | PROPIOS (solo los asignados a él)
+  scope     String      @default("TODOS")
+  signature String?
 
   @@unique([queueId, userId])
 }
@@ -693,31 +713,45 @@ model TicketCounter {
 }
 
 model Ticket {
-  id              String         @id @default(uuid()) @db.Uuid
-  code            String         @unique // MA-2026-0001
-  queueId         String         @db.Uuid
-  categoryId      String         @db.Uuid
-  title           String
-  description     String
-  priority        String         @default("MEDIA") // BAJA | MEDIA | ALTA | URGENTE
-  status          String         @default("NUEVO") // NUEVO | EN_CURSO | EN_ESPERA | RESUELTO | CERRADO | CANCELADO
-  requesterId     String         @db.Uuid
-  assigneeId      String?        @db.Uuid
-  assetId         String?        @db.Uuid
-  slaDueAt        DateTime
-  firstResponseAt DateTime?
-  resolvedAt      DateTime?
-  closedAt        DateTime?
-  rating          Int?
-  ratingComment   String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  queue           TicketQueue    @relation(fields: [queueId], references: [id])
-  category        TicketCategory @relation(fields: [categoryId], references: [id])
-  requester       User           @relation("TicketRequester", fields: [requesterId], references: [id])
-  assignee        User?          @relation("TicketAssignee", fields: [assigneeId], references: [id])
-  entries         TicketEntry[]
+  id                 String         @id @default(uuid()) @db.Uuid
+  code               String         @unique // MA-2026-0001
+  queueId            String         @db.Uuid
+  categoryId         String         @db.Uuid
+  title              String
+  description        String
+  priority           String         @default("MEDIA") // BAJA | MEDIA | ALTA | URGENTE
+  status             String         @default("NUEVO") // NUEVO | EN_CURSO | EN_ESPERA | RESUELTO | CERRADO | CANCELADO
+  requesterId        String         @db.Uuid
+  assigneeId         String?        @db.Uuid
+  assetId            String?        @db.Uuid
+  slaDueAt           DateTime
+  firstResponseAt    DateTime?
+  resolvedAt         DateTime?
+  closedAt           DateTime?
+  rating             Int?
+  ratingComment      String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  queue              TicketQueue    @relation(fields: [queueId], references: [id])
+  category           TicketCategory @relation(fields: [categoryId], references: [id])
+  requester          User           @relation("TicketRequester", fields: [requesterId], references: [id])
+  assignee           User?          @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  entries            TicketEntry[]
+  groupId            String?        @db.Uuid
+  /// Respuestas del formulario de la categoría.
+  data               Json?
+  /// PLATAFORMA | FRESHDESK | CORREO | TELEFONO | PRESENCIAL
+  source             String         @default("PLATAFORMA")
+  externalId         String?
+  externalRequester  Json?
+  schoolRbd          String?
+  firstResponseDueAt DateTime?
+  /// Reloj de plazos detenido mientras se espera a quien solicita.
+  slaPausedAt        DateTime?
+  slaPausedMin       Int            @default(0)
+  autoClosed         Boolean        @default(false)
 
+  @@unique([source, externalId])
   @@index([requesterId, status])
   @@index([queueId, status])
   @@index([assigneeId, status])
@@ -725,16 +759,18 @@ model Ticket {
 
 /// Mensajes y movimientos del ticket. INTERNAL no lo ve quien lo solicitÃ³.
 model TicketEntry {
-  id         String   @id @default(uuid()) @db.Uuid
-  ticketId   String   @db.Uuid
-  kind       String // PUBLIC | INTERNAL | EVENT
-  body       String
-  data       Json?
-  authorId   String   @db.Uuid
-  evidenceId String?  @db.Uuid
-  createdAt  DateTime @default(now())
-  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  author     User     @relation("TicketEntryAuthor", fields: [authorId], references: [id])
+  id          String   @id @default(uuid()) @db.Uuid
+  ticketId    String   @db.Uuid
+  kind        String // PUBLIC | INTERNAL | EVENT
+  body        String
+  data        Json?
+  authorId    String?  @db.Uuid
+  evidenceId  String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  ticket      Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author      User?    @relation("TicketEntryAuthor", fields: [authorId], references: [id])
+  /// Nombre a mostrar cuando no hay autor (respuesta automática de la mesa).
+  authorLabel String?
 
   @@index([ticketId, createdAt])
 }
@@ -1058,4 +1094,68 @@ model CdpCatalog {
   active Boolean @default(true)
 
   @@unique([kind, code])
+}
+
+model TicketHours {
+  id       String      @id @default(uuid()) @db.Uuid
+  queueId  String      @db.Uuid
+  /// 1 = lunes ... 7 = domingo
+  weekday  Int
+  startMin Int
+  endMin   Int
+  queue    TicketQueue @relation(fields: [queueId], references: [id])
+
+  @@unique([queueId, weekday])
+}
+
+model TicketSla {
+  id               String      @id @default(uuid()) @db.Uuid
+  queueId          String      @db.Uuid
+  priority         String
+  /// Minutos hábiles
+  firstResponseMin Int
+  resolutionMin    Int
+  queue            TicketQueue @relation(fields: [queueId], references: [id])
+
+  @@unique([queueId, priority])
+}
+
+model TicketGroup {
+  id      String              @id @default(uuid()) @db.Uuid
+  queueId String              @db.Uuid
+  name    String
+  active  Boolean             @default(true)
+  queue   TicketQueue         @relation(fields: [queueId], references: [id])
+  members TicketGroupMember[]
+
+  @@unique([queueId, name])
+}
+
+model TicketGroupMember {
+  id      String      @id @default(uuid()) @db.Uuid
+  groupId String      @db.Uuid
+  userId  String      @db.Uuid
+  group   TicketGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+}
+
+/// Respuestas frecuentes. Con ownerId son personales; sin él, de toda la cola.
+model TicketReply {
+  id          String      @id @default(uuid()) @db.Uuid
+  queueId     String      @db.Uuid
+  ownerId     String?     @db.Uuid
+  title       String
+  folder      String?
+  body        String
+  /// NINGUNA | ESPERA | RESUELTO: estado al que pasa la solicitud al enviarla.
+  action      String      @default("NINGUNA")
+  /// Horas de vigencia de las claves generadas dentro de esta respuesta.
+  secretHours Int         @default(24)
+  active      Boolean     @default(true)
+  uses        Int         @default(0)
+  createdAt   DateTime    @default(now())
+  queue       TicketQueue @relation(fields: [queueId], references: [id])
+
+  @@index([queueId, active])
 }

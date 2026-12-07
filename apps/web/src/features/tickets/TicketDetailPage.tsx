@@ -3,14 +3,17 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
 import { api, downloadTicketFile, errorMessage, postForm } from '../../lib/api';
+import { FieldDef, SlaChip } from './ticketTypes';
+import { TicketComposer } from './TicketComposer';
 import { PRIORITY_LABEL, STATUS_LABEL, fmtDate } from './TicketsPage';
 
-interface Entry { id: string; kind: 'PUBLIC' | 'INTERNAL' | 'EVENT'; body: string; author: string; at: string; evidence: { id: string; filename: string; size: number } | null }
+interface Entry { id: string; kind: 'PUBLIC' | 'INTERNAL' | 'EVENT'; body: string; author: string; at: string; evidence: { id: string; filename: string; size: number } | null; secret?: boolean }
 interface Detail {
   id: string; code: string; title: string; description: string; status: string; priority: string; queue: string; category: string; requester: string; assignee: string | null;
-  createdAt: string; slaDueAt: string; overdue: boolean; rating: number | null; requesterInfo: { name: string; email: string | null; position: string | null } | null;
-  isRequester: boolean; isAgent: boolean;
-  abilities: { comment: boolean; internal: boolean; take: boolean; assign: boolean; status: boolean; resolve: boolean; close: boolean; transfer: boolean; priority: boolean; cancel: boolean; confirm: boolean; reopen: boolean };
+  createdAt: string; slaDueAt: string; firstResponseDueAt: string | null; firstResponseAt: string | null; overdue: boolean; firstResponseOverdue: boolean; paused: boolean; slaState: string; autoClosed: boolean;
+  rating: number | null; requesterInfo: { name: string; email: string | null; position: string | null } | null; isRequester: boolean; isAgent: boolean; source?: string;
+  data: Record<string, unknown> | null; fields: FieldDef[];
+  abilities: { comment: boolean; internal: boolean; reply: boolean; take: boolean; assign: boolean; status: boolean; resolve: boolean; close: boolean; transfer: boolean; priority: boolean; cancel: boolean; confirm: boolean; reopen: boolean };
   entries: Entry[]; agents: { id: string; name: string }[];
 }
 interface Queue { id: string; name: string; categories: { id: string; name: string }[] }
@@ -34,6 +37,7 @@ function AgentPanel({ d, onError }: { d: Detail; onError: (m: string) => void })
   const [priority, setPriority] = useState(d.priority);
   const [category, setCategory] = useState('');
   const run = (body: object, after?: () => void) => act.mutate(body, { onSuccess: after });
+  if (!d.abilities.take && !d.abilities.assign && !d.abilities.priority && !d.abilities.status && !d.abilities.transfer && !d.abilities.close) return null;
   return (
     <Card title="Atención">
       <div className="grid gap-4 md:grid-cols-2">
@@ -69,7 +73,7 @@ function AgentPanel({ d, onError }: { d: Detail; onError: (m: string) => void })
               <option value="">Seleccione</option>
               {catalog.data?.map((q) => <optgroup key={q.id} label={q.name}>{q.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
             </SelectField>
-            <Button type="button" variant="secondary" disabled={!category || act.isPending} onClick={() => window.confirm('La solicitud pasará a otra cola y dejará de aparecer en la tuya. ¿Continuar?') && run({ action: 'transfer', categoryId: category, note }, () => nav('/mesa-ayuda'))}>Derivar</Button>
+            <Button type="button" variant="secondary" disabled={!category || act.isPending} onClick={() => window.confirm('La solicitud pasará a otra categoría y puede dejar de aparecer en tu bandeja. ¿Continuar?') && run({ action: 'transfer', categoryId: category, note }, () => nav('/mesa-ayuda'))}>Derivar</Button>
           </div>
         )}
       </div>
@@ -81,7 +85,7 @@ function RequesterPanel({ d, onError }: { d: Detail; onError: (m: string) => voi
   const act = useAct(d.id, onError);
   const [rating, setRating] = useState('5');
   const [text, setText] = useState('');
-  if (!d.isRequester || !(d.abilities.cancel || d.abilities.confirm)) return null;
+  if (!d.isRequester || !(d.abilities.cancel || d.abilities.confirm || d.abilities.reopen)) return null;
   return (
     <Card title="Tu solicitud">
       {d.abilities.confirm && (
@@ -95,10 +99,22 @@ function RequesterPanel({ d, onError }: { d: Detail; onError: (m: string) => voi
           </div>
         </div>
       )}
+      {d.abilities.reopen && !d.abilities.confirm && (
+        <div className="grid gap-2">
+          <p>Esta solicitud se cerró automáticamente con una respuesta. Si igual necesitas ayuda, reábrela y cuéntanos.</p>
+          <FormField label="¿Qué necesitas? (obligatorio)" value={text} onChange={(e) => setText(e.target.value)} />
+          <div><Button type="button" disabled={act.isPending || text.trim().length < 5} onClick={() => act.mutate({ action: 'reopen', note: text })}>Reabrir la solicitud</Button></div>
+        </div>
+      )}
       {d.abilities.cancel && <Button type="button" variant="secondary" disabled={act.isPending} onClick={() => window.confirm('¿Cancelar esta solicitud?') && act.mutate({ action: 'cancel' })}>Cancelar solicitud</Button>}
     </Card>
   );
 }
+
+const shown = (v: unknown) => {
+  const s = v as { name?: string; rbd?: string } | null;
+  return s && typeof s === 'object' && s.name ? `${s.name}${s.rbd ? ` (RBD ${s.rbd})` : ''}` : String(v ?? '');
+};
 
 export function TicketDetailPage() {
   const { id = '' } = useParams();
@@ -106,30 +122,39 @@ export function TicketDetailPage() {
   const [error, setError] = useState('');
   const q = useQuery({ queryKey: ['tickets', 'detail', id], queryFn: () => api<Detail>(`/tickets/${id}`), retry: false });
   const [body, setBody] = useState('');
-  const [internal, setInternal] = useState(false);
   const [file, setFile] = useState<File | undefined>();
   const send = useMutation({
-    mutationFn: () => postForm(`/tickets/${id}/comments`, { body, internal: String(internal) }, file),
+    mutationFn: () => postForm(`/tickets/${id}/comments`, { body }, file),
     onSuccess: () => { setBody(''); setFile(undefined); setError(''); qc.invalidateQueries({ queryKey: ['tickets'] }); },
     onError: (e) => setError(errorMessage(e)),
   });
   const d = q.data;
   if (q.isError) return <Alert tone="warning">No se encontró la solicitud, o no tienes acceso a ella.</Alert>;
   if (!d) return <p role="status">Cargando…</p>;
+  const answered = d.fields.filter((f) => d.data?.[f.key] !== undefined);
   return (
     <>
       <Breadcrumb items={[{ label: 'Mesa de ayuda', to: '/mesa-ayuda' }, { label: d.code }]} />
       <PageTitle>{d.code} · {d.title}</PageTitle>
       <Card>
         <dl className="grid gap-2 text-sm md:grid-cols-3">
-          <div><dt className="font-semibold">Estado</dt><dd>{STATUS_LABEL[d.status] ?? d.status}</dd></div>
+          <div><dt className="font-semibold">Estado</dt><dd>{STATUS_LABEL[d.status] ?? d.status}{d.autoClosed && ' (cerrada automáticamente)'}</dd></div>
           <div><dt className="font-semibold">Prioridad</dt><dd>{PRIORITY_LABEL[d.priority] ?? d.priority}</dd></div>
           <div><dt className="font-semibold">Área y categoría</dt><dd>{d.queue} · {d.category}</dd></div>
           <div><dt className="font-semibold">Solicita</dt><dd>{d.requester}{d.requesterInfo?.position ? ` · ${d.requesterInfo.position}` : ''}</dd></div>
           <div><dt className="font-semibold">Atiende</dt><dd>{d.assignee ?? 'Sin asignar'}</dd></div>
-          <div><dt className="font-semibold">Plazo de atención</dt><dd>{fmtDate(d.slaDueAt)}{d.overdue && <strong className="ml-1 text-[var(--color-danger)]">Vencido</strong>}</dd></div>
+          <div><dt className="font-semibold">Plazo</dt><dd><SlaChip state={d.slaState} /></dd></div>
+          {d.firstResponseDueAt && <div><dt className="font-semibold">Primera respuesta {d.firstResponseAt ? 'dada el' : 'antes del'}</dt><dd>{fmtDate(d.firstResponseAt ?? d.firstResponseDueAt)}{d.firstResponseOverdue && <strong className="ml-1 text-[var(--color-danger)]">Vencida</strong>}</dd></div>}
+          <div><dt className="font-semibold">Solución antes del</dt><dd>{fmtDate(d.slaDueAt)}{d.overdue && <strong className="ml-1 text-[var(--color-danger)]">Vencido</strong>}</dd></div>
+          {d.source && d.source !== 'PLATAFORMA' && <div><dt className="font-semibold">Origen</dt><dd>{d.source}</dd></div>}
         </dl>
-        <p className="mt-3 whitespace-pre-line">{d.description}</p>
+        {d.paused && <p className="mt-2 text-sm text-[var(--color-muted)]">El plazo está en pausa mientras se espera la respuesta de quien solicita.</p>}
+        {answered.length > 0 ? (
+          <dl className="mt-3 grid gap-2 border-t border-[var(--color-border)] pt-3 text-sm md:grid-cols-2" aria-label="Datos de la solicitud">
+            {answered.map((f) => <div key={f.key}><dt className="font-semibold">{f.label}</dt><dd className="whitespace-pre-line [overflow-wrap:anywhere]">{shown(d.data![f.key])}</dd></div>)}
+          </dl>
+        ) : <p className="mt-3 whitespace-pre-line">{d.description}</p>}
+        {answered.length > 0 && d.description && !answered.every((f) => d.description.includes(f.label)) && <p className="mt-3 whitespace-pre-line">{d.description}</p>}
       </Card>
       {error && <Alert tone="danger">{error}</Alert>}
       {d.isAgent && <AgentPanel d={d} onError={setError} />}
@@ -139,16 +164,17 @@ export function TicketDetailPage() {
           {d.entries.map((e) => (
             <li key={e.id} className={e.kind === 'EVENT' ? 'text-sm text-[var(--color-muted)]' : e.kind === 'INTERNAL' ? 'rounded bg-[var(--color-warning-bg)] p-2' : 'rounded border border-[var(--color-border)] p-2'}>
               <span className="text-sm font-semibold">{e.author}</span> <span className="text-sm text-[var(--color-muted)]">{fmtDate(e.at)}{e.kind === 'INTERNAL' ? ' · nota interna' : ''}</span>
-              <p className="whitespace-pre-line">{e.body}</p>
+              <p className="whitespace-pre-line [overflow-wrap:anywhere]">{e.body}</p>
               {e.evidence && <button type="button" className="text-sm underline" onClick={() => downloadTicketFile(d.id, e.evidence!.id, e.evidence!.filename).catch(() => setError('No fue posible descargar el archivo'))}>{e.evidence.filename}</button>}
             </li>
           ))}
         </ol>
-        {d.abilities.comment && (
+        {d.abilities.reply ? (
+          <TicketComposer ticketId={d.id} canInternal={d.abilities.internal} onError={setError} />
+        ) : d.abilities.comment && (
           <form className="mt-4 grid gap-2" onSubmit={(e) => { e.preventDefault(); send.mutate(); }} aria-label="Escribir un mensaje">
             <TextAreaField label="Escribir un mensaje" value={body} onChange={(e) => setBody(e.target.value)} required />
             <FormField label="Adjunto (opcional)" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg" onChange={(e) => setFile(e.target.files?.[0])} />
-            {d.abilities.internal && <label className="flex items-center gap-2"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Nota interna (no la ve quien solicita)</label>}
             <div><Button type="submit" disabled={send.isPending || !body.trim()}>Enviar</Button></div>
           </form>
         )}
