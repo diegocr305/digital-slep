@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40.5 41 430 430" role="img" aria-label="SLEP Valparaíso">
+  <!-- Isotipo «V» del logo SLEP Valparaíso, redibujado en vector con los colores del logo oficial. Fuente de todos los íconos del sitio (tools/documentos/favicon.cjs). -->
+  <polygon fill="#1f84ec" points="51,60 154,60 211.2,215 110.7,215"/>
+  <polygon fill="#f8d63c" points="357,60 460,60 400.3,215 299.8,215"/>
+  <polygon fill="#90d039" points="110.7,215 211.2,215 255.5,335 202,452"/>
+  <polygon fill="#3abff0" points="211.2,215 299.8,215 255.5,335"/>
+  <polygon fill="#ff3c4c" points="299.8,215 400.3,215 309,452 255.5,335"/>
+  <polygon fill="#ff798a" points="255.5,335 309,452 202,452"/>
+</svg>

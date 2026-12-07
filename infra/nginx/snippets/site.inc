@@ -42,6 +42,26 @@ location ~ ^/(logos|claveunica|google)/ {
   try_files $uri =404;
 }
 
+# Íconos del sitio y vista previa para compartir: caché de un día.
+location ~ ^/(favicon\.(ico|svg)|favicon-32\.png|apple-touch-icon\.png|icon-[a-z0-9-]+\.png|og-image\.png)$ {
+  include /etc/nginx/snippets/security-headers.inc;
+  add_header Cache-Control "public, max-age=86400" always;
+  try_files $uri =404;
+}
+# Manifiesto de la app instalable (algunas versiones de nginx no traen el tipo en mime.types).
+location = /manifest.webmanifest {
+  include /etc/nginx/snippets/security-headers.inc;
+  default_type application/manifest+json;
+  types { }
+  add_header Cache-Control "public, max-age=86400" always;
+  try_files $uri =404;
+}
+# robots.txt y sitemap.xml: archivos reales, nunca la SPA.
+location ~ ^/(robots\.txt|sitemap\.xml)$ {
+  include /etc/nginx/snippets/security-headers.inc;
+  add_header Cache-Control "public, max-age=3600" always;
+  try_files $uri =404;
+}
 # SPA: rutas del frontend; index.html sin caché para que cada despliegue se vea de inmediato.
 location / {
   include /etc/nginx/snippets/security-headers.inc;

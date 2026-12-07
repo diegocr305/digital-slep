@@ -215,3 +215,23 @@ sudo bash /opt/slep-digital/app/infra/scripts/deploy.sh         # ambos
 - Cada persona recibe un solo correo con todo lo que tiene pendiente: permisos y actas por firmar, días por justificar o autorizar, mesa de ayuda y equipos por recuperar. Si no tiene pendientes, no recibe nada.
 - En QA el asunto empieza con `[QA]` y el correo advierte que los datos no tienen validez.
 - El mismo cálculo alimenta la campana del encabezado y la página «Pendientes».
+
+## Buscadores (Google) e íconos
+
+Qué se indexa:
+- Solo producción (`digital.slepvalparaiso.gob.cl`). QA responde `X-Robots-Tag: noindex, nofollow` en todas sus páginas y no aparece en Google.
+- Solo la página de ingreso (`/login`) y la de verificación pública (`/verificar`). El resto requiere sesión y queda bloqueado en `robots.txt`. El resultado de verificar un código concreto (`/verificar/<código>`) tampoco se indexa.
+- Archivos: `apps/web/public/robots.txt`, `sitemap.xml`, `manifest.webmanifest`; título, descripción y vista previa para compartir (Open Graph) en `apps/web/index.html`; título y URL canónica por página con `usePageMeta` (`apps/web/src/lib/seo.ts`).
+
+Íconos: el isotipo «V» está en vector en `apps/web/public/favicon.svg`. Los PNG, el `favicon.ico` y la imagen para compartir (`og-image.png`) se generan con:
+```
+cd tools/documentos && npm install
+node favicon.cjs ../../apps/web/public/favicon.svg ../../apps/web/public ../../apps/web/public/logos/slep-valparaiso.png
+```
+
+Para que Google lo encuentre (una vez, después de desplegar en producción):
+1. Entrar a [Google Search Console](https://search.google.com/search-console) con una cuenta institucional y agregar la propiedad **Dominio** `slepvalparaiso.gob.cl` (o **Prefijo de URL** `https://digital.slepvalparaiso.gob.cl/`).
+2. Verificarla con el registro TXT que entrega Google, en el DNS del dominio (Cloudflare → DNS → Agregar registro TXT).
+3. En **Sitemaps**, enviar `https://digital.slepvalparaiso.gob.cl/sitemap.xml`.
+4. En **Inspección de URLs**, revisar `https://digital.slepvalparaiso.gob.cl/login` y pulsar «Solicitar indexación».
+Google tarda de días a algunas semanas en mostrarlo. Ayuda mucho un enlace a la plataforma desde el sitio web institucional del SLEP.

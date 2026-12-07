@@ -16,6 +16,7 @@ Instalar una vez: `cd tools/documentos && npm install`.
 | `pdf-links.cjs` | Lista los enlaces de un PDF (anexos citados en manuales) | `node pdf-links.cjs manual.pdf` |
 | `trim-resize.cjs` | Recorta los márgenes vacíos de un logo y lo reduce a un ancho máximo | `node trim-resize.cjs logo.png salida.png 640` |
 | `logo-blanco.cjs` | Versión de un logo para fondo oscuro: letras a blanco, isotipo de colores intacto | `node logo-blanco.cjs logo.png logo-blanco.png` |
+| `favicon.cjs` | Íconos del sitio (favicon.ico, PNG de Apple y de la app, imagen para compartir) desde el isotipo en vector `apps/web/public/favicon.svg` | `node favicon.cjs ../../apps/web/public/favicon.svg ../../apps/web/public ../../apps/web/public/logos/slep-valparaiso.png` |
 | `resize.cjs` | Redimensiona logos manteniendo la proporción | `node resize.cjs logo.png logo-400.png 400` |
 
 ## `tools/etl` (análisis de archivos de GDP, sin imprimir datos personales)

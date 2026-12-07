@@ -3,6 +3,7 @@ import { ReactNode, createContext, useContext, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { Alert, AppFooter, BrandLogo, Button, FormField, TopStripe } from '../../components/ui';
 import { AuthConfig, Me, api, authApi, devSession } from '../../lib/api';
+import { usePageMeta } from '../../lib/seo';
 
 const Ctx = createContext<{ me: Me | null; loading: boolean; logout: () => void }>({ me: null, loading: true, logout: () => {} });
 export const useMe = () => useContext(Ctx);
@@ -70,6 +71,7 @@ export function GoogleButton() {
   );
 }
 export function LoginPage() {
+  usePageMeta('Ingresar', '/login', 'Ingreso a SLEP Digital, la plataforma institucional del Servicio Local de Educación Pública Valparaíso, con ClaveÚnica o cuenta institucional.');
   const [run, setRun] = useState('');
   const cfg = useQuery({ queryKey: ['auth-config'], queryFn: () => authApi<AuthConfig>('/config'), retry: false });
   const notice = useQuery({ queryKey: ['auth-notice'], queryFn: () => authApi<{ notice: string | null }>('/notice'), retry: false, staleTime: Infinity });

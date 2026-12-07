@@ -1,0 +1,21 @@
+# SLEP Digital: solo la portada de ingreso y la página de verificación pública se ofrecen a los buscadores.
+# El resto de la aplicación requiere sesión y no se indexa. Los códigos de verificación de documentos (/verificar/<código>) tampoco.
+# QA (digital-qa) además responde «X-Robots-Tag: noindex, nofollow» en todas sus páginas (infra/nginx/nginx.conf).
+User-agent: *
+Allow: /$
+Allow: /login$
+Allow: /verificar$
+Allow: /favicon
+Allow: /logos/
+Allow: /og-image.png
+Allow: /assets/
+Allow: /claveunica/
+Allow: /google/
+Allow: /manifest.webmanifest
+# Consultas que hace la página de ingreso al cargar (necesarias para que el buscador la vea completa).
+Allow: /auth/config
+Allow: /auth/notice
+Allow: /api/v1/me$
+Disallow: /
+
+Sitemap: https://digital.slepvalparaiso.gob.cl/sitemap.xml

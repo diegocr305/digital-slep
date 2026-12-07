@@ -154,6 +154,12 @@ try {
   $r = HttpCheck $Q '/login'; Check 'QA envía X-Robots-Tag noindex' ([bool]($r.Raw -match '^x-robots-tag: noindex'))
   $r = HttpCheck $P '/login'; Check 'producción NO envía X-Robots-Tag' (-not ($r.Raw -match '^x-robots-tag:'))
   Check 'cabecera CSP en producción' ([bool]($r.Raw -match '^content-security-policy:'))
+  Check 'la página trae descripción e ícono para buscadores' ([bool](($r.Raw -join "`n") -match 'name="description"' -and ($r.Raw -join "`n") -match 'rel="icon"'))
+  $r = HttpCheck $P '/favicon.ico'; Check 'favicon.ico (imagen, con caché)' ($r.Status -match ' 200' -and [bool]($r.Raw -match '^content-type: image/') -and [bool]($r.Raw -match '^cache-control: public')) $r.Status
+  $r = HttpCheck $P '/favicon.svg'; Check 'favicon.svg' ($r.Status -match ' 200' -and [bool]($r.Raw -match '^content-type: image/svg\+xml')) $r.Status
+  $r = HttpCheck $P '/robots.txt'; Check 'robots.txt real (no la SPA) con el sitemap' ($r.Status -match ' 200' -and [bool]($r.Raw -match '^content-type: text/plain') -and [bool]($r.Raw -match '^Sitemap: https://digital\.slepvalparaiso\.gob\.cl/sitemap\.xml')) $r.Status
+  $r = HttpCheck $P '/sitemap.xml'; Check 'sitemap.xml' ($r.Status -match ' 200' -and [bool]($r.Raw -match '^content-type: (text|application)/xml')) $r.Status
+  $r = HttpCheck $P '/manifest.webmanifest'; Check 'manifiesto con su tipo' ($r.Status -match ' 200' -and [bool]($r.Raw -match '^content-type: application/manifest\+json')) $r.Status
   foreach ($h in $P, $Q) {
     $r = HttpCheck $h '/auth/claveunica/login'
     Check "$h ClaveÚnica con su propio redirect_uri" ($r.Location -match 'accounts\.claveunica\.gob\.cl/openid/authorize/' -and $r.Location -match [regex]::Escape([uri]::EscapeDataString("https://$h/auth/claveunica/callback"))) ''

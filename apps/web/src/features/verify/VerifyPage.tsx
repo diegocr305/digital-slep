@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, AppFooter, Button, Card, DataTable, Fields, FormField, PublicHeader, StatusChip } from '../../components/ui';
 import { ApiError, api } from '../../lib/api';
+import { usePageMeta } from '../../lib/seo';
 
 interface MovementDoc {
   kind: 'MOVIMIENTO';
@@ -79,6 +80,8 @@ function CodeForm({ initial = '' }: { initial?: string }) {
 
 export function VerifyPage() {
   const { code } = useParams<{ code?: string }>();
+  // La página de verificación se indexa; el resultado de un código concreto, no.
+  usePageMeta('Verificar documento', code ? null : '/verificar', 'Verifique la autenticidad de un documento emitido por el Servicio Local de Educación Pública Valparaíso con su código de verificación.');
   const q = useQuery({
     queryKey: ['verify', code], enabled: !!code, retry: false,
     queryFn: () => api<Verification>(`/public/verify/${encodeURIComponent(code!)}`),
