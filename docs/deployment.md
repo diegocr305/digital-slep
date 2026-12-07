@@ -180,3 +180,38 @@ sudo bash -c 'cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/releas
 - `login-check.js` muestra los últimos ingresos rechazados (enmascarados) y, para un RUN o correo, si existe, si está activo y si el correo se repite.
 - `user-status.js` activa o desactiva a una persona. No deja la plataforma sin administradores.
 - Google identifica por correo: si dos personas activas tienen el mismo correo, el ingreso con Google se rechaza con el aviso «correo repetido».
+
+## Desplegar un solo ambiente (QA primero)
+```
+sudo git -C /opt/slep-digital/app pull
+sudo bash /opt/slep-digital/app/infra/scripts/deploy.sh qa      # solo QA
+sudo bash /opt/slep-digital/app/infra/scripts/deploy.sh prod    # solo producción, cuando QA esté aprobado
+sudo bash /opt/slep-digital/app/infra/scripts/deploy.sh         # ambos
+```
+- Cada ambiente tiene su API (`api-prod`, `api-qa`) y su copia de las pantallas en `/opt/slep-digital/www/<ambiente>`. Desplegar QA no toca la API, la base ni las pantallas de producción.
+- La primera vez con este esquema, el script copia a `www/prod` las pantallas de la versión que ya corre en producción. Si no encuentra esa imagen, pide desplegar ambos.
+- La versión de cada ambiente queda en `/opt/slep-digital/release.prod` y `release.qa`. En los comandos de consola de un ambiente use la suya, por ejemplo `RELEASE=$(cat /opt/slep-digital/release.qa)`.
+
+## Avisos por correo (resumen diario de pendientes)
+1. En `/opt/slep-digital/env/qa.env` (y luego `prod.env`) complete, con permisos 600:
+   ```
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=465
+   SMTP_USER=casilla@slepvalparaiso.cl
+   SMTP_PASS=<clave de aplicación de 16 caracteres, sin espacios>
+   MAIL_FROM=SLEP Digital <casilla@slepvalparaiso.cl>
+   ```
+   y vuelva a desplegar ese ambiente para que la API tome la configuración.
+2. Pruebe con su propio correo:
+   ```
+   sudo bash -c 'cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.qa) docker compose -f infra/compose/docker-compose.yml run --rm --no-deps api-qa node dist/scripts/send-digest.js --solo su.correo@slepvalparaiso.cl'
+   ```
+   `--prueba` cuenta a quiénes se enviaría, sin enviar.
+3. Programe el envío de lunes a viernes con `sudo crontab -e`. El servidor suele estar en UTC: 11:30 UTC son las 8:30 en Chile en horario de verano (revise con `timedatectl`):
+   ```
+   30 11 * * 1-5 cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.qa) docker compose -f infra/compose/docker-compose.yml run --rm --no-deps api-qa node dist/scripts/send-digest.js >> /var/log/slep-digest-qa.log 2>&1
+   ```
+   Para producción, la misma línea con `release.prod`, `api-prod` y otro archivo de registro.
+- Cada persona recibe un solo correo con todo lo que tiene pendiente: permisos y actas por firmar, días por justificar o autorizar, mesa de ayuda y equipos por recuperar. Si no tiene pendientes, no recibe nada.
+- En QA el asunto empieza con `[QA]` y el correo advierte que los datos no tienen validez.
+- El mismo cálculo alimenta la campana del encabezado y la página «Pendientes».

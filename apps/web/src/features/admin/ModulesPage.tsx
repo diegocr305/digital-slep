@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLE_LABEL } from '@slep/shared';
 import { useState } from 'react';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField } from '../../components/ui';
-import { api, errorMessage } from '../../lib/api';
+import { api, downloadFile, errorMessage } from '../../lib/api';
 
 interface Grant { id: string; kind: 'ROLE' | 'UNIT' | 'USER'; ref: string; includeChildren: boolean; label: string }
 interface Mod {
@@ -115,6 +115,27 @@ function ModuleCard({ mod, options, onChanged }: { mod: Mod; options?: Options; 
   );
 }
 
+/** Ejemplos de los correos de aviso, para revisar el formato antes de tener la casilla configurada. */
+function MailSamples() {
+  const q = useQuery({ queryKey: ['admin', 'mail-preview'], queryFn: () => api<{ code: string; label: string }[]>('/admin/mail-preview'), retry: false });
+  const [error, setError] = useState('');
+  if (!q.data) return null;
+  return (
+    <Card title="Correos de aviso">
+      <p className="mb-2 text-sm text-[var(--color-muted)]">
+        Ejemplos con datos ficticios de los correos que envía la plataforma. Se descargan como archivo HTML: ábrelo con tu navegador para ver cómo llegará.
+        Los correos solo se envían a casillas @slepvalparaiso.cl y cuando la casilla institucional esté configurada en el servidor.
+      </p>
+      <ul className="space-y-1">
+        {q.data.map((s) => (
+          <li key={s.code}><button type="button" className="underline" onClick={() => downloadFile(`/api/v1/admin/mail-preview/${s.code}`, `ejemplo-${s.code}.html`).catch((e) => setError(errorMessage(e)))}>{s.label}</button></li>
+        ))}
+      </ul>
+      {error && <Alert tone="danger">{error}</Alert>}
+    </Card>
+  );
+}
+
 export function ModulesPage() {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['admin', 'modules'], queryFn: () => api<Mod[]>('/admin/modules'), retry: false });
@@ -136,6 +157,7 @@ export function ModulesPage() {
           {list.data!.filter((m) => m.section === s).map((m) => <ModuleCard key={m.code + m.grants.length + m.enabled} mod={m} options={options.data} onChanged={changed} />)}
         </section>
       ))}
+      {list.data && <MailSamples />}
     </>
   );
 }

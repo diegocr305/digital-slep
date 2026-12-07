@@ -335,7 +335,7 @@ export function BrandLogo({ className = 'h-9' }: { className?: string }) {
 const roundBtn = 'inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#1e5bb8] text-white hover:bg-[#2a6fd6]';
 
 /** Encabezado de producto: franja, logotipo blanco sobre azul marino, persona conectada con su perfil, campana y salida. */
-export function AppHeader({ userName, userRole, onLogout, onMenu, notifications = 0, notificationsTo = '/permisos' }: { userName?: string; userRole?: string; onLogout?: () => void; onMenu?: () => void; notifications?: number; notificationsTo?: string }) {
+export function AppHeader({ userName, userRole, onLogout, onMenu, notifications = 0, notificationsTo = '/pendientes' }: { userName?: string; userRole?: string; onLogout?: () => void; onMenu?: () => void; notifications?: number; notificationsTo?: string }) {
   return (
     <header className="bg-[var(--color-nav)] text-white">
       <TopStripe />
@@ -350,7 +350,7 @@ export function AppHeader({ userName, userRole, onLogout, onMenu, notifications 
               {userRole && <p className="text-xs uppercase tracking-wide text-white/70">{userRole}</p>}
             </div>
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-avatar)] font-bold sm:hidden" aria-hidden>{initialsOf(userName)}</span>
-            <Link to={notificationsTo} aria-label={notifications ? `${notifications} solicitudes por firmar` : 'Sin avisos pendientes'} className={`${roundBtn} relative`}>
+            <Link to={notificationsTo} aria-label={notifications ? `Tienes ${notifications} pendientes` : 'Sin pendientes'} className={`${roundBtn} relative`}>
               <Icon name="bell" size={22} />
               {notifications > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e53935] px-1 text-xs font-bold text-white">{notifications > 99 ? '99+' : notifications}</span>}
             </Link>

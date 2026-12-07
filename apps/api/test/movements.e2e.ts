@@ -7,6 +7,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import { NotifyService } from '../src/notifications/notify.service';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const ADMIN = run(10000001);
@@ -21,6 +22,7 @@ const as = (r: string) => ({ 'x-dev-run': r, [CSRF_HEADER]: CSRF_VALUE });
 let closeSetup: () => Promise<void>;
 
 async function reset() {
+  if (app) await app.get(NotifyService).flush();
   await prisma.$executeRawUnsafe(
     'TRUNCATE "user_sessions","AuditEvent","SignatureSigner","SignatureRequest","Document","DeadlineAlert","Deadline","CaseTask","TechnicalInspection","MovementItem","Movement","AssetAssignment","Asset","Case","TeamMember","Team","UserRole","OrgMembership","OrgUnit","User" CASCADE',
   );
@@ -331,6 +333,12 @@ describe('firma electrónica simple y verificación pública', () => {
     expect(doc.signatureStatus).toBe('PENDIENTE_FES');
     expect(doc.signatureRequests[0].signers.map((s: { role: string; status: string }) => `${s.role}:${s.status}`)).toEqual(['FUNCIONARIO:PENDIENTE', 'TI:PENDIENTE']);
     expect((await http().get('/api/v1/dashboard').set(as(FUNC))).body.mine.pendingSignatures).toHaveLength(1);
+    // La campana y el correo de pendientes avisan del acta aunque el funcionario no tenga el módulo de movimientos.
+    const pend = (await http().get('/api/v1/me/pending').set(as(FUNC))).body;
+    expect(pend.items.find((i: { code: string }) => i.code === 'actas_firma')).toMatchObject({ count: 1, entries: [{ to: `/equipamiento/movimientos/${id}` }] });
+    await app.get(NotifyService).flush();
+    const func = await prisma.user.findUniqueOrThrow({ where: { run: FUNC } });
+    expect((await prisma.auditEvent.findMany({ where: { action: { startsWith: 'mail.' }, diff: { path: ['template'], equals: 'acta_por_firmar' } } })).map((m) => m.entityId)).toEqual([func.id]);
 
     expect((await signAs(id, OTHER, doc.originalSha256)).status).toBe(403);
     expect((await signAs(id, FUNC, doc.originalSha256, false)).status).toBe(400);

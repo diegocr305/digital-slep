@@ -14,6 +14,7 @@ import { AttendanceGdpPage } from '../features/attendance/AttendanceGdpPage';
 import { AttendancePage } from '../features/attendance/AttendancePage';
 import { MemoPage } from '../features/attendance/MemoPage';
 import { HomePage } from '../features/home/HomePage';
+import { PendingPage, usePending } from '../features/home/PendingPage';
 import { NewTicketPage } from '../features/tickets/NewTicketPage';
 import { TicketAdminPage } from '../features/tickets/TicketAdminPage';
 import { TicketDetailPage } from '../features/tickets/TicketDetailPage';
@@ -41,11 +42,11 @@ function Shell() {
   const planning = usePlanningMe();
   const { items } = useNavItems(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0));
   // La campana avisa cuántas solicitudes esperan la firma de la persona conectada.
-  const inbox = useQuery({ queryKey: ['permits', 'inbox'], queryFn: () => api<unknown[]>('/permits/inbox'), retry: false, refetchInterval: 120_000 });
+  const pending = usePending();
   return (
     <>
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
-      <AppHeader userName={me?.fullName} userRole={profileOf(me)} onLogout={logout} onMenu={() => setOpen(!open)} notifications={inbox.data?.length ?? 0} />
+      <AppHeader userName={me?.fullName} userRole={profileOf(me)} onLogout={logout} onMenu={() => setOpen(!open)} notifications={pending.data?.total ?? 0} notificationsTo="/pendientes" />
       <div className="flex flex-col md:flex-row">
         <Sidebar items={items} open={open} onClose={() => setOpen(false)} />
         <main id="contenido" className="min-w-0 flex-1 p-4 md:p-6"><Outlet /></main>
@@ -94,6 +95,7 @@ export function App() {
             <Route element={<RequireAuth><Shell /></RequireAuth>}>
               <Route index element={<Navigate to="/inicio" replace />} />
               <Route path="/inicio" element={<HomePage />} />
+              <Route path="/pendientes" element={<PendingPage />} />
               <Route path="/equipamiento" element={<Navigate to="/equipamiento/movimientos" replace />} />
               <Route path="/equipamiento/activos" element={<RequireRole roles={READ_ALL}><AssetsPage /></RequireRole>} />
               <Route path="/equipamiento/movimientos" element={<MovementsPage />} />

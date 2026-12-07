@@ -1,5 +1,6 @@
-# Contenido común de los sitios de producción y QA. Requiere "set $api_upstream ..." en el server.
-root /usr/share/nginx/html;
+# Contenido común de los sitios de producción y QA. Requiere "set $api_upstream ..." y "set $spa_root ..." en el server.
+# Cada ambiente sirve su propia copia de la SPA (/srv/spa/prod o /srv/spa/qa, montadas desde el servidor): así QA se actualiza sin tocar producción.
+root $spa_root;
 include /etc/nginx/snippets/security-headers.inc;
 
 # Archivos ocultos (.env, .git, etc.): nunca.

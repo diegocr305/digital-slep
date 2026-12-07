@@ -765,6 +765,9 @@ model AttendanceIncidence {
   status        String           @default("PENDIENTE") // PENDIENTE | JUSTIFICADA | APROBADA | RECHAZADA | ANULADA
   reason        String?
   justification String?
+  /// Hora que declara la persona cuando falta una marca (HH:MM). La revisa y autoriza su jefatura.
+  declaredEntry String?
+  declaredExit  String?
   justifiedAt   DateTime?
   reviewerId    String?          @db.Uuid
   reviewedAt    DateTime?

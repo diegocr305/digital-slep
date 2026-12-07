@@ -31,7 +31,7 @@ const GDP: RoleName[] = ['GESTION_PERSONAS', 'ADMIN_PLATAFORMA'];
 export const MODULES: ModuleDef[] = [
   { code: 'inicio', name: 'Inicio', description: 'Portada con accesos rápidos', section: 'Trabajo diario', icon: 'home', to: '/inicio', managed: false, restricted: true },
   { code: 'permisos', name: 'Permisos y feriados', description: 'Solicitudes de feriado legal, permisos administrativos y compensatorios', section: 'Trabajo diario', icon: 'event', to: '/permisos', quick: true, managed: false },
-  { code: 'movimientos', name: 'Movimientos y actas', description: 'Actas de entrega y devolución de equipos', section: 'Trabajo diario', icon: 'assignment', to: '/equipamiento/movimientos', quick: true, managed: false },
+  { code: 'movimientos', name: 'Movimientos y actas', description: 'Actas de entrega y devolución de equipos (quien deba firmar un acta la abre desde el aviso de pendientes)', section: 'Equipamiento TI', icon: 'assignment', to: '/equipamiento/movimientos', quick: true, roles: READ_ALL, managed: false },
   { code: 'asistencia', name: 'Asistencia: justificar horas', description: 'Justifica tus días con diferencias de asistencia y autoriza los de tu equipo', section: 'Trabajo diario', icon: 'event', to: '/asistencia', quick: true, managed: true },
   { code: 'mesa_ayuda', name: 'Mesa de ayuda', description: 'Solicitudes y tickets a las áreas del Servicio', section: 'Trabajo diario', icon: 'support', to: '/mesa-ayuda', quick: true, managed: true },
   { code: 'activos', name: 'Activos', description: 'Inventario de equipos', section: 'Equipamiento TI', icon: 'laptop', to: '/equipamiento/activos', quick: true, roles: READ_ALL, managed: true },

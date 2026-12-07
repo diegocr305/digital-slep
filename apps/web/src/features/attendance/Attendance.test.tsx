@@ -14,25 +14,52 @@ const REASONS = [{ code: 'OLVIDO_MARCA', label: 'Olvido de marcar' }, { code: 'F
 afterEach(() => vi.restoreAllMocks());
 
 describe('Justificar horas', () => {
-  it('lista los días y envía los seleccionados a la jefatura', async () => {
+  it('cada día lleva su motivo, su explicación y la hora que falta; no se envía incompleto', async () => {
     const calls = mockApi({
       '/api/v1/me': ME, '/api/v1/attendance/summary': { mine: 2, toReview: 0 }, '/api/v1/attendance/team': { isBoss: false, people: [] },
-      '/api/v1/attendance/mine': { reasons: REASONS, periods: [{ period, items: [item('i1', '2026-10-05'), item('i2', '2026-10-06')] }] },
+      '/api/v1/attendance/mine': { reasons: REASONS, periods: [{ period, items: [item('i1', '2026-10-05'), item('i2', '2026-10-06', 'PENDIENTE', { type: 'SIN_MARCA_ENTRADA', typeLabel: 'Falta marca de entrada', entry: null, exit: '17:30' })] }] },
       'POST /api/v1/attendance/justify': () => ({ body: { updated: 2 } }),
     });
     renderApp(<AttendancePage />);
     expect(await screen.findByText(/Tienes 2 día\(s\) por justificar/)).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /Mi equipo/ })).not.toBeInTheDocument();
-    const send = screen.getByRole('button', { name: /Enviar/ });
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Seleccionar lun/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Seleccionar mar/ }));
+    // Día 1: falta salida -> pide la hora en que se fue. Día 2: falta entrada -> pide la hora en que llegó.
+    const exit = screen.getByLabelText(/Hora en que te fuiste \(lun/);
+    const entry = screen.getByLabelText(/Hora en que llegaste \(mar/);
+    expect(screen.queryByLabelText(/Hora en que llegaste \(lun/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Qué ocurrió \(lun/), { target: { value: 'Olvidé marcar la salida ese día.' } });
+    fireEvent.change(screen.getByLabelText(/Motivo \(mar/), { target: { value: 'FALLA_RELOJ' } });
+    fireEvent.change(screen.getByLabelText(/Qué ocurrió \(mar/), { target: { value: 'El reloj no leyó mi tarjeta.' } });
+    const send = screen.getByRole('button', { name: /Enviar 2 día\(s\) a mi jefatura/ });
     expect(send).toBeDisabled();
-    fireEvent.click(await screen.findByRole('button', { name: /Seleccionar todos los pendientes \(2\)/ }));
-    fireEvent.change(screen.getByLabelText(/Explica lo ocurrido/), { target: { value: 'Olvidé marcar la salida ese día.' } });
-    fireEvent.click(screen.getByRole('button', { name: /Enviar 2 día\(s\) a mi jefatura/ }));
+    expect(screen.getByText(/Antes de enviar, completa/)).toBeInTheDocument();
+    fireEvent.change(exit, { target: { value: '17:40' } });
+    fireEvent.change(entry, { target: { value: '08:20' } });
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
-    expect(JSON.parse(String(calls.find((c) => c.method === 'POST')!.init!.body))).toEqual({ ids: ['i1', 'i2'], reason: 'OLVIDO_MARCA', comment: 'Olvidé marcar la salida ese día.' });
+    expect(JSON.parse(String(calls.find((c) => c.method === 'POST')!.init!.body))).toEqual({ items: [
+      { id: 'i1', reason: 'OLVIDO_MARCA', comment: 'Olvidé marcar la salida ese día.', entry: '', exit: '17:40' },
+      { id: 'i2', reason: 'FALLA_RELOJ', comment: 'El reloj no leyó mi tarjeta.', entry: '08:20', exit: '' },
+    ] });
     expect(await screen.findByText(/Enviaste 2 día\(s\) a tu jefatura/)).toBeInTheDocument();
   });
 
+  it('el mismo motivo se puede copiar a varios días marcados', async () => {
+    mockApi({
+      '/api/v1/me': ME, '/api/v1/attendance/summary': { mine: 2, toReview: 0 }, '/api/v1/attendance/team': { isBoss: false, people: [] },
+      '/api/v1/attendance/mine': { reasons: REASONS, periods: [{ period, items: [item('i1', '2026-10-05'), item('i2', '2026-10-07')] }] },
+    });
+    renderApp(<AttendancePage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Seleccionar todos los pendientes \(2\)/ }));
+    fireEvent.change(screen.getByLabelText('Motivo para todos'), { target: { value: 'FALLA_RELOJ' } });
+    fireEvent.change(screen.getByLabelText('Explicación para todos'), { target: { value: 'El reloj estuvo sin conexión.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar a los días marcados' }));
+    expect(screen.getByLabelText(/Qué ocurrió \(lun/)).toHaveValue('El reloj estuvo sin conexión.');
+    expect(screen.getByLabelText(/Qué ocurrió \(mié/)).toHaveValue('El reloj estuvo sin conexión.');
+    expect(screen.getByLabelText(/Motivo \(mié/)).toHaveValue('FALLA_RELOJ');
+  });
   it('muestra la observación de la jefatura en un día rechazado', async () => {
     mockApi({
       '/api/v1/me': ME, '/api/v1/attendance/summary': { mine: 1, toReview: 0 }, '/api/v1/attendance/team': { isBoss: false, people: [] },

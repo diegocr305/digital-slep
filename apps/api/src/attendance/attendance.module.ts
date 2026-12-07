@@ -13,6 +13,7 @@ import { AuthUser, CurrentUser } from '../auth/auth';
 import { ModuleAccessService, RequireModule } from '../catalog/modules.module';
 import { parse } from '../common/zod';
 import { maskRun } from '../documents/signature-common';
+import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { INCIDENCE_LABEL, IncidenceType, decodeBook, detectIncidences, parseAttendanceBook } from './libro-asistencia';
 import { memoText, renderAnnex, renderMemo } from './memo.pdf';
@@ -26,7 +27,19 @@ export const STATUS_LABEL: Record<string, string> = { PENDIENTE: 'Pendiente de j
 const DATE = (d: Date) => d.toISOString().slice(0, 10);
 const day = (s: string) => new Date(`${s}T00:00:00Z`);
 
-const justifyBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(100), reason: z.enum(Object.keys(REASONS) as [string, ...string[]]), comment: z.string().trim().min(10, 'Explique el motivo (mínimo 10 caracteres)').max(1000) });
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const time = z.string().trim().regex(HHMM, 'Hora inválida (use HH:MM)').optional().or(z.literal(''));
+/** Cada día con su motivo, su explicación y, si falta una marca, la hora que declara la persona. */
+const justifyBody = z.object({
+  items: z.array(z.object({
+    id: z.string().uuid(), reason: z.enum(Object.keys(REASONS) as [string, ...string[]]),
+    comment: z.string().trim().min(10, 'Explique lo ocurrido en cada día (mínimo 10 caracteres)').max(1000), entry: time, exit: time,
+  })).min(1).max(100),
+});
+/** Motivos en que la persona sí trabajó en la oficina: si faltan ambas marcas, debe declarar las dos horas. */
+const WORKED_REASONS = ['OLVIDO_MARCA', 'FALLA_RELOJ', 'TELETRABAJO'];
+const ddmm = (d: Date) => DATE(d).slice(5).split('-').reverse().join('-');
+const mins = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
 const reviewBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(200), decision: z.enum(['APROBADA', 'RECHAZADA']), note: z.string().trim().max(1000).optional() });
 
 /** Celda de CSV segura: comillas dobles escapadas y sin que una fórmula se ejecute al abrir en Excel. */
@@ -37,7 +50,7 @@ const cell = (v: unknown) => {
 
 @Injectable()
 export class AttendanceService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly modules: ModuleAccessService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly modules: ModuleAccessService, private readonly notify: NotifyService) {}
 
   private isGdp(u: AuthUser) { return this.modules.canUse(u, 'asistencia_gdp'); }
 
@@ -74,6 +87,7 @@ export class AttendanceService {
     if (dryRun) return result;
     if (summary.errors) throw new UnprocessableEntityException({ code: 'ETL_HAS_ERRORS', message: 'Corrija los errores antes de importar', ...result });
     const sha = createHash('sha256').update(buffer).digest('hex');
+    const created = new Map<string, number>();
     await this.prisma.$transaction(async (tx) => {
       const period = await tx.attendancePeriod.upsert({
         where: { periodFrom_periodTo: { periodFrom: day(book.periodFrom), periodTo: day(book.periodTo) } },
@@ -85,7 +99,10 @@ export class AttendanceService {
           seen.add(`${p.user!.id}|${i.date}`);
           const data = { type: i.type, entry: i.entry, exit: i.exit, owedMinutes: i.owedMinutes };
           const cur = await tx.attendanceIncidence.findUnique({ where: { periodId_userId_date: { periodId: period.id, userId: p.user!.id, date: day(i.date) } } });
-          if (!cur) await tx.attendanceIncidence.create({ data: { periodId: period.id, userId: p.user!.id, date: day(i.date), ...data } });
+          if (!cur) {
+            await tx.attendanceIncidence.create({ data: { periodId: period.id, userId: p.user!.id, date: day(i.date), ...data } });
+            created.set(p.user!.id, (created.get(p.user!.id) ?? 0) + 1);
+          }
           else if (cur.status === 'PENDIENTE' || cur.status === 'ANULADA') await tx.attendanceIncidence.update({ where: { id: cur.id }, data: { ...data, status: 'PENDIENTE' } });
         }
       }
@@ -95,6 +112,22 @@ export class AttendanceService {
       if (stale.length) await tx.attendanceIncidence.updateMany({ where: { id: { in: stale } }, data: { status: 'ANULADA' } });
       await this.audit.record({ actorId: actor.id, action: 'attendance.import', entity: 'AttendancePeriod', entityId: period.id, diff: { incidences: summary.loadableIncidences, anuladas: stale.length } }, tx);
     }, { timeout: 120_000 });
+    // Aviso a cada persona con días nuevos por justificar (al recargar el libro no se repite a quien no tiene días nuevos).
+    const range = `${book.periodFrom.split('-').reverse().join('-')} al ${book.periodTo.split('-').reverse().join('-')}`;
+    for (const [userId, count] of created) {
+      this.notify.toUser(userId, 'asistencia_por_justificar', () => ({
+        subject: `Tienes ${count} día(s) de asistencia por justificar`,
+        title: 'Días de asistencia por justificar',
+        intro: [`Gestión de Personas cargó el libro de asistencia del período ${range}. Tienes ${count} día(s) con diferencias entre tu jornada y tus marcas del reloj control.`],
+        steps: [
+          'Ingresa a SLEP Digital con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚnica.',
+          'Abre «Asistencia: justificar horas» (o la campana, arriba a la derecha).',
+          'En cada día elige el motivo y explica lo ocurrido. Si te falta la marca de entrada o de salida, indica la hora en que llegaste o te fuiste.',
+          'Marca los días y presiona «Enviar a mi jefatura». Te avisaremos cuando tu jefatura los revise.',
+        ],
+        button: { label: 'Justificar mis días', to: '/asistencia' },
+      }));
+    }
     return { ...result, applied: true };
   }
 
@@ -103,6 +136,7 @@ export class AttendanceService {
       id: i.id, date: DATE(i.date), type: i.type, typeLabel: INCIDENCE_LABEL[i.type as IncidenceType] ?? i.type, entry: i.entry, exit: i.exit, owedMinutes: i.owedMinutes,
       status: i.status, statusLabel: STATUS_LABEL[i.status] ?? i.status, reason: i.reason, reasonLabel: i.reason ? REASONS[i.reason] ?? i.reason : null,
       justification: i.justification, justifiedAt: i.justifiedAt, reviewedAt: i.reviewedAt, reviewNote: i.reviewNote,
+      declaredEntry: i.declaredEntry, declaredExit: i.declaredExit,
     };
   }
   private period(p: { id: string; periodFrom: Date; periodTo: Date; status: string }) { return { id: p.id, from: DATE(p.periodFrom), to: DATE(p.periodTo), status: p.status }; }
@@ -121,17 +155,70 @@ export class AttendanceService {
 
   async justify(u: AuthUser, raw: unknown) {
     const b = parse(justifyBody, raw);
-    const rows = await this.prisma.attendanceIncidence.findMany({ where: { id: { in: b.ids } }, include: { period: true } });
-    if (rows.length !== b.ids.length || rows.some((r) => r.userId !== u.id)) throw new NotFoundException();
+    const ids = b.items.map((i) => i.id);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Un día viene repetido');
+    const rows = await this.prisma.attendanceIncidence.findMany({ where: { id: { in: ids } }, include: { period: true } });
+    if (rows.length !== ids.length || rows.some((r) => r.userId !== u.id)) throw new NotFoundException();
     if (rows.some((r) => r.period.status !== 'ABIERTO')) throw new ConflictException('El período está cerrado');
     if (rows.some((r) => !['PENDIENTE', 'RECHAZADA'].includes(r.status))) throw new ConflictException('Solo se justifican los días pendientes o rechazados');
-    await this.prisma.$transaction(async (tx) => {
-      await tx.attendanceIncidence.updateMany({ where: { id: { in: b.ids } }, data: { status: 'JUSTIFICADA', reason: b.reason, justification: b.comment, justifiedAt: new Date(), reviewerId: null, reviewedAt: null, reviewNote: null } });
-      await this.audit.record({ actorId: u.id, action: 'attendance.justify', entity: 'AttendanceIncidence', diff: { days: b.ids.length, reason: b.reason } }, tx);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    // Horas declaradas según lo que falta en el reloj control.
+    const plan = b.items.map((it) => {
+      const r = byId.get(it.id)!;
+      const d = ddmm(r.date);
+      const entry = it.entry || null;
+      const exit = it.exit || null;
+      let declaredEntry: string | null = null;
+      let declaredExit: string | null = null;
+      if (r.type === 'SIN_MARCA_ENTRADA') {
+        if (!entry) throw new BadRequestException(`${d}: indique la hora en que llegó`);
+        if (r.exit && mins(entry) >= mins(r.exit)) throw new BadRequestException(`${d}: la hora de llegada debe ser anterior a la salida marcada (${r.exit})`);
+        declaredEntry = entry;
+      } else if (r.type === 'SIN_MARCA_SALIDA') {
+        if (!exit) throw new BadRequestException(`${d}: indique la hora en que se fue`);
+        if (r.entry && mins(exit) <= mins(r.entry)) throw new BadRequestException(`${d}: la hora de salida debe ser posterior a la entrada marcada (${r.entry})`);
+        declaredExit = exit;
+      } else if (r.type === 'SIN_MARCAS') {
+        if (WORKED_REASONS.includes(it.reason) && (!entry || !exit)) throw new BadRequestException(`${d}: indique la hora en que llegó y en que se fue`);
+        if ((entry && !exit) || (!entry && exit)) throw new BadRequestException(`${d}: indique ambas horas, o ninguna`);
+        if (entry && exit && mins(entry) >= mins(exit)) throw new BadRequestException(`${d}: la hora de llegada debe ser anterior a la de salida`);
+        declaredEntry = entry;
+        declaredExit = exit;
+      }
+      return { r, it, declaredEntry, declaredExit };
     });
-    return { updated: b.ids.length };
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      for (const p of plan) {
+        await tx.attendanceIncidence.update({
+          where: { id: p.r.id },
+          data: { status: 'JUSTIFICADA', reason: p.it.reason, justification: p.it.comment, declaredEntry: p.declaredEntry, declaredExit: p.declaredExit, justifiedAt: now, reviewerId: null, reviewedAt: null, reviewNote: null },
+        });
+      }
+      await this.audit.record({ actorId: u.id, action: 'attendance.justify', entity: 'AttendanceIncidence', diff: { days: plan.length } }, tx);
+    });
+    // Aviso a la jefatura directa; si no tiene, a Gestión de Personas.
+    const me = await this.prisma.user.findUnique({ where: { id: u.id }, select: { manager: { select: { id: true, active: true } } } });
+    const to = me?.manager?.active ? [me.manager.id] : (await this.prisma.user.findMany({ where: { active: true, roles: { some: { role: 'GESTION_PERSONAS' } } }, select: { id: true } })).map((x) => x.id);
+    const lines = plan.map((p) => {
+      const decl = [p.declaredEntry ? `llegó ${p.declaredEntry}` : null, p.declaredExit ? `se fue ${p.declaredExit}` : null].filter(Boolean).join(', ');
+      return `${ddmm(p.r.date)} · ${INCIDENCE_LABEL[p.r.type as IncidenceType] ?? p.r.type} · ${REASONS[p.it.reason]}${decl ? ` (declara: ${decl})` : ''}: ${p.it.comment}`;
+    });
+    this.notify.toUsers(to, 'asistencia_por_autorizar', () => ({
+      subject: `${u.fullName} envió ${plan.length} justificación(es) de asistencia`,
+      title: 'Justificaciones de asistencia por autorizar',
+      intro: [`${u.fullName} justificó ${plan.length} día(s) de asistencia y espera tu autorización${me?.manager?.active ? ' como su jefatura directa' : ' (no tiene jefatura directa registrada: la autoriza Gestión de Personas)'}.`],
+      items: lines,
+      steps: [
+        'Ingresa a SLEP Digital con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚnica.',
+        'Abre «Asistencia: justificar horas» y elige la pestaña «Mi equipo».',
+        'Revisa cada día: el motivo, la explicación y la hora que declara la persona.',
+        'Marca los días y presiona «Aprobar». Si no corresponde, escribe una observación y presiona «Rechazar»: la persona podrá corregir.',
+      ],
+      button: { label: 'Revisar justificaciones', to: '/asistencia' },
+    }));
+    return { updated: plan.length };
   }
-
   // ---------- Jefatura ----------
   async team(u: AuthUser) {
     const reports = await this.prisma.user.findMany({ where: { managerId: u.id, active: true }, select: { id: true, fullName: true, position: true }, orderBy: { fullName: 'asc' } });
@@ -160,6 +247,25 @@ export class AttendanceService {
       await tx.attendanceIncidence.updateMany({ where: { id: { in: b.ids } }, data: { status: b.decision, reviewerId: u.id, reviewedAt: new Date(), reviewNote: b.note || null } });
       await this.audit.record({ actorId: u.id, action: `attendance.${b.decision === 'APROBADA' ? 'approve' : 'reject'}`, entity: 'AttendanceIncidence', diff: { days: b.ids.length } }, tx);
     });
+    // Aviso a cada persona con el resultado de sus días.
+    const byUser = new Map<string, typeof rows>();
+    for (const r of rows) byUser.set(r.userId, [...(byUser.get(r.userId) ?? []), r]);
+    const ok = b.decision === 'APROBADA';
+    for (const [userId, list] of byUser) {
+      this.notify.toUser(userId, ok ? 'asistencia_aprobada' : 'asistencia_rechazada', () => ({
+        subject: ok ? `Tu jefatura aprobó ${list.length} día(s) de asistencia` : `Tu jefatura rechazó ${list.length} justificación(es) de asistencia`,
+        title: ok ? 'Justificación de asistencia aprobada' : 'Justificación de asistencia rechazada',
+        intro: [ok ? `${u.fullName} aprobó la justificación de estos días. Quedan informados a Gestión de Personas.` : `${u.fullName} rechazó la justificación de estos días.`],
+        items: list.map((r) => `${ddmm(r.date)} · ${INCIDENCE_LABEL[r.type as IncidenceType] ?? r.type}`),
+        alert: !ok && b.note ? `Observación de tu jefatura: ${b.note}` : undefined,
+        steps: ok ? undefined : [
+          'Ingresa a SLEP Digital y abre «Asistencia: justificar horas».',
+          'Lee la observación de tu jefatura en cada día rechazado.',
+          'Corrige el motivo, la explicación o la hora y vuelve a enviar los días a tu jefatura.',
+        ],
+        button: { label: ok ? 'Ver mis días' : 'Corregir mis días', to: '/asistencia' },
+      }));
+    }
     return { updated: b.ids.length };
   }
 
@@ -216,12 +322,12 @@ export class AttendanceService {
   async exportCsv(id: string, actor: AuthUser) {
     const { p, rows } = await this.load(id);
     const reviewers = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.reviewerId).filter((x): x is string => !!x))] } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
-    const head = ['Unidad', 'RUN', 'Funcionario/a', 'Cargo', 'Jefatura directa', 'Fecha', 'Incidencia', 'Entrada', 'Salida', 'Minutos a justificar', 'Estado', 'Motivo', 'Justificación', 'Revisó', 'Fecha revisión', 'Observación de la jefatura'];
+    const head = ['Unidad', 'RUN', 'Funcionario/a', 'Cargo', 'Jefatura directa', 'Fecha', 'Incidencia', 'Entrada', 'Salida', 'Llegada declarada', 'Salida declarada', 'Minutos a justificar', 'Estado', 'Motivo', 'Justificación', 'Revisó', 'Fecha revisión', 'Observación de la jefatura'];
     const lines = rows
       .sort((a, b) => (a.user.memberships[0]?.orgUnit.name ?? '').localeCompare(b.user.memberships[0]?.orgUnit.name ?? '') || a.user.fullName.localeCompare(b.user.fullName) || a.date.getTime() - b.date.getTime())
       .map((r) => [
         r.user.memberships[0]?.orgUnit.name ?? 'Sin unidad', r.user.run, r.user.fullName, r.user.position ?? '', r.user.manager?.fullName ?? '', DATE(r.date), INCIDENCE_LABEL[r.type as IncidenceType] ?? r.type,
-        r.entry ?? '', r.exit ?? '', r.owedMinutes, STATUS_LABEL[r.status] ?? r.status, r.reason ? REASONS[r.reason] ?? r.reason : '', r.justification ?? '',
+        r.entry ?? '', r.exit ?? '', r.declaredEntry ?? '', r.declaredExit ?? '', r.owedMinutes, STATUS_LABEL[r.status] ?? r.status, r.reason ? REASONS[r.reason] ?? r.reason : '', r.justification ?? '',
         r.reviewerId ? reviewers.get(r.reviewerId) ?? '' : '', r.reviewedAt ? DATE(r.reviewedAt) : '', r.reviewNote ?? '',
       ].map(cell).join(';'));
     await this.audit.record({ actorId: actor.id, action: 'attendance.export', entity: 'AttendancePeriod', entityId: id, diff: { rows: rows.length } });
@@ -285,7 +391,7 @@ export class AttendanceService {
     const pdf = await renderAnnex({
       periodFrom: DATE(period.periodFrom), periodTo: DATE(period.periodTo), name: person.fullName, position: person.position, unit: unit.name, manager: person.manager?.fullName ?? null,
       days: rows.map((r) => ({
-        date: DATE(r.date), type: INCIDENCE_LABEL[r.type as IncidenceType] ?? r.type, entry: r.entry, exit: r.exit, minutes: r.owedMinutes, status: STATUS_LABEL[r.status] ?? r.status,
+        date: DATE(r.date), type: INCIDENCE_LABEL[r.type as IncidenceType] ?? r.type, entry: r.entry ?? (r.declaredEntry ? `declara ${r.declaredEntry}` : null), exit: r.exit ?? (r.declaredExit ? `declara ${r.declaredExit}` : null), minutes: r.owedMinutes, status: STATUS_LABEL[r.status] ?? r.status,
         reason: r.reason ? REASONS[r.reason] ?? r.reason : null, justification: r.justification, reviewer: r.reviewerId ? reviewers.get(r.reviewerId) ?? null : null, reviewNote: r.reviewNote,
       })),
     });
@@ -359,5 +465,5 @@ export class AttendanceGdpController {
   @Post('periods/:id/close') @HttpCode(200) close(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.close(id, u); }
 }
 
-@Module({ controllers: [AttendanceController, AttendanceGdpController], providers: [AttendanceService] })
+@Module({ controllers: [AttendanceController, AttendanceGdpController], providers: [AttendanceService], exports: [AttendanceService] })
 export class AttendanceModule {}

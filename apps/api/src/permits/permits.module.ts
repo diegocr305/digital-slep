@@ -127,5 +127,5 @@ export class PersonasController {
   }
 }
 
-@Module({ controllers: [PermitsController, PersonasController], providers: [PermitsService] })
+@Module({ controllers: [PermitsController, PersonasController], providers: [PermitsService], exports: [PermitsService] })
 export class PermitsModule {}

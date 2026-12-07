@@ -446,5 +446,5 @@ export class TicketAdminController {
   @Post('agents/:id/remove') @HttpCode(200) removeAgent(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.removeAgent(u, id); }
 }
 
-@Module({ controllers: [TicketsController, TicketAdminController], providers: [TicketsService] })
+@Module({ controllers: [TicketsController, TicketAdminController], providers: [TicketsService], exports: [TicketsService] })
 export class TicketsModule {}

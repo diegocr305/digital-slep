@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  BALANCE_CSV_COLUMNS, PERMIT_ACTIVE_STATUSES, PERMIT_KINDS, PERMIT_KIND_LABEL, PERMIT_STATUS_LABEL, PERMIT_UNIT, PermitKind, PermitRequestInput, PermitStatus,
+  BALANCE_CSV_COLUMNS, fmtAmount, PERMIT_ACTIVE_STATUSES, PERMIT_KINDS, PERMIT_KIND_LABEL, PERMIT_STATUS_LABEL, PERMIT_UNIT, PermitKind, PermitRequestInput, PermitStatus,
   addDays, evaluatePermit, isIsoDate, isValidRun, normalizeRun, overlaps, parseDecimal,
 } from '@slep/shared';
 import { AuditService } from '../audit/audit.service';
@@ -13,6 +13,7 @@ import { SIGNER_ROLE_LABEL, SigningContext, assertFesAllowed, authMethodLabel, d
 import { appendSignatureRecord } from '../documents/signature-record.pdf';
 import { buildVerification, formatVerificationCode, generateVerificationCode } from '../documents/verification';
 import { HierarchyService } from '../org/hierarchy';
+import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { parseCsv } from '../users/csv';
@@ -37,6 +38,7 @@ export class PermitsService {
     private readonly audit: AuditService,
     private readonly hierarchy: HierarchyService,
     @Inject(DOCUMENT_STORAGE) private readonly storage: DocumentStorage,
+    private readonly notify: NotifyService,
   ) {}
 
   // ---------- festivos y saldos ----------
@@ -157,6 +159,7 @@ export class PermitsService {
       await this.audit.record({ actorId: actor.id, action: 'document.finalize_fes', entity: 'Document', entityId: d.id, diff: { sha256: obj.sha256 } }, tx);
       return leave;
     });
+    await this.announce(created.id);
     return this.get(created.id, actor);
   }
 
@@ -171,6 +174,51 @@ export class PermitsService {
     return l.case.documents[0]?.signatureRequests[0]?.signers ?? [];
   }
   /** Quien debe firmar ahora (el de menor orden pendiente), si la solicitud sigue en trámite. */
+  /**
+   * Aviso por correo según el estado de la solicitud: a quien le toca firmar (o a todo GDP cuando es su turno),
+   * y a quien la pidió cuando se aprueba o se rechaza. Nunca hace fallar la operación.
+   */
+  private async announce(id: string) {
+    try {
+      const l = await this.load(id);
+      const kind = PERMIT_KIND_LABEL[l.kind as PermitKind];
+      const when = l.startDate.getTime() === l.endDate.getTime() ? iso(l.startDate).split('-').reverse().join('-') : `${iso(l.startDate).split('-').reverse().join('-')} al ${iso(l.endDate).split('-').reverse().join('-')}`;
+      const detail = [`Tipo: ${kind}`, `Funcionario/a: ${l.requesterName}`, `Fechas: ${when}`, `Cantidad: ${fmtAmount(Number(l.amount))} ${PERMIT_UNIT[l.kind as PermitKind]}`, ...(l.reason ? [`Motivo: ${l.reason}`] : [])];
+      if (l.status === 'APROBADA' || l.status === 'RECHAZADA') {
+        const ok = l.status === 'APROBADA';
+        this.notify.toUser(l.requesterId, ok ? 'permiso_aprobado' : 'permiso_rechazado', () => ({
+          subject: `Tu solicitud de ${kind.toLowerCase()} fue ${ok ? 'aprobada' : 'rechazada'}`,
+          title: `Solicitud de ${kind.toLowerCase()} ${ok ? 'aprobada' : 'rechazada'}`,
+          intro: [ok ? 'Tu solicitud completó todas las firmas y quedó aprobada. El documento firmado está disponible en la plataforma.' : 'Tu solicitud fue rechazada.'],
+          items: detail,
+          alert: !ok && l.rejectedReason ? `Motivo del rechazo (${SIGNER_ROLE_LABEL[l.rejectedRole ?? ''] ?? l.rejectedRole}): ${l.rejectedReason}` : undefined,
+          button: { label: 'Ver mi solicitud', to: `/permisos/${l.id}` },
+        }));
+        return;
+      }
+      const next = this.nextSigner(l);
+      if (!next || next.role === 'SOLICITANTE') return;
+      const to = next.role === 'GDP'
+        ? (await this.prisma.user.findMany({ where: { active: true, roles: { some: { role: 'GESTION_PERSONAS' } } }, select: { id: true } })).map((u) => u.id)
+        : next.userId ? [next.userId] : [];
+      const role = SIGNER_ROLE_LABEL[next.role] ?? next.role;
+      this.notify.toUsers(to, 'permiso_por_firmar', () => ({
+        subject: `Solicitud de ${kind.toLowerCase()} de ${l.requesterName} espera tu firma`,
+        title: `Solicitud de ${kind.toLowerCase()} por firmar`,
+        intro: [`${l.requesterName} pidió ${kind.toLowerCase()} y la solicitud espera tu firma como ${role.toLowerCase()}.`],
+        items: detail,
+        steps: [
+          'Ingresa a SLEP Digital con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚnica.',
+          'Presiona el botón de este correo, o la campana arriba a la derecha, y abre la solicitud.',
+          'Revisa el documento. Para aprobarla, marca que aceptas su contenido y presiona «Firmar y aprobar».',
+          'Si no corresponde, presiona «Rechazar solicitud…», escribe el motivo y confirma: le llegará a la persona.',
+        ],
+        button: { label: 'Revisar y firmar', to: `/permisos/${l.id}` },
+      }));
+    } catch {
+      /* el aviso nunca bloquea la solicitud */
+    }
+  }
   private nextSigner(l: LeaveFull) {
     if (!(l.status as string).startsWith('PENDIENTE')) return null;
     return this.signersOf(l).find((s) => s.status === 'PENDIENTE') ?? null;
@@ -299,6 +347,7 @@ export class PermitsService {
     } else {
       await this.complete(fresh);
     }
+    await this.announce(id);
     return this.get(id, user);
   }
 
@@ -348,6 +397,7 @@ export class PermitsService {
     const next = this.nextSigner(l);
     if (!this.canActAs(next, user) || next!.role === 'SOLICITANTE') throw new ForbiddenException('No le corresponde pronunciarse sobre esta solicitud ahora');
     await this.close(l, 'RECHAZADA', { rejectedById: user.id, rejectedRole: next!.role, rejectedReason: reason }, user, 'permit.reject', { role: next!.role });
+    await this.announce(id);
     return this.get(id, user);
   }
 

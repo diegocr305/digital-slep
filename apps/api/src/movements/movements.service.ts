@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { CreateMovementInput } from '@slep/shared';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, READ_ALL, hasAny } from '../auth/auth';
+import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ACTA_TEMPLATE, renderActa } from '../documents/acta.pdf';
 import { appendSignatureRecord } from '../documents/signature-record.pdf';
@@ -25,6 +26,7 @@ export class MovementsService {
     private readonly audit: AuditService,
     @Inject(DOCUMENT_STORAGE) private readonly storage: DocumentStorage,
     @Inject(SIGNATURE_PROVIDER) private readonly signer: SignatureProvider,
+    private readonly notify: NotifyService,
   ) {}
 
   // ---------- consultas ----------
@@ -357,6 +359,21 @@ export class MovementsService {
       await this.audit.record({ actorId: actor.id, action: 'document.finalize_fes', entity: 'Document', entityId: d.id, diff: { sha256: obj.sha256 } }, tx);
       return d;
     });
+    // Aviso a quienes deben firmar el acta (excepto quien inició la firma).
+    const pending = await this.prisma.signatureSigner.findMany({ where: { status: 'PENDIENTE', request: { documentId: doc.id } }, select: { userId: true } });
+    const TYPE: Record<string, string> = { ENTREGA_INICIAL: 'entrega', REPOSICION: 'reposición', PRESTAMO_TEMPORAL: 'préstamo temporal', DEVOLUCION: 'devolución', OTRO: 'movimiento' };
+    this.notify.toUsers(pending.map((s) => s.userId).filter((x): x is string => !!x && x !== actor.id), 'acta_por_firmar', () => ({
+      subject: `Acta de ${TYPE[m0.type] ?? 'movimiento'} de equipos por firmar`,
+      title: 'Acta de equipos por firmar',
+      intro: [`El Área de Tecnología e Informática preparó un acta de ${TYPE[m0.type] ?? 'movimiento'} de equipos a nombre de ${m0.recipientName} y espera tu firma electrónica simple.`],
+      steps: [
+        'Ingresa a SLEP Digital con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚnica.',
+        'Presiona el botón de este correo, o la campana arriba a la derecha, y abre el acta.',
+        'Revisa los equipos y el documento. Si está correcto, marca que aceptas su contenido y presiona «Firmar con firma electrónica simple».',
+        'Si algo no coincide (equipo, serie o accesorios), no firmes: avisa al Área de Tecnología e Informática por la Mesa de ayuda.',
+      ],
+      button: { label: 'Revisar y firmar el acta', to: `/equipamiento/movimientos/${id}` },
+    }));
     return { id: doc.id, version, sha256: obj.sha256, verificationCode: formatVerificationCode(code) };
   }
 

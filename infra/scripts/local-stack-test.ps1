@@ -122,6 +122,18 @@ try {
   $cross = PsqlAs "$lt\env\qa.migrate.env" @('-h', 'db', '-d', 'slep_digital', '-Atc', 'select 1')
   Check 'el dueño de QA no puede conectarse a la base de producción' ("$cross" -match 'permission denied|not permitted|FATAL') ("$cross".Substring(0, [Math]::Min(90, "$cross".Length)))
 
+  Step 'Pantallas de cada ambiente (copia de la SPA, como deploy.sh)'
+  $spaOk = $true
+  foreach ($e in 'prod', 'qa') {
+    Remove-Item -Recurse -Force "$lt\www\$e" -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force "$lt\www" | Out-Null
+    $cid = (& docker create "slep-digital-web:$($env:RELEASE)").Trim()
+    & docker cp "${cid}:/usr/share/nginx/html" "$lt\www\$e" 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$lt\www\$e\index.html")) { $spaOk = $false }
+    & docker rm $cid 2>&1 | Out-Null
+  }
+  Check 'pantallas copiadas a www/prod y www/qa' $spaOk
+
   Step 'Arranque de api-prod, api-qa y web'
   & docker @Compose up -d --no-build --wait api-prod api-qa web 2>&1 | Out-Null
   Check 'servicios saludables (healthcheck)' ($LASTEXITCODE -eq 0) ((& docker @Compose ps --format '{{.Service}}={{.Status}}') -join ', ')

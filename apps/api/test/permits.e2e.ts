@@ -6,6 +6,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import { NotifyService } from '../src/notifications/notify.service';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const [ADMIN, GDP, DIRECTOR, SUB, JEFE, SOL, SOL2, OTRO, SINJEFE] = [10, 11, 12, 13, 14, 15, 16, 17, 18].map((i) => run(50000000 + i));
@@ -43,6 +44,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 beforeEach(async () => {
+  await app.get(NotifyService).flush();
   await prisma.$executeRawUnsafe('TRUNCATE "user_sessions","AuditEvent","SignatureSigner","SignatureRequest","Document","DeadlineAlert","Deadline","CaseTask","TechnicalInspection","MovementItem","Movement","AssetAssignment","Asset","Case","TeamMember","Team","UserRole","OrgMembership","OrgUnit","LeaveRequest","LeaveBalance","Holiday","User" CASCADE');
   await mk(ADMIN, 'Admin Plataforma', ['ADMIN_PLATAFORMA']);
   await mk(GDP, 'Gestora Personas', ['GESTION_PERSONAS', 'FUNCIONARIO']);
@@ -97,6 +99,14 @@ describe('permiso administrativo: flujo completo', () => {
     expect(done.body).toMatchObject({ status: 'APROBADA', document: { signatureStatus: 'FIRMA_ELECTRONICA_SIMPLE' } });
     expect(done.body.signers.every((s: { status: string }) => s.status === 'FIRMADO')).toBe(true);
     expect(done.body.signers[3].name).toBe('Gestora Personas');
+    // Avisos: cada firmante recibe el suyo cuando le toca, y quien pidió el permiso recibe la aprobación.
+    await app.get(NotifyService).flush();
+    const sent = await prisma.auditEvent.findMany({ where: { action: { startsWith: 'mail.' } }, orderBy: { at: 'asc' } });
+    const who = async (r: string) => (await prisma.user.findUniqueOrThrow({ where: { run: r } })).id;
+    const tpl = (t: string) => sent.filter((m) => (m.diff as { template: string }).template === t).map((m) => m.entityId);
+    expect(tpl('permiso_por_firmar')).toEqual(expect.arrayContaining([await who(JEFE), await who(SUB), await who(GDP)]));
+    expect(tpl('permiso_por_firmar')).not.toContain(await who(SOL));
+    expect(tpl('permiso_aprobado')).toEqual([await who(SOL)]);
 
     const signed = await http().get(`/api/v1/permits/${id}/download?signed=true`).set(as(SOL));
     expect(signed.status).toBe(200);

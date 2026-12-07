@@ -56,6 +56,17 @@ const schema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   /** Tamaño máximo de PDF subido (firma manuscrita digitalizada). */
   UPLOAD_MAX_MB: z.coerce.number().positive().default(10),
+  /**
+   * Correo saliente (avisos de pendientes). Sin SMTP_HOST no se envía nada: el resumen solo se informa en la consola.
+   * Google Workspace: smtp.gmail.com, puerto 465 (TLS) o 587 (STARTTLS), usuario = la casilla y una clave de aplicación.
+   */
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().optional(),
+  /** Dominios a los que se envían avisos (los correos institucionales). */
+  MAIL_ALLOWED_DOMAINS: z.string().default('slepvalparaiso.cl').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
 });
 
 export type Env = Omit<z.infer<typeof schema>, 'DEPLOYMENT_ENV'> & {

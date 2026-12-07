@@ -3,7 +3,7 @@ import { MOVEMENT_TYPE_LABEL, MovementType } from '@slep/shared';
 import { Link } from 'react-router-dom';
 import { Alert, Card, DataTable, EmptyState, GreetingCard, LinkButton, QuickAccess, StatCard, StatusChip } from '../../components/ui';
 import { profileOf, useNavItems } from '../../app/nav';
-import { TI_STAFF, api, hasAny } from '../../lib/api';
+import { READ_ALL, TI_STAFF, api, hasAny } from '../../lib/api';
 import { useMe } from '../auth/auth';
 import { usePlanningMe } from '../planning/PlanningHome';
 
@@ -144,7 +144,8 @@ export function HomePage() {
         </>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* Equipos y actas: solo TI. El resto de las personas ve un acta únicamente cuando debe firmarla (aviso de pendientes). */}
+      {hasAny(me, READ_ALL) && (<div className="grid gap-4 lg:grid-cols-2">
         <Card title="Equipos bajo mi custodia">
           {d.mine.assets.length ? (
             <ul className="divide-y divide-[var(--color-border)]">
@@ -169,7 +170,7 @@ export function HomePage() {
             ]}
           />
         </Card>
-      </div>
+      </div>)}
     </>
   );
 }
