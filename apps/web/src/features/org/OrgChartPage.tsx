@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { ReactElement, useEffect, useMemo, useState } from 'react';
-import { Alert, Breadcrumb, Button, Card, EmptyState, Fields, FormField, PageTitle, StatCard, Tabs } from '../../components/ui';
+import { Alert, Breadcrumb, Button, Card, EmptyState, FormField, PageTitle, StatCard, Tabs } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 
 interface Unit { id: string; name: string; code: string | null; kind: string; parentId: string | null }
@@ -234,17 +234,25 @@ export function OrgChartPage() {
             </Card>
           )}
         </div>
-        <aside aria-label="Ficha de la persona" className="lg:sticky lg:top-4 lg:self-start">
+        <aside aria-label="Ficha de la persona" className="min-w-0 lg:sticky lg:top-4 lg:self-start">
           <Card title="Ficha de la persona">
             {!selected && <EmptyState title="Elige a una persona">Haz clic en un nombre del organigrama.</EmptyState>}
             {selected && detail.isError && <Alert tone="danger">{errorMessage(detail.error)}</Alert>}
             {d && (
               <>
-                <h3 className="mb-2 text-lg font-bold">{d.name}</h3>
-                <Fields items={[['Cargo', d.position], ['Unidad', d.unit?.name ?? null], ['Estado', d.active ? 'Activo/a' : 'Inactivo/a'], ['RUN', d.run], ['Correo', d.email ?? 'Sin correo registrado'], ['Perfiles', d.roles.join(', ') || null]]} />
+                <h3 className="mb-2 break-words text-lg font-bold [overflow-wrap:anywhere]">{d.name}</h3>
+                {/* Una sola columna y corte de palabras largas: los correos y los nombres de unidad no deben invadir otros campos. */}
+                <dl className="grid grid-cols-1 gap-y-2">
+                  {([['Cargo', d.position], ['Unidad', d.unit?.name ?? null], ['Estado', d.active ? 'Activo/a' : 'Inactivo/a'], ['RUN', d.run], ['Correo', d.email ?? 'Sin correo registrado'], ['Perfiles', d.roles.join(', ') || null]] as [string, string | null][]).map(([k, v]) => (
+                    <div key={k} className="min-w-0">
+                      <dt className="text-sm text-[var(--color-muted)]">{k}</dt>
+                      <dd className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">{v || '—'}</dd>
+                    </div>
+                  ))}
+                </dl>
                 {d.notes.length > 0 && <div className="mt-3"><Alert tone="warning" title="Revisar">{<ul className="list-disc pl-5">{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>}</Alert></div>}
                 <h4 className="mb-1 mt-4 font-bold">Quién aprueba sus solicitudes</h4>
-                <ol className="list-decimal pl-5 text-sm">
+                <ol className="list-decimal pl-5 text-sm [overflow-wrap:anywhere]">
                   {d.route.map((r) => (
                     <li key={r.label}>
                       <strong>{r.label}:</strong>{' '}
