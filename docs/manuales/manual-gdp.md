@@ -28,6 +28,17 @@ Revisa en la vista previa:
 
 Cargue el organigrama **antes** del libro de asistencia de cada mes, para que estén las personas nuevas y las jefaturas correctas.
 
+### 1.1 Ver el organigrama
+
+Menú **Gestión de Personas → Organigrama**. Es una vista de **solo lectura** para comprobar cómo quedaron las jefaturas después de una carga. Los cambios se hacen cargando el organigrama.
+
+- **Por jefatura**: el árbol de quién depende de quién, desde la Dirección Ejecutiva. Pulse **+** para abrir el equipo de una persona, o **Expandir todo**. Debajo, en **Sin jefatura registrada**, quedan las personas activas que no tienen jefatura: esas no pueden enviar solicitudes que requieran visación.
+- **Por unidad**: las unidades y quiénes las integran, con la jefatura de cada unidad.
+- **Buscar**: por nombre, cargo o unidad. Abre la rama hasta la persona.
+- **Mostrar personas inactivas**: por defecto no se ven, salvo las inactivas que todavía tienen gente activa a su cargo (conviene corregirlas).
+- **Ficha de la persona** (al hacer clic en un nombre): cargo, unidad, estado, RUN, correo y perfiles; **quién aprueba sus solicitudes** (jefatura directa, responsable del centro de responsabilidad y Gestión de Personas, que es la ruta real de los permisos); su equipo directo; y avisos de lo que revisar (sin jefatura, jefatura inactiva, sin correo). En el árbol se marcan la jefatura directa y el responsable de la persona elegida.
+
+Los totales de arriba y el recuadro «Conviene revisar» resumen los problemas de datos. Cada consulta de una ficha queda en la auditoría. Los directores de establecimientos del directorio no aparecen: no son personal del Servicio central.
 ## 2. Festivos
 
 Menú **Gestión de Personas**, pestaña **Festivos**. Agrega cada feriado del año (fecha y nombre). Se usan para contar los días hábiles de los permisos. Cárguelos antes de que empiece el año.

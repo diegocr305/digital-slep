@@ -84,3 +84,7 @@ GDP carga el libro C-AUSEN del mes (Gestión de Personas > Rectificación de asi
 | Archivo de saldos de GDP (formato actual) | Importar días administrativos, feriado legal y horas compensatorias disponibles |
 | Memorándum de asistencia de un mes anterior | Plantilla del memo tipo |
 | Envío de correos (relay de Google Workspace o Amazon SES) | Avisos y alertas diarias |
+
+## Organigrama visual
+
+Vista de solo lectura en Gestión de Personas → Organigrama (módulo organigrama_visual, solo perfil Gestión de Personas y administración). Datos: GET /api/v1/personas/organigrama (árbol sin RUN ni correo, con totales) y GET /api/v1/personas/organigrama/people/:id (ficha con la cadena de aprobación de HierarchyService.chainFor, equipo directo y avisos; cada consulta se audita como org.person.view). Quedan fuera los usuarios de origen directorio. Primera versión: árbol por jefatura, vista por unidad, búsqueda y ficha. Pendiente: impresión o PDF, edición arrastrando, historial por fecha y vista para cada jefatura sobre su propio equipo.

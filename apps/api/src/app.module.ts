@@ -19,6 +19,7 @@ import { VerificationModule } from './verification/verification.module';
 import { StorageModule } from './storage/storage';
 import { OrgEtlModule } from './org/etl/org-etl.module';
 import { OrgModule } from './org/hierarchy';
+import { OrgChartModule } from './org/org-chart.module';
 import { PermitsModule } from './permits/permits.module';
 import { AdpEeModule } from './planning/adp-ee.module';
 import { MonitoringModule } from './planning/monitoring.module';
@@ -62,7 +63,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, MailModule, AuthModule, CatalogModule, OrgModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, MonitoringModule, CdpModule, TicketsModule, AttendanceModule, NotificationsModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, MailModule, AuthModule, CatalogModule, OrgModule, OrgChartModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, MonitoringModule, CdpModule, TicketsModule, AttendanceModule, NotificationsModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

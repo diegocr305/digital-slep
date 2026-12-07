@@ -25,6 +25,7 @@ import { CatalogImportPage } from '../features/planning/CatalogImportPage';
 import { GrantsPage } from '../features/planning/GrantsPage';
 import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/planning/PlanningHome';
 import { SchoolsPage } from '../features/planning/SchoolsPage';
+import { OrgChartPage } from '../features/org/OrgChartPage';
 import { CdpDetailPage } from '../features/presupuesto/CdpDetailPage';
 import { CdpFormPage } from '../features/presupuesto/CdpFormPage';
 import { CdpListPage } from '../features/presupuesto/CdpListPage';
@@ -133,6 +134,7 @@ export function App() {
               <Route path="/mesa-ayuda/nueva" element={<NewTicketPage />} />
               <Route path="/mesa-ayuda/administrar" element={<TicketAdminPage />} />
               <Route path="/mesa-ayuda/:id" element={<TicketDetailPage />} />
+              <Route path="/personas/organigrama" element={<RequireRole roles={GDP_ROLES}><OrgChartPage /></RequireRole>} />
               <Route path="/personas" element={<RequireRole roles={GDP_ROLES}><PersonasPage /></RequireRole>} />
               <Route path="/administracion/modulos" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'ADMIN_TI']}><ModulesPage /></RequireRole>} />
               <Route path="/administracion/usuarios" element={<RequireRole roles={['ADMIN_PLATAFORMA', 'ADMIN_TI']}><UsersPage /></RequireRole>} />
