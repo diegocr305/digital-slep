@@ -59,7 +59,7 @@ if (require.main === module) {
     for (const s of sheets) {
       if (only && s.name !== only) continue;
       const filled = s.rows.filter((r) => r.some((c) => c));
-      console.log(`\n### ${s.name} [${s.state}] filas=${filled.length} columnas=${Math.max(0, ...s.rows.map((r) => r.length))}`);
+      console.log(`\n### ${s.name} [${s.state}] filas=${filled.length} columnas=${s.rows.reduce((n, r) => Math.max(n, r.length), 0)}`);
       filled.slice(0, nRows).forEach((r, i) => console.log(`  ${i + 1}: ${r.map((c) => (c ?? '').slice(0, width)).join(' | ')}`));
     }
   });
