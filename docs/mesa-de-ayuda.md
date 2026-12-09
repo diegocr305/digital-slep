@@ -16,7 +16,7 @@ Módulos `mesa_ayuda` (solicitudes) y `mesa_ayuda_admin` (configuración), en `/
 - **Copia al equipo:** cada solicitud nueva y cada respuesta de quien solicita avisa a los agentes de la cola (no a los lectores). Mientras no haya buzón, el envío queda auditado como `mail.skipped`.
 
 ## Plazos (SLA)
-- Se miden en **minutos hábiles**: calendario por cola (inicial lunes a viernes 07:30 a 19:00) y feriados de la tabla `Holiday`.
+- Se miden en **minutos hábiles**: calendario por cola (inicial lunes a jueves 07:30 a 19:00 y viernes 07:30 a 18:00) y feriados de la tabla `Holiday`.
 - Política por prioridad, con primera respuesta y resolución. Valores iniciales (minutos hábiles, provisorios): Urgente 60/240, Alta 120/480, Media 240/1440, Baja 480/2880. Cada tipo puede tener plazos propios.
 - Se pausa en «Esperando respuesta» y se recalcula al cambiar la prioridad. La bandeja filtra «Vencidos».
 - Informe para supervisión: totales, cumplimiento de plazos, por tipo y por agente.

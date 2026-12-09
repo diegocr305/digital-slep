@@ -37,7 +37,7 @@ En **Mi establecimiento** también hay una ficha: conectividad, proveedor de int
 
 ## Para TI: dar acceso
 En **Administrar la mesa de ayuda**, pestaña **Establecimientos**:
-1. Pegue la planilla con las columnas `run`, `nombre`, `rbd` (obligatorias) y `correo`, `cargo`, `telefono`.
+1. Parta de la plantilla `docs/plantillas/personal-establecimientos.csv` (ábrala en Excel, borre la fila de ejemplo y complete una fila por persona). Pegue la planilla con las columnas `run`, `nombre`, `rbd` (obligatorias) y `correo`, `cargo`, `telefono`.
 2. Pulse **Revisar**. Verá cuántas filas se crean y cuáles tienen error. No se guarda nada.
 3. Pulse **Cargar las filas válidas**.
 4. Para habilitar a los directores que ya están en el directorio de Planificación, use **Revisar directores** y luego **Habilitar a los directores**.

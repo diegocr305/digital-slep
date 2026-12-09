@@ -93,6 +93,10 @@ GDP también puede autorizar o rechazar los días de las personas sin jefatura.
 
 Al desvincular a una persona, márcala inactiva en el archivo de funcionarios y vuelve a cargar el organigrama. Si tenía equipos, se abre automáticamente un caso en **Equipos por recuperar** (TI y GDP), con un plazo de 30 días.
 
+## 6 bis. Subrogancias
+
+«Subrogancias» permite registrar la ausencia de cualquier jefatura (feriado, licencia, comisión, cese), con o sin subrogante, y terminarla. Sin subrogante, las solicitudes suben al siguiente nivel. Registre el número de resolución o memo en «Documento de respaldo».
+
 ## 7. Calendario sugerido
 
 | Cuándo | Qué |

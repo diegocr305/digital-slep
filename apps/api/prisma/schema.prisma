@@ -42,21 +42,23 @@ model User {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  manager              User?                 @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
-  reports              User[]                @relation("Manager")
-  leaveRequests        LeaveRequest[]        @relation("LeaveRequester")
-  leaveBalances        LeaveBalance[]
-  responsibleFor       OrgUnit[]             @relation("UnitResponsible")
-  recoveries           EquipmentRecovery[]   @relation("RecoveryUser")
-  schoolDirectors      SchoolDirector[]      @relation("SchoolDirectorUser")
-  schoolStaff          SchoolStaff?          @relation("SchoolStaffUser")
-  instrumentGrants     InstrumentGrant[]     @relation("GrantUser")
-  adpRecords           AdpRecord[]           @relation("AdpRecordAuthor")
-  ticketAgents         TicketAgent[]         @relation("TicketAgentUser")
-  ticketsRequested     Ticket[]              @relation("TicketRequester")
-  ticketsAssigned      Ticket[]              @relation("TicketAssignee")
-  ticketEntries        TicketEntry[]         @relation("TicketEntryAuthor")
-  attendanceIncidences AttendanceIncidence[] @relation("AttendanceEmployee")
+  manager                User?                 @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports                User[]                @relation("Manager")
+  leaveRequests          LeaveRequest[]        @relation("LeaveRequester")
+  leaveBalances          LeaveBalance[]
+  responsibleFor         OrgUnit[]             @relation("UnitResponsible")
+  recoveries             EquipmentRecovery[]   @relation("RecoveryUser")
+  schoolDirectors        SchoolDirector[]      @relation("SchoolDirectorUser")
+  schoolStaff            SchoolStaff?          @relation("SchoolStaffUser")
+  subrogationsAbsent     Subrogation[]         @relation("SubrogationAbsent")
+  subrogationsSubstitute Subrogation[]         @relation("SubrogationSubstitute")
+  instrumentGrants       InstrumentGrant[]     @relation("GrantUser")
+  adpRecords             AdpRecord[]           @relation("AdpRecordAuthor")
+  ticketAgents           TicketAgent[]         @relation("TicketAgentUser")
+  ticketsRequested       Ticket[]              @relation("TicketRequester")
+  ticketsAssigned        Ticket[]              @relation("TicketAssignee")
+  ticketEntries          TicketEntry[]         @relation("TicketEntryAuthor")
+  attendanceIncidences   AttendanceIncidence[] @relation("AttendanceEmployee")
 
   memberships          OrgMembership[]
   roles                UserRole[]
@@ -536,6 +538,31 @@ model SchoolStaff {
   school      School    @relation(fields: [schoolId], references: [id])
 
   @@index([schoolId])
+}
+
+/// Ausencia de una jefatura (o de quien aprueba) y quién la reemplaza. Sin subrogante, lo que le llega pasa al siguiente nivel.
+/// Rige entre fromDate y toDate (inclusive, hora de Santiago); sin toDate rige hasta que se termine.
+model Subrogation {
+  id           String    @id @default(uuid()) @db.Uuid
+  absentId     String    @db.Uuid
+  /// null: no hay subrogante y las solicitudes suben al siguiente nivel de la cadena.
+  substituteId String?   @db.Uuid
+  fromDate     DateTime  @db.Date
+  toDate       DateTime? @db.Date
+  /// VACACIONES | LICENCIA | PERMISO | COMISION | DESVINCULACION | OTRO
+  reason       String
+  note         String?
+  /// Documento que respalda la subrogancia (resolución, memo o correo), solo como referencia.
+  document     String?
+  createdById  String    @db.Uuid
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+  revokedById  String?   @db.Uuid
+  absent       User      @relation("SubrogationAbsent", fields: [absentId], references: [id])
+  substitute   User?     @relation("SubrogationSubstitute", fields: [substituteId], references: [id])
+
+  @@index([absentId, fromDate])
+  @@index([substituteId])
 }
 
 /// Director o directora de un establecimiento, con vigencia. El vigente tiene endedAt nulo.

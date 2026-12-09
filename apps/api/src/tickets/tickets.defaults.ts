@@ -85,8 +85,8 @@ export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: num
   { name: 'Otra consulta de TI del establecimiento', priority: 'MEDIA', slaHours: 24, audience: 'ESTABLECIMIENTO' },
 ];
 
-/** Horario de atención de TI por defecto (lunes a viernes, 07:30 a 19:00). Se ajusta por día en la administración. */
-export const DEFAULT_HOURS = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMin: 450, endMin: 1140 }));
+/** Horario de atención de TI por defecto (lunes a jueves 07:30 a 19:00, viernes 07:30 a 18:00). Se ajusta por día en la administración. */
+export const DEFAULT_HOURS = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMin: 450, endMin: weekday === 5 ? 1080 : 1140 }));
 /** Plazos provisorios en minutos hábiles. Son una propuesta para partir; TI los ajusta según su política. */
 export const DEFAULT_SLA = [
   { priority: 'URGENTE', firstResponseMin: 60, resolutionMin: 240 },

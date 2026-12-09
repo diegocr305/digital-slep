@@ -44,7 +44,10 @@ Si eres responsable de una unidad (subdirección o área), en **Asistencia** apa
 4. Descarga un **anexo por funcionario** («Asistencia Nombre») y adjúntalos al memorándum.
 5. El **número y la fecha** del memorándum los asigna el gestor documental al registrarlo y firmarlo.
 
-## 5. Buenas prácticas
+## 5. Cuando te ausentas, o debes reemplazar a alguien
+. Entra a **Subrogancias**.. Pulsa «Soy yo» (o busca a quien se ausenta, si depende de ti).. Elige a tu **subrogante**, o marca «Nadie: todo pasa al siguiente nivel».. Indica desde cuándo, hasta cuándo (o «hasta nuevo aviso») y el motivo, y pulsa «Registrar».
+ rija, tus solicitudes y justificaciones llegan a tu subrogante. Si vuelves antes, pulsa «Terminar». eres subrogante verás un aviso arriba («Está subrogando») y los pendientes de la jefatura ausente en tu bandeja. Tu firma queda registrada como subrogante.
+## 6. Buenas prácticas
 
 - Revisa tus pendientes al menos una vez al día: tu equipo espera tu firma para que su trámite avance.
 - Si rechazas, explica qué falta (por ejemplo, «adjunta el correo de citación»). Así la persona puede corregir de inmediato.

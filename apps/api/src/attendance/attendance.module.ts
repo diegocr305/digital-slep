@@ -48,6 +48,8 @@ const cell = (v: unknown) => {
   return `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
 };
 
+/** Personas por las que quien actúa puede resolver: ella misma y a quienes reemplaza hoy por una subrogancia. */
+const mineIds = (u: AuthUser) => [u.id, ...(u.acting ?? []).map((a) => a.userId)];
 @Injectable()
 export class AttendanceService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly modules: ModuleAccessService, private readonly notify: NotifyService) {}
@@ -221,7 +223,7 @@ export class AttendanceService {
   }
   // ---------- Jefatura ----------
   async team(u: AuthUser) {
-    const reports = await this.prisma.user.findMany({ where: { managerId: u.id, active: true }, select: { id: true, fullName: true, position: true }, orderBy: { fullName: 'asc' } });
+    const reports = await this.prisma.user.findMany({ where: { managerId: { in: mineIds(u) }, active: true }, select: { id: true, fullName: true, position: true }, orderBy: { fullName: 'asc' } });
     if (!reports.length) return { isBoss: false, people: [] };
     const rows = await this.prisma.attendanceIncidence.findMany({ where: { userId: { in: reports.map((r) => r.id) }, status: { not: 'ANULADA' } }, include: { period: true }, orderBy: { date: 'asc' } });
     return {
@@ -239,7 +241,7 @@ export class AttendanceService {
     const rows = await this.prisma.attendanceIncidence.findMany({ where: { id: { in: b.ids } }, include: { period: true, user: { select: { managerId: true } } } });
     if (rows.length !== b.ids.length) throw new NotFoundException();
     const gdp = await this.isGdp(u);
-    if (rows.some((r) => r.user.managerId !== u.id && !gdp)) throw new ForbiddenException('Solo la jefatura directa autoriza estas justificaciones');
+    if (rows.some((r) => !mineIds(u).includes(r.user.managerId ?? '') && !gdp)) throw new ForbiddenException('Solo la jefatura directa autoriza estas justificaciones');
     if (rows.some((r) => r.userId === u.id)) throw new ForbiddenException('No puede autorizar sus propias justificaciones');
     if (rows.some((r) => r.period.status !== 'ABIERTO')) throw new ConflictException('El período está cerrado');
     if (rows.some((r) => r.status !== 'JUSTIFICADA')) throw new ConflictException('Solo se autorizan los días justificados por la persona');
@@ -272,7 +274,7 @@ export class AttendanceService {
   async summary(u: AuthUser) {
     const [mine, review] = await Promise.all([
       this.prisma.attendanceIncidence.count({ where: { userId: u.id, status: { in: ['PENDIENTE', 'RECHAZADA'] }, period: { status: 'ABIERTO' } } }),
-      this.prisma.attendanceIncidence.count({ where: { status: 'JUSTIFICADA', user: { managerId: u.id }, period: { status: 'ABIERTO' } } }),
+      this.prisma.attendanceIncidence.count({ where: { status: 'JUSTIFICADA', user: { managerId: { in: mineIds(u) } }, period: { status: 'ABIERTO' } } }),
     ]);
     return { mine, toReview: review };
   }

@@ -10,8 +10,8 @@ export interface Calendar {
   /** Feriados como AAAA-MM-DD (hora de Chile). */
   holidays: Set<string>;
 }
-/** Horario de atención de TI: lunes a viernes de 07:30 a 19:00. Se puede cambiar por cola. */
-export const DEFAULT_WINDOWS: [number, Window][] = [1, 2, 3, 4, 5].map((d) => [d, { startMin: 7 * 60 + 30, endMin: 19 * 60 }]);
+/** Horario de atención de TI: lunes a jueves de 07:30 a 19:00 y viernes de 07:30 a 18:00. Se puede cambiar por cola. */
+export const DEFAULT_WINDOWS: [number, Window][] = [1, 2, 3, 4, 5].map((d) => [d, { startMin: 7 * 60 + 30, endMin: (d === 5 ? 18 : 19) * 60 }]);
 
 const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 function parts(d: Date) {

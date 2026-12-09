@@ -27,6 +27,7 @@ import { CatalogImportPage } from '../features/planning/CatalogImportPage';
 import { GrantsPage } from '../features/planning/GrantsPage';
 import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/planning/PlanningHome';
 import { SchoolHome, SchoolPortalPage } from '../features/tickets/SchoolPortalPage';
+import { SubrogationPage } from '../features/subrogation/SubrogationPage';
 import { SchoolsPage } from '../features/planning/SchoolsPage';
 import { OrgChartPage } from '../features/org/OrgChartPage';
 import { CdpDetailPage } from '../features/presupuesto/CdpDetailPage';
@@ -59,7 +60,14 @@ function Shell() {
       <AppHeader userName={me?.fullName} userRole={profileOf(me)} onLogout={logout} onMenu={() => setOpen(!open)} notifications={pending.data?.total ?? 0} notificationsTo="/pendientes" />
       <div className="flex flex-col md:flex-row">
         <Sidebar items={items} open={open} onClose={() => setOpen(false)} />
-        <main id="contenido" className="min-w-0 flex-1 p-4 md:p-6"><Outlet /></main>
+        <main id="contenido" className="min-w-0 flex-1 p-4 md:p-6">
+          {!!me?.acting?.length && (
+            <Alert tone="info" title="Está subrogando">
+              Hoy actúa en lugar de {me.acting.map((a) => a.fullName).join(', ')}: ve y resuelve lo que le llegaba a esa jefatura. Sus firmas quedan registradas como subrogante.
+            </Alert>
+          )}
+          <Outlet />
+        </main>
       </div>
       <AppFooter />
     </>
@@ -110,6 +118,7 @@ export function App() {
             <Route element={<RequireAuth><Shell /></RequireAuth>}>
               <Route index element={<Navigate to="/inicio" replace />} />
               <Route path="/inicio" element={<Home />} />
+              <Route path="/subrogancias" element={<SubrogationPage />} />
               <Route path="/establecimiento" element={<RequireRole roles={['ESTABLECIMIENTO']}><SchoolPortalPage /></RequireRole>} />
               <Route path="/pendientes" element={<PendingPage />} />
               <Route path="/equipamiento" element={<Navigate to="/equipamiento/movimientos" replace />} />

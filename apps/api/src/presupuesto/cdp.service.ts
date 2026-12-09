@@ -15,7 +15,7 @@ import { SIGNER_ROLE_LABEL, SigningContext, assertFesAllowed, authMethodLabel, d
 import { appendSignatureRecord } from '../documents/signature-record.pdf';
 import { buildVerification, formatVerificationCode, generateVerificationCode } from '../documents/verification';
 import { Notice, NotifyService } from '../notifications/notify.service';
-import { HierarchyService } from '../org/hierarchy';
+import { HierarchyService, personLabel } from '../org/hierarchy';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { CDP_TEMPLATE, renderCdp } from './cdp.pdf';
@@ -31,6 +31,10 @@ const requestInclude = {
 } satisfies Prisma.CdpRequestInclude;
 type Full = Prisma.CdpRequestGetPayload<{ include: typeof requestInclude }>;
 type CdpFull = Full['cdps'][number];
+/** Personas por las que quien actúa puede resolver: ella misma y a quienes reemplaza hoy por una subrogancia. */
+const mineIds = (u: AuthUser) => [u.id, ...(u.acting ?? []).map((a) => a.userId)];
+/** Nombre con que queda en el registro: indica si actuó en lugar de otra persona. */
+const actorName = (u: AuthUser, approverId: string) => (approverId === u.id ? u.fullName : `${u.fullName} (subrogante de ${u.acting?.find((a) => a.userId === approverId)?.fullName ?? 'la jefatura'})`);
 interface RouteItem { stage: 'JEFATURA' | 'SUBDIRECCION'; approverId: string; approverName: string; label: string }
 type Tx = Prisma.TransactionClient;
 
@@ -85,7 +89,7 @@ export class CdpService {
   private async access(r: Full, u: AuthUser) {
     const presupuesto = isPresupuesto(u);
     const requester = r.requesterId === u.id;
-    const routeMember = this.route(r).some((x) => x.approverId === u.id);
+    const routeMember = this.route(r).some((x) => mineIds(u).includes(x.approverId));
     const signer = (await this.prisma.signatureSigner.count({ where: { userId: u.id, request: { document: { case: { cdp: { requestId: r.id } } } } } })) > 0;
     const read = presupuesto || requester || routeMember || signer || isAuditor(u) || r.assigneeId === u.id;
     return { read, presupuesto, requester, routeMember, signer, auditor: isAuditor(u) };
@@ -264,10 +268,10 @@ export class CdpService {
     if (!chain.manager) throw new ConflictException({ code: 'SIN_JEFATURA', message: 'No tiene una jefatura directa registrada. Pida a Gestión de Personas que la registre antes de solicitar.' });
     if (!chain.responsible) throw new ConflictException({ code: 'SIN_RESPONSABLE', message: 'No se encontró al responsable de su centro de responsabilidad (subdirección o Dirección Ejecutiva).' });
     const route: RouteItem[] = chain.responsible.id === chain.manager.id
-      ? [{ stage: 'JEFATURA', approverId: chain.manager.id, approverName: chain.manager.fullName, label: BOTH_LABEL }]
+      ? [{ stage: 'JEFATURA', approverId: chain.manager.id, approverName: personLabel(chain.manager), label: BOTH_LABEL }]
       : [
-        { stage: 'JEFATURA', approverId: chain.manager.id, approverName: chain.manager.fullName, label: STAGE_LABEL.JEFATURA },
-        { stage: 'SUBDIRECCION', approverId: chain.responsible.id, approverName: chain.responsible.fullName, label: STAGE_LABEL.SUBDIRECCION },
+        { stage: 'JEFATURA', approverId: chain.manager.id, approverName: personLabel(chain.manager), label: STAGE_LABEL.JEFATURA },
+        { stage: 'SUBDIRECCION', approverId: chain.responsible.id, approverName: personLabel(chain.responsible), label: STAGE_LABEL.SUBDIRECCION },
       ];
     const f = strict.data;
     const totals = computeTotals(f.items, f.taxExempt);
@@ -319,7 +323,7 @@ export class CdpService {
     if (r.status === 'JEFATURA' || r.status === 'SUBDIRECCION') {
       const idx = this.pendingStage(r, await this.currentHash(r));
       const item = this.route(r)[idx];
-      if (idx >= 0 && item?.approverId === u.id) return { kind: 'approver', index: idx, item };
+      if (idx >= 0 && item && mineIds(u).includes(item.approverId)) return { kind: 'approver', index: idx, item };
     }
     if (r.status === 'PRESUPUESTO' && isPresupuesto(u) && r.requesterId !== u.id) return { kind: 'presupuesto' };
     return null;
@@ -332,8 +336,8 @@ export class CdpService {
     if (r.requesterId === u.id) throw new ConflictException('No puede visar su propia solicitud');
     const hash = (await this.currentHash(r))!;
     await this.prisma.$transaction(async (tx) => {
-      await tx.cdpApproval.create({ data: { requestId: id, version: r.version, stage: actor.item.stage, approverId: u.id, approverName: u.fullName, decision: 'VISADO', substantiveHash: hash } });
-      const after = [...r.approvals, { stage: actor.item.stage, approverId: u.id, decision: 'VISADO', substantiveHash: hash }];
+      await tx.cdpApproval.create({ data: { requestId: id, version: r.version, stage: actor.item.stage, approverId: actor.item.approverId, approverName: actorName(u, actor.item.approverId), decision: 'VISADO', substantiveHash: hash } });
+      const after = [...r.approvals, { stage: actor.item.stage, approverId: actor.item.approverId, decision: 'VISADO', substantiveHash: hash }];
       const route = this.route(r);
       const nextIdx = route.findIndex((x) => !after.some((a) => a.stage === x.stage && a.approverId === x.approverId && a.decision === 'VISADO' && a.substantiveHash === hash));
       const status: CdpStatus = nextIdx === -1 ? 'PRESUPUESTO' : route[nextIdx].stage;
@@ -354,7 +358,7 @@ export class CdpService {
     const capacity = actor.kind === 'approver' ? actor.item.label : 'Analista de Presupuesto';
     const hash = await this.currentHash(r);
     await this.prisma.$transaction(async (tx) => {
-      if (actor.kind === 'approver') await tx.cdpApproval.create({ data: { requestId: id, version: r.version, stage: actor.item.stage, approverId: u.id, approverName: u.fullName, decision: 'DEVUELTO', reason: b.reason, substantiveHash: hash ?? '' } });
+      if (actor.kind === 'approver') await tx.cdpApproval.create({ data: { requestId: id, version: r.version, stage: actor.item.stage, approverId: actor.item.approverId, approverName: actorName(u, actor.item.approverId), decision: 'DEVUELTO', reason: b.reason, substantiveHash: hash ?? '' } });
       const upd = await tx.cdpRequest.update({ where: { id }, data: { status: 'DEVUELTA', returnedFrom: capacity, returnedReason: b.reason, returnedFields: b.fields as unknown as Prisma.InputJsonValue } });
       await this.event(tx, upd, { id: u.id, name: u.fullName }, capacity, 'DEVUELTA', { reason: b.reason, from: r.status, to: 'DEVUELTA', next: r.requesterName });
       await this.audit.record({ actorId: u.id, action: 'cdp.request.return', entity: 'CdpRequest', entityId: id, diff: { by: capacity } }, tx);
@@ -373,7 +377,7 @@ export class CdpService {
     const capacity = actor.kind === 'approver' ? actor.item.label : 'Analista de Presupuesto';
     const hash = await this.currentHash(r);
     await this.prisma.$transaction(async (tx) => {
-      if (actor.kind === 'approver') await tx.cdpApproval.create({ data: { requestId: id, version: r.version, stage: actor.item.stage, approverId: u.id, approverName: u.fullName, decision: 'RECHAZADO', reason: b.reason, substantiveHash: hash ?? '' } });
+      if (actor.kind === 'approver') await tx.cdpApproval.create({ data: { requestId: id, version: r.version, stage: actor.item.stage, approverId: actor.item.approverId, approverName: actorName(u, actor.item.approverId), decision: 'RECHAZADO', reason: b.reason, substantiveHash: hash ?? '' } });
       const upd = await tx.cdpRequest.update({ where: { id }, data: { status: 'RECHAZADA', closedAt: new Date() } });
       await this.event(tx, upd, { id: u.id, name: u.fullName }, capacity, 'RECHAZADA', { reason: b.reason, from: r.status, to: 'RECHAZADA' });
       await this.audit.record({ actorId: u.id, action: 'cdp.request.reject', entity: 'CdpRequest', entityId: id, diff: { by: capacity } }, tx);
@@ -751,7 +755,7 @@ export class CdpService {
     for (const r of rows) {
       const full = await this.load(r.id);
       const i = this.pendingStage(full, await this.currentHash(full));
-      if (i >= 0 && this.route(full)[i]?.approverId === u.id) out.push(this.summary(r));
+      if (i >= 0 && mineIds(u).includes(this.route(full)[i]?.approverId)) out.push(this.summary(r));
     }
     return out;
   }

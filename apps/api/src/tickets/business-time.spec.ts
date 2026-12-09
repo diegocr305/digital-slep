@@ -16,7 +16,9 @@ describe('suma de minutos hábiles', () => {
     expect(iso(addBusinessMinutes(at('2026-12-07T18:30:00'), 60, cal()))).toBe('2026-12-08T08:00');
   });
   it('salta el fin de semana', () => {
-    expect(iso(addBusinessMinutes(at('2026-12-11T18:30:00'), 60, cal()))).toBe('2026-12-14T08:00');
+    // El horario por defecto cierra el viernes a las 18:00: a las 18:30 ya no corre el plazo hasta el lunes 07:30.
+    expect(iso(addBusinessMinutes(at('2026-12-11T18:30:00'), 60, cal()))).toBe('2026-12-14T08:30');
+    expect(iso(addBusinessMinutes(at('2026-12-10T18:30:00'), 60, cal()))).toBe('2026-12-11T08:00'); // el jueves sigue hasta las 19:00
   });
   it('usa el horario propio de cada día (viernes hasta las 18:00)', () => {
     expect(iso(addBusinessMinutes(at('2026-12-11T17:30:00'), 60, friday18()))).toBe('2026-12-14T08:00');

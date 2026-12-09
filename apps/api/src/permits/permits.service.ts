@@ -12,7 +12,7 @@ import { loadEnv } from '../config/env';
 import { SIGNER_ROLE_LABEL, SigningContext, assertFesAllowed, authMethodLabel, declarationFor, isTestAuth, maskRun } from '../documents/signature-common';
 import { appendSignatureRecord } from '../documents/signature-record.pdf';
 import { buildVerification, formatVerificationCode, generateVerificationCode } from '../documents/verification';
-import { HierarchyService } from '../org/hierarchy';
+import { HierarchyService, personLabel } from '../org/hierarchy';
 import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
@@ -21,6 +21,8 @@ import { PERMIT_TEMPLATE, renderPermit } from './permit.pdf';
 
 type Tx = Prisma.TransactionClient;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
+/** Personas por las que quien actúa puede resolver: ella misma y a quienes reemplaza hoy por una subrogancia. */
+const mineIds = (u: AuthUser) => [u.id, ...(u.acting ?? []).map((a) => a.userId)];
 const santiagoToday = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 /** Estado de la solicitud mientras espera la firma de cada calidad. */
 const WAITING: Record<string, PermitStatus> = { SOLICITANTE: 'PENDIENTE_SOLICITANTE', JEFATURA: 'PENDIENTE_JEFATURA', RESPONSABLE: 'PENDIENTE_RESPONSABLE', GDP: 'PENDIENTE_GDP' };
@@ -108,8 +110,8 @@ export class PermitsService {
 
     const signersPlan = [
       { role: 'SOLICITANTE', userId: actor.id, run: user.run, name: user.fullName },
-      { role: 'JEFATURA', userId: chain.manager.id, run: chain.manager.run, name: chain.manager.fullName },
-      ...(chain.responsible.id !== chain.manager.id ? [{ role: 'RESPONSABLE', userId: chain.responsible.id, run: chain.responsible.run, name: chain.responsible.fullName }] : []),
+      { role: 'JEFATURA', userId: chain.manager.id, run: chain.manager.run, name: personLabel(chain.manager) },
+      ...(chain.responsible.id !== chain.manager.id ? [{ role: 'RESPONSABLE', userId: chain.responsible.id, run: chain.responsible.run, name: personLabel(chain.responsible) }] : []),
       { role: 'GDP', userId: null as string | null, run: '', name: 'Gestión de Personas' },
     ];
     const reason = 'reason' in input ? input.reason : undefined;
@@ -224,10 +226,10 @@ export class PermitsService {
     return this.signersOf(l).find((s) => s.status === 'PENDIENTE') ?? null;
   }
   private canActAs(s: { role: string; userId: string | null } | null, u: AuthUser) {
-    return !!s && (s.userId === u.id || (s.role === 'GDP' && u.roles.includes('GESTION_PERSONAS')));
+    return !!s && (mineIds(u).includes(s.userId ?? '') || (s.role === 'GDP' && u.roles.includes('GESTION_PERSONAS')));
   }
   private canRead(l: LeaveFull, u: AuthUser) {
-    return l.requesterId === u.id || isGdp(u) || u.roles.includes('AUDITOR') || this.signersOf(l).some((s) => s.userId === u.id);
+    return l.requesterId === u.id || isGdp(u) || u.roles.includes('AUDITOR') || this.signersOf(l).some((s) => mineIds(u).includes(s.userId ?? ''));
   }
 
   private view(l: LeaveFull, u: AuthUser) {
@@ -265,7 +267,7 @@ export class PermitsService {
     const signers = await this.prisma.signatureSigner.findMany({
       where: {
         status: 'PENDIENTE',
-        OR: [{ userId: user.id }, ...(user.roles.includes('GESTION_PERSONAS') ? [{ role: 'GDP' }] : [])],
+        OR: [{ userId: { in: mineIds(user) } }, ...(user.roles.includes('GESTION_PERSONAS') ? [{ role: 'GDP' }] : [])],
         request: { provider: 'FES', document: { case: { leave: { status: { in: Object.values(WAITING) } } } } },
       },
       include: { request: { include: { document: { include: { case: { include: { leave: { include: leaveInclude } } } } } } } },
@@ -334,6 +336,8 @@ export class PermitsService {
         status: 'FIRMADO', signedAt: now, documentSha256: doc.originalSha256, authMethod: ctx.authMethod, authAt: ctx.authAt, ip: ctx.ip,
         userAgent: ctx.userAgent?.slice(0, 300), declaration: declarationFor(ctx.provider),
         ...(next.role === 'GDP' ? { userId: user.id, signerRun: user.run, signerName: user.fullName } : {}),
+        // Quien firma en lugar de una persona ausente queda registrado como subrogante.
+        ...(next.userId && next.userId !== user.id ? { userId: user.id, signerRun: user.run, signerName: `${user.fullName} (subrogante de ${user.acting?.find((a) => a.userId === next.userId)?.fullName ?? next.signerName})` } : {}),
       },
     });
     if (upd.count !== 1) throw new ConflictException('Esta firma ya fue registrada');
