@@ -1,4 +1,5 @@
 import type { RoleName } from './enums';
+import { LEGAL_MODULE_LABEL } from './legal';
 
 /**
  * Catálogo de módulos de la plataforma. Vive en código: cada módulo declara su opción de menú y quién entra por defecto.
@@ -32,6 +33,8 @@ const GDP: RoleName[] = ['GESTION_PERSONAS', 'ADMIN_PLATAFORMA'];
 /** Área de Presupuesto: emite los CDP y administra el módulo. */
 const PRESUPUESTO: RoleName[] = ['PRESUPUESTO', 'ADMIN_PLATAFORMA'];
 
+/** Administración de Jurídica: ve todos los expedientes, arma el equipo y habilita los submódulos. */
+const JURIDICA_ADMIN: RoleName[] = ['JURIDICA_ADMIN', 'ADMIN_PLATAFORMA'];
 export const MODULES: ModuleDef[] = [
   { code: 'inicio', name: 'Inicio', description: 'Portada con accesos rápidos', section: 'Trabajo diario', icon: 'home', to: '/inicio', managed: false, restricted: true, schools: true },
   { code: 'permisos', name: 'Permisos y feriados', description: 'Solicitudes de feriado legal, permisos administrativos y compensatorios', section: 'Trabajo diario', icon: 'event', to: '/permisos', quick: true, managed: false },
@@ -40,6 +43,10 @@ export const MODULES: ModuleDef[] = [
   { code: 'mesa_ayuda', name: 'Mesa de ayuda', description: 'Solicitudes y tickets a las áreas del Servicio', section: 'Trabajo diario', icon: 'support', to: '/mesa-ayuda', quick: true, managed: true, schools: true },
   { code: 'establecimiento', name: 'Mi establecimiento', description: 'Tus datos de contacto y la ficha de tu establecimiento', section: 'Trabajo diario', icon: 'people', to: '/establecimiento', quick: true, roles: ['ESTABLECIMIENTO'], managed: true, schools: true },
   { code: 'subrogancias', name: 'Subrogancias', description: 'Quién reemplaza a una jefatura mientras está ausente, o a quién pasan sus solicitudes', section: 'Trabajo diario', icon: 'swap', to: '/subrogancias', roles: ['JEFATURA', 'SUBDIRECTOR', 'DIRECTOR_EJECUTIVO', ...GDP], managed: true },
+  { code: 'juridica_sumarios', name: LEGAL_MODULE_LABEL.juridica_sumarios, description: 'Expedientes reservados: citaciones, actas, plazos en días hábiles y entrega del expediente', section: 'Jurídica', icon: 'assignment', to: '/juridica/sumarios', quick: true, roles: JURIDICA_ADMIN, managed: true },
+  { code: 'juridica_recursos', name: LEGAL_MODULE_LABEL.juridica_recursos, description: 'Recepción, plazos, respuesta y documentos de descargos y recursos administrativos', section: 'Jurídica', icon: 'folder', to: '/juridica/recursos', quick: true, roles: JURIDICA_ADMIN, managed: true },
+  { code: 'juridica_judicial', name: LEGAL_MODULE_LABEL.juridica_judicial, description: 'Escritos y oficios para causas judiciales, con versiones y plazos', section: 'Jurídica', icon: 'folder', to: '/juridica/judicial', roles: JURIDICA_ADMIN, managed: true },
+  { code: 'juridica_admin', name: 'Administrar Jurídica', description: 'Equipo, submódulos habilitados por persona y plantillas de documentos', section: 'Jurídica', icon: 'settings', to: '/juridica/administrar', roles: JURIDICA_ADMIN, managed: true },
   { code: 'activos', name: 'Activos', description: 'Inventario de equipos', section: 'Equipamiento TI', icon: 'laptop', to: '/equipamiento/activos', quick: true, roles: READ_ALL, managed: true },
   { code: 'devoluciones', name: 'Devoluciones', description: 'Revisión técnica de equipos devueltos', section: 'Equipamiento TI', icon: 'swap', to: '/equipamiento/devoluciones', quick: true, roles: TI, managed: false },
   { code: 'recuperacion', name: 'Equipos por recuperar', description: 'Equipos en poder de personas desvinculadas', section: 'Equipamiento TI', icon: 'laptop', to: '/equipamiento/recuperacion', roles: [...TI, 'GESTION_PERSONAS'], managed: true },

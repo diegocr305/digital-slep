@@ -52,6 +52,7 @@ model User {
   schoolStaff            SchoolStaff?          @relation("SchoolStaffUser")
   subrogationsAbsent     Subrogation[]         @relation("SubrogationAbsent")
   subrogationsSubstitute Subrogation[]         @relation("SubrogationSubstitute")
+  legalAccess            LegalAccess[]
   instrumentGrants       InstrumentGrant[]     @relation("GrantUser")
   adpRecords             AdpRecord[]           @relation("AdpRecordAuthor")
   ticketAgents           TicketAgent[]         @relation("TicketAgentUser")
@@ -565,6 +566,211 @@ model Subrogation {
   @@index([substituteId])
 }
 
+// ---------- Jurídica: sumarios, descargos, recursos administrativos y procesos judiciales ----------
+/// Expediente jurídico. Es reservado por defecto: solo lo ve quien tiene una calidad asignada o administra Jurídica.
+model LegalCase {
+  id          String          @id @default(uuid()) @db.Uuid
+  /// SUM-2026-001. Correlativo por tipo y año.
+  code        String          @unique
+  /// SUMARIO | INVESTIGACION_SUMARIA | DESCARGOS | RECURSO | JUDICIAL
+  type        String
+  /// P01 | P02 (solo sumarios e investigaciones sumarias)
+  regime      String?
+  title       String
+  /// Hechos o materia. Reservada.
+  subject     String?
+  stage       String
+  rexNumber   String?
+  rexDate     DateTime?       @db.Date
+  /// Referencia en otro sistema (por ejemplo, ZeCeroPapel).
+  externalRef String?
+  reserved    Boolean         @default(true)
+  openedAt    DateTime        @db.Date
+  closedAt    DateTime?
+  closeNote   String?
+  /// Próximo folio del expediente (foliación provisoria: una fojas por página).
+  folioNext   Int             @default(1)
+  createdById String          @db.Uuid
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  access      LegalAccess[]
+  parties     LegalParty[]
+  hearings    LegalHearing[]
+  deadlines   LegalDeadline[]
+  events      LegalEvent[]
+  documents   LegalDocument[]
+  files       LegalFile[]
+
+  @@index([type, stage])
+  @@index([closedAt])
+}
+
+/// Calidad con que una persona interviene en un expediente (fiscal, actuario...). Con `toAt` termina su acceso y queda el historial.
+model LegalAccess {
+  id          String    @id @default(uuid()) @db.Uuid
+  caseId      String    @db.Uuid
+  userId      String    @db.Uuid
+  /// FISCAL | INVESTIGADOR | ABOGADO | ACTUARIO | COLABORADOR | LECTOR
+  role        String
+  fromAt      DateTime  @default(now())
+  toAt        DateTime?
+  grantedById String    @db.Uuid
+  note        String?
+  case        LegalCase @relation(fields: [caseId], references: [id])
+  user        User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, toAt])
+  @@index([caseId, role])
+}
+
+/// Persona que participa en el expediente. No es necesariamente usuaria de la plataforma.
+model LegalParty {
+  id        String    @id @default(uuid()) @db.Uuid
+  caseId    String    @db.Uuid
+  kind      String
+  fullName  String
+  run       String?
+  position  String?
+  email     String?
+  phone     String?
+  userId    String?   @db.Uuid
+  note      String?
+  createdAt DateTime  @default(now())
+  case      LegalCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId])
+}
+
+/// Citación o diligencia con su fecha. Cada cambio queda en la bitácora con su razón.
+model LegalHearing {
+  id          String    @id @default(uuid()) @db.Uuid
+  caseId      String    @db.Uuid
+  partyId     String?   @db.Uuid
+  kind        String
+  modality    String
+  scheduledAt DateTime
+  place       String?
+  status      String    @default("PROGRAMADA")
+  note        String?
+  createdById String    @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  case        LegalCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, scheduledAt])
+  @@index([scheduledAt])
+}
+
+/// Plazo en días hábiles. Se amplía con razón (queda la fecha original) y se da por cumplido con un hito.
+model LegalDeadline {
+  id              String    @id @default(uuid()) @db.Uuid
+  caseId          String    @db.Uuid
+  code            String
+  label           String
+  startDate       DateTime  @db.Date
+  days            Int?
+  dueDate         DateTime  @db.Date
+  originalDueDate DateTime  @db.Date
+  /// VIGENTE | CUMPLIDO | CANCELADO
+  status          String    @default("VIGENTE")
+  provisional     Boolean   @default(false)
+  note            String?
+  doneAt          DateTime? @db.Date
+  createdAt       DateTime  @default(now())
+  case            LegalCase @relation(fields: [caseId], references: [id])
+
+  @@index([status, dueDate])
+  @@index([caseId])
+}
+
+/// Bitácora cronológica del expediente. Solo se agrega.
+model LegalEvent {
+  id        String    @id @default(uuid()) @db.Uuid
+  caseId    String    @db.Uuid
+  at        DateTime  @default(now())
+  actorId   String?   @db.Uuid
+  actorName String
+  kind      String
+  body      String
+  data      Json?
+  case      LegalCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, at])
+}
+
+/// Plantilla de documento con variables {{asi}}. Cada edición sube la versión; los documentos ya generados no cambian.
+model LegalTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  folder      String?
+  /// Tipos de expediente donde se ofrece.
+  types       String[]
+  body        String
+  version     Int      @default(1)
+  active      Boolean  @default(true)
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
+}
+
+model LegalDocument {
+  id              String                 @id @default(uuid()) @db.Uuid
+  caseId          String                 @db.Uuid
+  templateCode    String?
+  templateVersion Int?
+  title           String
+  /// BORRADOR | FINAL (la última versión)
+  status          String                 @default("BORRADOR")
+  currentVersion  Int                    @default(1)
+  createdById     String                 @db.Uuid
+  createdAt       DateTime               @default(now())
+  case            LegalCase              @relation(fields: [caseId], references: [id])
+  versions        LegalDocumentVersion[]
+
+  @@index([caseId])
+}
+
+/// Una versión del documento. Las finales no se editan: una corrección crea una versión nueva.
+model LegalDocumentVersion {
+  id          String        @id @default(uuid()) @db.Uuid
+  documentId  String        @db.Uuid
+  version     Int
+  content     String
+  status      String        @default("BORRADOR")
+  reason      String?
+  createdById String        @db.Uuid
+  createdAt   DateTime      @default(now())
+  sha256      String?
+  pdfKey      String?
+  folioFrom   Int?
+  folioTo     Int?
+  document    LegalDocument @relation(fields: [documentId], references: [id])
+
+  @@unique([documentId, version])
+}
+
+/// Archivo del expediente (escrito, antecedente, descargos recibidos...).
+model LegalFile {
+  id           String       @id @default(uuid()) @db.Uuid
+  caseId       String       @db.Uuid
+  evidenceId   String       @db.Uuid
+  title        String
+  kind         String       @default("ANTECEDENTE")
+  folioFrom    Int?
+  folioTo      Int?
+  uploadedById String       @db.Uuid
+  createdAt    DateTime     @default(now())
+  case         LegalCase    @relation(fields: [caseId], references: [id])
+  evidence     EvidenceFile @relation(fields: [evidenceId], references: [id])
+
+  @@index([caseId])
+}
+
+model LegalCounter {
+  key  String @id
+  last Int    @default(0)
+}
+
 /// Director o directora de un establecimiento, con vigencia. El vigente tiene endedAt nulo.
 model SchoolDirector {
   id        String    @id @default(uuid()) @db.Uuid
@@ -654,6 +860,7 @@ model EvidenceFile {
   createdAt         DateTime           @default(now())
   records           AdpRecord[]
   monitoringReports MonitoringReport[]
+  legalFiles        LegalFile[]
 }
 
 /// Registro inmutable de ADP EE. El vigente es el Ãºltimo por convenio, aÃ±o, tipo y medio.

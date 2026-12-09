@@ -28,6 +28,9 @@ import { GrantsPage } from '../features/planning/GrantsPage';
 import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/planning/PlanningHome';
 import { SchoolHome, SchoolPortalPage } from '../features/tickets/SchoolPortalPage';
 import { SubrogationPage } from '../features/subrogation/SubrogationPage';
+import { LegalAdminPage } from '../features/legal/LegalAdminPage';
+import { LegalCasePage } from '../features/legal/LegalCasePage';
+import { LegalListPage } from '../features/legal/LegalListPage';
 import { SchoolsPage } from '../features/planning/SchoolsPage';
 import { OrgChartPage } from '../features/org/OrgChartPage';
 import { CdpDetailPage } from '../features/presupuesto/CdpDetailPage';
@@ -119,6 +122,11 @@ export function App() {
               <Route index element={<Navigate to="/inicio" replace />} />
               <Route path="/inicio" element={<Home />} />
               <Route path="/subrogancias" element={<SubrogationPage />} />
+              <Route path="/juridica/sumarios" element={<LegalListPage module="juridica_sumarios" />} />
+              <Route path="/juridica/recursos" element={<LegalListPage module="juridica_recursos" />} />
+              <Route path="/juridica/judicial" element={<LegalListPage module="juridica_judicial" />} />
+              <Route path="/juridica/expedientes/:id" element={<LegalCasePage />} />
+              <Route path="/juridica/administrar" element={<LegalAdminPage />} />
               <Route path="/establecimiento" element={<RequireRole roles={['ESTABLECIMIENTO']}><SchoolPortalPage /></RequireRole>} />
               <Route path="/pendientes" element={<PendingPage />} />
               <Route path="/equipamiento" element={<Navigate to="/equipamiento/movimientos" replace />} />

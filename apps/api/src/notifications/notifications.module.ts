@@ -6,6 +6,8 @@ import { RecoveryService } from '../assets/recovery.service';
 import { AuthUser, CurrentUser } from '../auth/auth';
 import { ModuleAccessService, RequireModule } from '../catalog/modules.module';
 import { actingFor } from '../org/subrogation';
+import { LegalModule } from '../legal/legal.module';
+import { LegalService } from '../legal/legal.service';
 import { PermitsModule } from '../permits/permits.module';
 import { PermitsService } from '../permits/permits.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,7 +31,7 @@ export class PendingService {
   constructor(
     private readonly prisma: PrismaService, private readonly modules: ModuleAccessService, private readonly permits: PermitsService,
     private readonly attendance: AttendanceService, private readonly tickets: TicketsService, private readonly recovery: RecoveryService,
-    private readonly notify: NotifyService, private readonly monitoring: MonitoringService, private readonly cdp: CdpService,
+    private readonly notify: NotifyService, private readonly monitoring: MonitoringService, private readonly cdp: CdpService, private readonly legal: LegalService,
   ) {}
 
   /** Cada fuente se calcula por separado: si una falla, las demás se informan igual. */
@@ -85,6 +87,10 @@ export class PendingService {
       if (c.returned.length) items.push({ code: 'cdp_devueltas', label: 'Solicitudes de CDP devueltas para corregir', count: c.returned.length, to: c.returned[0].to, entries: c.returned.slice(0, 10) });
       if (c.tray.length && (await can('cdp_bandeja'))) items.push({ code: 'cdp_revisar', label: 'Solicitudes de CDP por revisar en Presupuesto', count: c.tray.length, to: c.tray[0].to, entries: c.tray.slice(0, 10) });
     }
+    // Jurídica: plazos por vencer o vencidos y diligencias de hoy y mañana, solo de los expedientes en que interviene.
+    const j = await this.safe('juridica', () => this.legal.pendingFor(u), { deadlines: [], hearings: [] });
+    if (j.deadlines.length) items.push({ code: 'juridica_plazos', label: 'Plazos de expedientes jurídicos por vencer o vencidos', count: j.deadlines.length, to: j.deadlines[0].to, entries: j.deadlines.slice(0, 10) });
+    if (j.hearings.length) items.push({ code: 'juridica_diligencias', label: 'Diligencias de hoy y mañana en expedientes jurídicos', count: j.hearings.length, to: j.hearings[0].to, entries: j.hearings.slice(0, 10) });
     return { total: items.reduce((n, i) => n + i.count, 0), items };
   }
 
@@ -240,5 +246,5 @@ export class MailPreviewController {
   }
 }
 
-@Module({ imports: [PermitsModule, AttendanceModule, TicketsModule, MonitoringModule, CdpModule], controllers: [PendingController, MailPreviewController], providers: [PendingService], exports: [PendingService] })
+@Module({ imports: [PermitsModule, AttendanceModule, TicketsModule, MonitoringModule, CdpModule, LegalModule], controllers: [PendingController, MailPreviewController], providers: [PendingService], exports: [PendingService] })
 export class NotificationsModule {}
