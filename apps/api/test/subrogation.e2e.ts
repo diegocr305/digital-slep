@@ -95,7 +95,7 @@ describe('solicitudes nuevas durante la subrogancia', () => {
     const created = await create(SOL, paBody());
     expect(created.status).toBe(201);
     const id = created.body.id;
-    expect(created.body.signers[1]).toMatchObject({ role: 'JEFATURA', name: 'Colega Jefatura (subrogante de Jefe Unidad)' });
+    expect(created.body.signers[1]).toMatchObject({ role: 'JEFATURA', name: 'Colega Jefatura (S)' });
     const sha = created.body.document.sha256;
     expect((await sign(SOL, id, sha)).body.status).toBe('PENDIENTE_JEFATURA');
     expect((await http().get('/api/v1/permits/inbox').set(as(COLEGA))).body.map((x: { id: string }) => x.id)).toEqual([id]);
@@ -110,7 +110,7 @@ describe('solicitudes nuevas durante la subrogancia', () => {
     expect(c.responsible.run).toBe(SUB);
     const created = await create(SOL, paBody());
     expect(created.body.signers.map((s: { role: string }) => s.role)).toEqual(['SOLICITANTE', 'JEFATURA', 'GDP']);
-    expect(created.body.signers[1].name).toBe('Subdirectora Area (subrogante de Jefe Unidad)');
+    expect(created.body.signers[1].name).toBe('Subdirectora Area (S)');
   });
   it('si el subrogante también está ausente, actúa quien lo reemplaza a él', async () => {
     expect((await subro(GDP)).status).toBe(200);
@@ -153,7 +153,7 @@ describe('solicitudes que ya estaban en curso', () => {
     expect((await sign(OTRO, id, sha)).status).toBe(404);
     const signed = await sign(COLEGA, id, sha);
     expect(signed.body.status).toBe('PENDIENTE_RESPONSABLE');
-    expect(signed.body.signers[1]).toMatchObject({ status: 'FIRMADO', name: 'Colega Jefatura (subrogante de Jefe Unidad)' });
+    expect(signed.body.signers[1]).toMatchObject({ status: 'FIRMADO', name: 'Colega Jefatura (S)' });
     const row = await prisma.signatureSigner.findFirstOrThrow({ where: { role: 'JEFATURA', userId: ID[COLEGA] } });
     expect(row.signerRun).toBe(COLEGA);
   });

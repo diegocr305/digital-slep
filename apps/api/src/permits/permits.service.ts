@@ -337,11 +337,11 @@ export class PermitsService {
         userAgent: ctx.userAgent?.slice(0, 300), declaration: declarationFor(ctx.provider),
         ...(next.role === 'GDP' ? { userId: user.id, signerRun: user.run, signerName: user.fullName } : {}),
         // Quien firma en lugar de una persona ausente queda registrado como subrogante.
-        ...(next.userId && next.userId !== user.id ? { userId: user.id, signerRun: user.run, signerName: `${user.fullName} (subrogante de ${user.acting?.find((a) => a.userId === next.userId)?.fullName ?? next.signerName})` } : {}),
+        ...(next.userId && next.userId !== user.id ? { userId: user.id, signerRun: user.run, signerName: `${user.fullName} (S)` } : {}),
       },
     });
     if (upd.count !== 1) throw new ConflictException('Esta firma ya fue registrada');
-    await this.audit.record({ actorId: user.id, action: 'signature.fes.sign', entity: 'Document', entityId: doc.id, diff: { role: next.role, authMethod: ctx.authMethod }, ip: ctx.ip });
+    await this.audit.record({ actorId: user.id, action: 'signature.fes.sign', entity: 'Document', entityId: doc.id, diff: { role: next.role, authMethod: ctx.authMethod, ...(next.userId && next.userId !== user.id ? { onBehalfOf: next.userId } : {}) }, ip: ctx.ip });
 
     const fresh = await this.load(id);
     const following = this.signersOf(fresh).find((s) => s.status === 'PENDIENTE');

@@ -37,7 +37,7 @@ export interface ApprovalChain {
 
 const person = (n: ChainNode): ChainPerson => ({ id: n.id, run: n.run, fullName: n.fullName, email: n.email, ...(n.subrogating ? { subrogating: n.subrogating } : {}) });
 /** Nombre para documentos y avisos: indica cuando la persona actúa como subrogante. */
-export const personLabel = (p: { fullName: string; subrogating?: { fullName: string } }) => (p.subrogating ? `${p.fullName} (subrogante de ${p.subrogating.fullName})` : p.fullName);
+export const personLabel = (p: { fullName: string; subrogating?: { fullName: string } }) => (p.subrogating ? `${p.fullName} (S)` : p.fullName);
 
 /** Ancestros desde la jefatura del usuario hacia arriba (sin el usuario). Se detiene ante ciclos o MAX_DEPTH. */
 export function ancestors(userId: string, byId: Map<string, ChainNode>, absences?: Map<string, ChainNode | null>): ChainNode[] {

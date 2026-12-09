@@ -13,8 +13,8 @@ Módulo `subrogancias` (`/subrogancias`). Resuelve qué pasa con las solicitudes
 ## Qué cambia en cada flujo
 | Flujo | Solicitudes nuevas | Lo que ya estaba en curso |
 |---|---|---|
-| Permisos y feriados | El firmante de jefatura (o responsable) es el subrogante y el documento dice «Nombre (subrogante de Nombre)». | El subrogante lo ve en su bandeja y lo firma. La firma queda registrada con su nombre y su RUN como subrogante. |
-| Solicitudes de CDP | La ruta de visación nombra al subrogante. | El subrogante visa, devuelve o rechaza. El registro dice «subrogante de». |
+| Permisos y feriados | El firmante de jefatura (o responsable) es el subrogante y el documento dice «Nombre (S)». | El subrogante lo ve en su bandeja y lo firma. La firma queda registrada con su nombre y su RUN como subrogante. |
+| Solicitudes de CDP | La ruta de visación nombra al subrogante. | El subrogante visa, devuelve o rechaza. El registro dice «Nombre (S)». |
 | Asistencia (justificaciones) | No cambia la jefatura directa registrada. | El subrogante ve y autoriza los días del equipo de la jefatura ausente. |
 | Organigrama visual | La cadena de aprobación de la ficha muestra al subrogante. | No aplica. |
 
@@ -34,6 +34,4 @@ Cada vez que alguien actúa por otra persona queda un aviso en el inicio («Est�
 
 ## Decisiones
 - **Documento de respaldo:** queda opcional (decidido).
-
-## Pendiente de decidir
-- Cómo debe figurar la subrogancia en los documentos: «(subrogante de …)», que es lo que hoy se imprime, o «(S)». Sin respuesta todavía.
+- **Fórmula en los documentos:** «Nombre (S)» (decidido). La persona a quien reemplaza consta en la subrogancia registrada y en la bitácora.

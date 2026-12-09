@@ -53,7 +53,7 @@ describe('cadena de aprobación con ausencias', () => {
     expect(ancestors('sol', byId, new Map([['jefe', byId.get('sol')!]])).map((n) => n.id)).toEqual(['sub', 'dir']);
   });
   it('el nombre indica la subrogancia', () => {
-    expect(personLabel({ fullName: 'Ana', subrogating: { fullName: 'Luis' } })).toBe('Ana (subrogante de Luis)');
+    expect(personLabel({ fullName: 'Ana', subrogating: { fullName: 'Luis' } })).toBe('Ana (S)');
     expect(personLabel({ fullName: 'Ana' })).toBe('Ana');
   });
 });

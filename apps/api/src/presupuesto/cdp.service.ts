@@ -34,7 +34,7 @@ type CdpFull = Full['cdps'][number];
 /** Personas por las que quien actúa puede resolver: ella misma y a quienes reemplaza hoy por una subrogancia. */
 const mineIds = (u: AuthUser) => [u.id, ...(u.acting ?? []).map((a) => a.userId)];
 /** Nombre con que queda en el registro: indica si actuó en lugar de otra persona. */
-const actorName = (u: AuthUser, approverId: string) => (approverId === u.id ? u.fullName : `${u.fullName} (subrogante de ${u.acting?.find((a) => a.userId === approverId)?.fullName ?? 'la jefatura'})`);
+const actorName = (u: AuthUser, approverId: string) => (approverId === u.id ? u.fullName : `${u.fullName} (S)`);
 interface RouteItem { stage: 'JEFATURA' | 'SUBDIRECCION'; approverId: string; approverName: string; label: string }
 type Tx = Prisma.TransactionClient;
 

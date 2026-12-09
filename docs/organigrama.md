@@ -41,7 +41,7 @@ Calidad (`node tools/etl/org-integrity.cjs <carpeta>`):
 
 ### Subrogancias
 - La persona subrogante **hereda temporalmente** las aprobaciones de la titular, con **desde/hasta**, motivo (feriado, licencia, comisión, vacancia) y alcance (todas las funciones o solo permisos).
-- Al firmar, el documento deja constancia: **"firma como subrogante de X"**, en la constancia y en el PDF.
+- Al firmar, el documento deja constancia: **"Nombre (S)"**, en la constancia y en el PDF.
 - **Detección automática:** si una jefatura tiene feriado o licencia aprobado en la plataforma (o aparece en el libro de asistencia), el sistema propone a su subrogante, o alerta si no hay nadie que pueda aprobar.
 - Nunca puede quedar una cadena sin persona activa que apruebe.
 
