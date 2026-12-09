@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
 import { Alert, Button, Card, Column, DataTable } from '../../components/ui';
+import { TemplateButton } from '../../components/TemplateButton';
 import { ApiError, errorMessage, uploadFiles } from '../../lib/api';
+import type { CsvTemplate } from '../../lib/csvTemplate';
 
 type Severity = 'error' | 'warning' | 'info';
 export interface EtlResult<R> {
@@ -16,9 +18,9 @@ const SEVERITY: Record<Severity, string> = { error: 'Errores (impiden importar)'
  * Carga de un archivo con vista previa: primero simula (dryRun), muestra el resumen, los hallazgos por gravedad y el detalle,
  * y recién después permite importar. Sin errores no hay bloqueo; las advertencias se revisan antes de confirmar.
  */
-export function EtlUpload<R>({ endpoint, accept, label, hint, columns, rowKey, summaryText, confirmText, invalidate = [] }: {
+export function EtlUpload<R>({ endpoint, accept, label, hint, columns, rowKey, summaryText, confirmText, invalidate = [], template }: {
   endpoint: string; accept: string; label: string; hint: ReactNode; columns: Column<R>[]; rowKey: (r: R) => string;
-  summaryText: (s: EtlResult<R>['summary']) => string; confirmText: string; invalidate?: string[][];
+  summaryText: (s: EtlResult<R>['summary']) => string; confirmText: string; invalidate?: string[][]; template?: CsvTemplate;
 }) {
   const qc = useQueryClient();
   const [file, setFile] = useState<File | undefined>();
@@ -46,6 +48,7 @@ export function EtlUpload<R>({ endpoint, accept, label, hint, columns, rowKey, s
         <input id="etl-file" type="file" accept={accept} className="min-h-[var(--target-min)] w-full text-sm" onChange={(e) => { setResult(null); setFile(e.target.files?.[0]); }} />
         <p className="mt-1 text-sm text-[var(--color-muted)]">{hint}</p>
         <div className="mt-3 flex flex-wrap gap-2">
+          {template && <TemplateButton template={template} />}
           <Button type="button" disabled={run.isPending} onClick={() => go(true)}>Vista previa</Button>
           {result?.dryRun && s && s.errors === 0 && <Button type="button" disabled={run.isPending} onClick={() => go(false)}>Importar</Button>}
         </div>

@@ -72,7 +72,34 @@ describe('alta del personal de establecimientos', () => {
     expect(list).toHaveLength(2);
     expect(list[0]).toMatchObject({ school: 'Escuela Reino de Suecia', rbd: '1511' });
   });
-  it('rechaza RUN inválido, RBD inexistente y a quien ya es funcionario/a', async () => {
+  it('acepta la planilla del directorio de establecimientos, con el subrogante y celulares con formatos distintos', async () => {
+    const dirRun = (n: number) => `${n}-${computeRunDv(n)}`;
+    const [D1, D2, D3, D4] = [dirRun(66100001), dirRun(66100002), dirRun(66100003), dirRun(66100004)];
+    const csv = [
+      'N°,RBD,Establecimiento,Director,RUT,Email Institucional,Celular,Dirección',
+      `1,1511,Escuela Reino de Suecia ,   Daniela  Directora ,${D1},daniela@slepvalparaiso.cl, 988284377,"AVDA. LIBERTAD S/N, PLAYA ANCHA"`,
+      `1,1511,Escuela Reino de Suecia,Sergio Subrogante,${D2},sergio@slepvalparaiso.cl,,SUBROGANTE`,
+      `2,1512,Escuela Otra,Dora Directora,${D3},dora@slepvalparaiso.cl,958694954                        989960808,CALLE 1`,
+      `3,1512,Escuela Otra,Dora Directora,${D3},dora@slepvalparaiso.cl,95016005,CALLE 1`,
+      `4,9999,Escuela Que No Existe,Diego Directivo,${D4},diego@slepvalparaiso.cl,569 51968275,CALLE 2`,
+    ].join('\n');
+    const prev = await post(ADMIN, '/ticket-admin/school-staff/import', { csv, apply: false });
+    expect(prev.status).toBe(200);
+    expect(prev.body.counts).toMatchObject({ creada: 3, error: 2 });
+    const msgs = prev.body.rows.map((r: { message?: string }) => r.message ?? '').join(' | ');
+    expect(msgs).toMatch(/El RUN ya está en la línea/);
+    expect(msgs).toMatch(/No existe el establecimiento con RBD 9999/);
+    expect(msgs).toMatch(/trae dos celulares/);
+    const ok = await post(ADMIN, '/ticket-admin/school-staff/import', { csv, apply: true });
+    expect(ok.body.counts).toMatchObject({ creada: 3, error: 2 });
+    const staff = await prisma.schoolStaff.findMany({ include: { user: true, school: true }, orderBy: { user: { run: 'asc' } } });
+    expect(staff.map((s) => [s.user.fullName, s.school.rbd, s.roleLabel, s.phone])).toEqual([
+      ['Daniela Directora', '1511', 'Director/a', '988284377'],
+      ['Sergio Subrogante', '1511', 'Director/a subrogante', null],
+      ['Dora Directora', '1512', 'Director/a', '958694954'],
+    ]);
+    expect(staff.every((s) => s.user.active)).toBe(true);
+  });  it('rechaza RUN inválido, RBD inexistente y a quien ya es funcionario/a', async () => {
     const r = await post(ADMIN, '/ticket-admin/school-staff/import', {
       csv: CSV([`12345678-0;Mala Persona;;1511;Otro;`, `${DIR};Daniela Directora;;9999;Director/a;`, `${FUNC};Funcionaria Interna;;1511;Otro;`, `${DOC};Diego Docente;correo-malo;1511;Docente;`]), apply: true,
     });

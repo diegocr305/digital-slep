@@ -41,6 +41,10 @@ export function planDirectorio(csv: string): DirectorioPlan {
     if (!name) { add('warning', 'ESTABLECIMIENTO_SIN_NOMBRE', 'Fila sin nombre de establecimiento: omitida.', ref); continue; }
     const run = get(r.cells, c.run);
     const dirName = get(r.cells, c.dir);
+    if (/^subrogante/i.test(get(r.cells, c.addr))) {
+      add('info', 'DIRECTOR_SUBROGANTE', `${name}: ${dirName || 'sin nombre'} figura como director/a subrogante. El directorio guarda un titular por establecimiento: habilite a la persona subrogante con esta misma planilla en Mesa de ayuda, Administrar, Establecimientos.`, ref);
+      continue;
+    }
     if (schools.has(rbd)) {
       const first = schools.get(rbd)!;
       const same = slugName(first.name) === slugName(name) && slugName(directors.get(rbd)?.name ?? '') === slugName(dirName);

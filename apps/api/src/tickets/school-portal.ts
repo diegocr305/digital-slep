@@ -7,6 +7,7 @@ import { AuthUser, CurrentUser } from '../auth/auth';
 import { RequireModule } from '../catalog/modules.module';
 import { parse } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { firstMobile } from '../common/phone';
 import { parseCsv } from '../users/csv';
 
 /** Cargos que se ofrecen al identificarse. Es una lista de apoyo: el campo acepta otro texto breve. */
@@ -122,46 +123,62 @@ export class SchoolPortalService {
     return { status: !user || !staff ? 'creada' : changed ? 'actualizada' : 'sin_cambios', userId };
   }
 
-  /** Carga por CSV (run;nombre;correo;rbd;cargo;telefono). Con apply=false solo revisa. */
+  /**
+   * Carga por planilla. Acepta el formato del directorio de establecimientos (N°, RBD, Establecimiento, Director, RUT, Email Institucional, Celular, Dirección),
+   * donde la fila con «SUBROGANTE» en Dirección es el director subrogante, y el formato simple run;nombre;correo;rbd;cargo;telefono.
+   * Con apply=false solo revisa.
+   */
   async importStaff(actor: AuthUser, raw: unknown) {
     const b = parse(z.object({ csv: z.string().min(5).max(500_000), apply: z.boolean().default(false) }), raw);
     const { header, rows } = parseCsv(b.csv);
-    const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-    const col = (names: string[]) => header.findIndex((h) => names.includes(norm(h)));
-    const idx = { run: col(['run', 'rut']), name: col(['nombre', 'nombre completo']), email: col(['correo', 'email']), rbd: col(['rbd']), role: col(['cargo']), phone: col(['telefono', 'fono']) };
-    if (idx.run < 0 || idx.name < 0 || idx.rbd < 0) throw new BadRequestException('El archivo necesita al menos las columnas run, nombre y rbd (opcionales: correo, cargo, telefono)');
-    const out: { line: number; run: string; status: string; message?: string }[] = [];
-    const ok: StaffInput[] = [];
+    const col = (names: string[]) => header.findIndex((h) => names.includes(h));
+    const idx = {
+      run: col(['run', 'rut']), name: col(['nombre', 'nombre completo', 'director', 'director/a']), email: col(['correo', 'email', 'email institucional', 'correo institucional', 'correo electronico']),
+      rbd: col(['rbd']), role: col(['cargo']), phone: col(['telefono', 'fono', 'celular']), addr: col(['direccion']),
+    };
+    if (idx.run < 0 || idx.name < 0 || idx.rbd < 0) throw new BadRequestException('La planilla necesita las columnas RBD, RUT (o RUN) y el nombre (Director o Nombre). Opcionales: Email Institucional, Celular, Cargo. Descargue la planilla de ejemplo.');
+    const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
+    const out: { line: number; run: string; name: string; rbd: string; status: string; message?: string }[] = [];
+    const ok: (StaffInput & { line: number })[] = [];
+    const seen = new Map<string, number>();
     for (const r of rows.slice(0, 2000)) {
-      const get = (i: number) => (i >= 0 ? (r.cells[i] ?? '').trim() : '');
+      const get = (i: number) => (i >= 0 ? clean(r.cells[i] ?? '') : '');
       if (!r.cells.some((c) => c.trim())) continue;
       const run = get(idx.run);
-      if (!isValidRun(run)) { out.push({ line: r.line, run, status: 'error', message: 'RUN inválido' }); continue; }
-      const email = get(idx.email).toLowerCase();
       const fullName = get(idx.name);
-      if (fullName.length < 3) { out.push({ line: r.line, run: normalizeRun(run), status: 'error', message: 'Falta el nombre' }); continue; }
-      if (email && !EMAIL.test(email)) { out.push({ line: r.line, run: normalizeRun(run), status: 'error', message: 'Correo inválido' }); continue; }
-      const phone = get(idx.phone);
-      if (phone && !/^[0-9+()\s-]{7,20}$/.test(phone)) { out.push({ line: r.line, run: normalizeRun(run), status: 'error', message: 'Teléfono inválido' }); continue; }
-      ok.push({ run: normalizeRun(run), fullName, email: email || undefined, rbd: get(idx.rbd), roleLabel: get(idx.role).slice(0, 60) || 'Otro', phone: phone || undefined });
-      out.push({ line: r.line, run: normalizeRun(run), status: 'pendiente' });
+      const rbd = get(idx.rbd);
+      const base = { line: r.line, run: isValidRun(run) ? normalizeRun(run) : run, name: fullName, rbd };
+      if (!isValidRun(run)) { out.push({ ...base, status: 'error', message: 'RUN inválido' }); continue; }
+      if (fullName.length < 3) { out.push({ ...base, status: 'error', message: 'Falta el nombre' }); continue; }
+      if (!/^\d{1,7}$/.test(rbd)) { out.push({ ...base, status: 'error', message: 'RBD vacío o no numérico' }); continue; }
+      const email = get(idx.email).toLowerCase();
+      if (email && !EMAIL.test(email)) { out.push({ ...base, status: 'error', message: 'Correo inválido' }); continue; }
+      if (seen.has(base.run)) { out.push({ ...base, status: 'error', message: `El RUN ya está en la línea ${seen.get(base.run)}: una persona pertenece a un solo establecimiento` }); continue; }
+      seen.set(base.run, r.line);
+      const mobile = firstMobile(get(idx.phone));
+      const acting = /^subrogante/i.test(get(idx.addr));
+      const given = get(idx.role).slice(0, 60);
+      const roleLabel = given || (idx.name >= 0 && header[idx.name].startsWith('director') ? (acting ? 'Director/a subrogante' : 'Director/a') : 'Otro');
+      const notes = [mobile.more ? 'trae dos celulares: se guarda el primero' : '', mobile.bad ? 'el celular no tiene 9 dígitos: no se guarda' : ''].filter(Boolean).join('; ');
+      ok.push({ line: r.line, run: base.run, fullName, email: email || undefined, rbd, roleLabel, phone: mobile.phone ?? undefined });
+      out.push({ ...base, status: 'pendiente', message: notes || undefined });
     }
     // Cada fila se evalúa y, si se pide, se aplica en su propia transacción: una fila con error no frena las demás.
     const counts = { creada: 0, actualizada: 0, sin_cambios: 0, error: out.filter((o) => o.status === 'error').length };
     for (const item of ok) {
-      const line = out.find((o) => o.status === 'pendiente' && o.run === item.run)!;
+      const line = out.find((o) => o.status === 'pendiente' && o.line === item.line)!;
       const res = await this.prisma.$transaction(async (tx) => {
         const r = await this.enroll(tx, item);
         if (!b.apply) throw new RollbackPreview(r);
         return r;
       }).catch((e) => { if (e instanceof RollbackPreview) return e.result; throw e; });
-      line.status = res.status; if (res.status === 'error') line.message = res.message;
+      line.status = res.status;
+      if (res.status === 'error') line.message = res.message;
       counts[res.status]++;
     }
     if (b.apply) await this.audit.record({ actorId: actor.id, action: 'school.staff.import', entity: 'SchoolStaff', diff: counts });
     return { applied: b.apply, counts, rows: out };
   }
-
   /** Habilita a los directores vigentes que ya figuran en el directorio de establecimientos. */
   async enableDirectors(actor: AuthUser, raw: unknown) {
     const b = parse(z.object({ apply: z.boolean().default(false) }), raw);

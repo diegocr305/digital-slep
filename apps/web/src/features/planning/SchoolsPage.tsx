@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
+import { DIRECTORIO_TEMPLATE } from '../../lib/templates';
 import { EtlUpload } from './EtlUpload';
 import { usePlanningMe } from './PlanningHome';
 
@@ -80,7 +81,7 @@ export function SchoolsPage() {
       <p className="mb-4 text-[var(--color-muted)]">Solo los directores con convenio de desempeño son ADP. Los demás aparecen aquí como datos de contacto del establecimiento.</p>
       {admin && (
         <EtlUpload<Row>
-          endpoint="/planning/schools/import" accept=".csv,text/csv" label="Directorio de establecimientos (CSV)"
+          endpoint="/planning/schools/import" accept=".csv,text/csv" template={DIRECTORIO_TEMPLATE} label="Directorio de establecimientos (CSV)"
           hint="Columnas: RBD, Establecimiento, Director, RUT, Email Institucional, Celular, Dirección. Si un director cambia, el anterior queda en el historial."
           confirmText="Se crearán y actualizarán establecimientos y directores según la vista previa. ¿Continuar?" invalidate={[['planning']]}
           summaryText={(s) => `${s.schools} establecimientos: ${s.crear} por crear, ${s.actualizar} por actualizar, ${s.cambiosDeDirector} cambios de director, ${s.usuariosNuevos} personas nuevas.`}

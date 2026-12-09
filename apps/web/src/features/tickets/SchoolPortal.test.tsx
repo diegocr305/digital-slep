@@ -99,6 +99,12 @@ describe('Administración: personal de establecimientos', () => {
     expect(await screen.findByText(/Carga realizada/)).toBeInTheDocument();
     expect(calls.filter((c) => c.url.endsWith('/school-staff/import')).map((c) => body(c).apply)).toEqual([false, true]);
   });
+  it('ofrece la planilla de ejemplo con el formato del directorio', async () => {
+    mockApi({ '/api/v1/ticket-admin/school-staff': [] });
+    renderApp(<SchoolStaffTab />);
+    expect(await screen.findByRole('button', { name: 'Descargar planilla de ejemplo' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Planilla pegada/)).toHaveAttribute('placeholder', expect.stringContaining('Email Institucional'));
+  });
   it('quita el acceso a una persona', async () => {
     const calls = mockApi({ '/api/v1/ticket-admin/school-staff': staff, 'POST /api/v1/ticket-admin/school-staff/s1/active': () => ({ body: { id: 's1', active: false } }) });
     renderApp(<SchoolStaffTab />);

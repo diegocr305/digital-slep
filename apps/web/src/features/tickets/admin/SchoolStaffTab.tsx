@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert, Button, Card, DataTable, EmptyState, FormField, TextAreaField } from '../../../components/ui';
+import { TemplateButton } from '../../../components/TemplateButton';
 import { api, errorMessage } from '../../../lib/api';
+import { DIRECTORIO_TEMPLATE } from '../../../lib/templates';
 
 interface Staff { id: string; run: string; fullName: string; email: string | null; active: boolean; rbd: string; school: string; roleLabel: string; phone: string | null; confirmed: boolean }
 interface Counts { creada: number; actualizada: number; sin_cambios: number; error: number }
@@ -9,7 +11,7 @@ interface ImportResult { applied: boolean; counts: Counts; rows: { line: number;
 interface DirectorsResult { applied: boolean; total: number; counts: Counts; problems: { rbd: string; school: string; message: string }[] }
 
 const STATUS: Record<string, string> = { creada: 'Se crea', actualizada: 'Se actualiza', sin_cambios: 'Sin cambios', error: 'Con error' };
-const EXAMPLE = 'run;nombre;correo;rbd;cargo;telefono\n12.345.678-5;Nombre Apellido Apellido;nombre@colegio.cl;1511;Director/a;+56 9 1111 2222';
+const EXAMPLE = 'N°;RBD;Establecimiento;Director;RUT;Email Institucional;Celular;Dirección\n1;9001;Escuela de Ejemplo;Ana Ejemplo Pérez;11.111.111-1;ana.ejemplo@slepvalparaiso.cl;911111111;CALLE FICTICIA 100';
 
 /** Personal de establecimientos con acceso a la mesa de ayuda: alta por planilla, directores del directorio y bajas. */
 export function SchoolStaffTab() {
@@ -40,10 +42,11 @@ export function SchoolStaffTab() {
       <Card title="Dar acceso a personal de establecimientos">
         <p className="mb-3 text-sm">
           Cada persona entra con su ClaveÚnica (por su RUN) o con su correo institucional, y solo ve la mesa de ayuda y «Mi establecimiento». Quien ya es funcionario/a no se convierte.
-          El correo debe ser el institucional con el que ingresará.
+          Puede usar la misma planilla del directorio de establecimientos: cada fila con RBD, Director, RUT, Email Institucional y Celular se habilita, y la fila con «SUBROGANTE» en Dirección queda como director/a subrogante. Descargue la planilla de ejemplo para ver el formato.
         </p>
-        <TextAreaField label="Planilla pegada (separada por «;» o «,»)" hint="Columnas: run, nombre, rbd (obligatorias); correo, cargo, telefono (opcionales). Puede copiarla desde Excel." value={csv} onChange={(e) => { setCsv(e.target.value); setResult(null); }} rows={6} placeholder={EXAMPLE} />
+        <TextAreaField label="Planilla pegada (separada por «;» o «,»)" hint="Columnas: RBD, Director (o nombre) y RUT (obligatorias); Email Institucional, Celular, Cargo y Dirección (opcionales). Puede copiarla desde Excel. Cada persona pertenece a un solo establecimiento." value={csv} onChange={(e) => { setCsv(e.target.value); setResult(null); }} rows={6} placeholder={EXAMPLE} />
         <div className="mt-2 flex flex-wrap gap-2">
+          <TemplateButton template={DIRECTORIO_TEMPLATE} />
           <Button type="button" variant="secondary" disabled={csv.trim().length < 10 || imp.isPending} onClick={() => imp.mutate(false)}>Revisar</Button>
           <Button type="button" disabled={!pending || result.counts.error === result.rows.length || imp.isPending} onClick={() => imp.mutate(true)}>Cargar las filas válidas</Button>
         </div>

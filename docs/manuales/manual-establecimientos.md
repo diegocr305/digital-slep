@@ -37,10 +37,19 @@ En **Mi establecimiento** también hay una ficha: conectividad, proveedor de int
 
 ## Para TI: dar acceso
 En **Administrar la mesa de ayuda**, pestaña **Establecimientos**:
-1. Parta de la plantilla `docs/plantillas/personal-establecimientos.csv` (ábrala en Excel, borre la fila de ejemplo y complete una fila por persona). Pegue la planilla con las columnas `run`, `nombre`, `rbd` (obligatorias) y `correo`, `cargo`, `telefono`.
-2. Pulse **Revisar**. Verá cuántas filas se crean y cuáles tienen error. No se guarda nada.
+1. Pulse **Descargar planilla de ejemplo** para ver el formato. Es el mismo del directorio de establecimientos: `N°, RBD, Establecimiento, Director, RUT, Email Institucional, Celular, Dirección`. Puede subir el directorio tal cual.
+2. Pegue la planilla en el recuadro y pulse **Revisar**. Verá cuántas filas se crean y cuáles tienen error. No se guarda nada.
 3. Pulse **Cargar las filas válidas**.
 4. Para habilitar a los directores que ya están en el directorio de Planificación, use **Revisar directores** y luego **Habilitar a los directores**.
 5. «Quitar acceso» desactiva a la persona.
 
-Quien ya es funcionario/a del Servicio no se convierte en personal de establecimiento: use su cuenta habitual.
+Reglas de la planilla:
+- La fila con **SUBROGANTE** en Dirección queda como director/a subrogante.
+- El cargo es «Director/a» salvo que la planilla traiga una columna **Cargo**.
+- Se limpian espacios sobrantes en nombres. Del Celular se guarda el primer número de 9 dígitos; si trae dos números, el segundo se ignora, y si no tiene 9 dígitos no se guarda.
+- Cada persona pertenece a un solo establecimiento: si el mismo RUT está en dos filas, la segunda se rechaza.
+- Quien ya es funcionario/a del Servicio no se convierte en personal de establecimiento: use su cuenta habitual.
+- También se acepta el formato simple `run;nombre;correo;rbd;cargo;telefono`.
+
+## Otras cargas masivas
+Cada carga masiva de archivos CSV (usuarios, saldos de permisos, directorio de establecimientos y los tres archivos del organigrama) tiene su botón de planilla de ejemplo con datos ficticios. Las cargas de Excel o JSON (inventario, convenios ADP, catálogos de planificación) y el libro de asistencia vienen de otros sistemas y no tienen planilla propia.

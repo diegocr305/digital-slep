@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert, Breadcrumb, Button, Card, DataTable, PageTitle } from '../../components/ui';
+import { TemplateButton } from '../../components/TemplateButton';
 import { ApiError, errorMessage, uploadFiles } from '../../lib/api';
+import { ORG_AREA_USUARIOS_TEMPLATE, ORG_FUNCIONARIOS_TEMPLATE, ORG_RUTAS_TEMPLATE } from '../../lib/templates';
 
 type Severity = 'error' | 'warning' | 'info';
 interface EtlResult {
@@ -60,6 +62,7 @@ export function OrgEtlPage() {
               <input id={`etl-${f.name}`} type="file" accept=".csv,text/csv" className="min-h-[var(--target-min)] w-full text-sm"
                 onChange={(e) => { setResult(null); setFiles((s0) => ({ ...s0, [f.name]: e.target.files?.[0] })); }} />
               <p className="mt-1 text-sm text-[var(--color-muted)]">{f.hint}</p>
+              <div className="mt-1"><TemplateButton template={{ funcionarios: ORG_FUNCIONARIOS_TEMPLATE, rutas: ORG_RUTAS_TEMPLATE, area_usuarios: ORG_AREA_USUARIOS_TEMPLATE }[f.name]} /></div>
             </div>
           ))}
         </div>
