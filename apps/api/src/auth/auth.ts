@@ -3,7 +3,7 @@ import {
   createParamDecorator,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { RoleName, normalizeRun } from '@slep/shared';
+import { RoleName, isSchoolOnly, normalizeRun } from '@slep/shared';
 import type { Request } from 'express';
 import { loadEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
@@ -56,6 +56,8 @@ export const Roles = (...roles: RoleName[]) => SetMetadata('roles', roles);
 export { Public } from './auth.tokens';
 export const CurrentUser = createParamDecorator((_d, ctx: ExecutionContext): AuthUser => ctx.switchToHttp().getRequest().user);
 
+/** Rutas que puede llamar el personal de establecimientos. Todo lo demás se les niega, aunque el endpoint no pida un perfil. */
+export const SCHOOL_ALLOWED_PATHS = ['/api/v1/tickets', '/api/v1/school-portal', '/api/v1/me', '/api/v1/config'];
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
@@ -79,6 +81,7 @@ export class AuthGuard implements CanActivate {
 
     const required = this.reflector.getAllAndOverride<RoleName[]>('roles', [ctx.getHandler(), ctx.getClass()]);
     if (required?.length && !required.some((r) => req.user!.roles.includes(r))) throw new ForbiddenException();
+    if (isSchoolOnly(req.user.roles) && !SCHOOL_ALLOWED_PATHS.some((p) => req.path === p || req.path.startsWith(p + '/'))) throw new ForbiddenException();
     return true;
   }
 }

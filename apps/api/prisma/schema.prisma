@@ -49,6 +49,7 @@ model User {
   responsibleFor       OrgUnit[]             @relation("UnitResponsible")
   recoveries           EquipmentRecovery[]   @relation("RecoveryUser")
   schoolDirectors      SchoolDirector[]      @relation("SchoolDirectorUser")
+  schoolStaff          SchoolStaff?          @relation("SchoolStaffUser")
   instrumentGrants     InstrumentGrant[]     @relation("GrantUser")
   adpRecords           AdpRecord[]           @relation("AdpRecordAuthor")
   ticketAgents         TicketAgent[]         @relation("TicketAgentUser")
@@ -504,15 +505,37 @@ model Holiday {
 // ---------- PlanificaciÃ³n y Control de GestiÃ³n ----------
 /// Establecimiento educacional (RBD). Maestro compartido por los mÃ³dulos.
 model School {
-  id         String           @id @default(uuid()) @db.Uuid
-  rbd        String           @unique
-  name       String
-  address    String?
-  active     Boolean          @default(true)
-  createdAt  DateTime         @default(now())
-  updatedAt  DateTime         @updatedAt
-  directors  SchoolDirector[]
-  agreements AdpAgreement[]
+  id            String           @id @default(uuid()) @db.Uuid
+  rbd           String           @unique
+  name          String
+  address       String?
+  active        Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  directors     SchoolDirector[]
+  agreements    AdpAgreement[]
+  /// Caracterización informática que mantiene el propio establecimiento (ver SchoolTechProfile en la API).
+  techProfile   Json?
+  techUpdatedAt DateTime?
+  staff         SchoolStaff[]
+}
+
+/// Persona de un establecimiento con acceso a la mesa de ayuda. Una persona pertenece a un solo establecimiento.
+model SchoolStaff {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @unique @db.Uuid
+  schoolId    String    @db.Uuid
+  /// Cargo en el establecimiento (director/a, UTP, inspector/a general, encargado/a de informática, secretaría, docente, otro).
+  roleLabel   String
+  phone       String?
+  /// Fecha en que la persona confirmó sus datos de contacto; sin ella no puede crear solicitudes.
+  confirmedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        User      @relation("SchoolStaffUser", fields: [userId], references: [id])
+  school      School    @relation(fields: [schoolId], references: [id])
+
+  @@index([schoolId])
 }
 
 /// Director o directora de un establecimiento, con vigencia. El vigente tiene endedAt nulo.
@@ -687,6 +710,8 @@ model TicketCategory {
   /// true: el plazo de solución es slaHours (horas hábiles) en vez del de la política por prioridad.
   useOwnSla   Boolean     @default(false)
   groupId     String?     @db.Uuid
+  /// Quién la ve al solicitar: INTERNO (funcionarios), ESTABLECIMIENTO (personal de escuelas y jardines) o AMBOS.
+  audience    String      @default("INTERNO")
 
   @@unique([queueId, name])
 }

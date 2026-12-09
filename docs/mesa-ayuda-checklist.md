@@ -6,6 +6,8 @@
 - [ ] **Equipo TI.** Agregar como agentes por RUN a Mauricio, Diego, Ernesto, Mónica y Andrés; definir roles y grupos.
 - [ ] **Buzón institucional.** Para la copia al equipo y los avisos por correo (hoy `mail.skipped`).
 - [ ] **Freshdesk.** Exportar tickets, conversaciones, adjuntos y respuestas frecuentes antes de la V3.
-- [ ] **Escuelas (V2).** Rol limitado para el personal de establecimientos.
+- [ ] **Dominio de correo de las escuelas.** Si ingresarán con correo institucional, agregar su dominio a `GOOGLE_ALLOWED_DOMAINS`. Con ClaveÚnica no hace falta.
+- [ ] **Listado de personal.** Quién de cada establecimiento tendrá acceso (se carga por planilla o con los directores del directorio).
+- [ ] **Tipos para establecimientos.** Revisar los seis tipos sugeridos, sus formularios y plazos.
 
 Las claves reales o cuentas de licencias que se usan en las respuestas frecuentes no se guardan en el repositorio ni en las plantillas. La clave se genera al responder.

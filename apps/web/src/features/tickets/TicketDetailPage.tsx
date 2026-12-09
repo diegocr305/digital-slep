@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
 import { api, downloadTicketFile, errorMessage, postForm } from '../../lib/api';
-import { FieldDef, SlaChip } from './ticketTypes';
+import { FieldDef, SlaChip, TECH_LABEL } from './ticketTypes';
 import { TicketComposer } from './TicketComposer';
 import { PRIORITY_LABEL, STATUS_LABEL, fmtDate } from './TicketsPage';
 
@@ -11,7 +11,7 @@ interface Entry { id: string; kind: 'PUBLIC' | 'INTERNAL' | 'EVENT'; body: strin
 interface Detail {
   id: string; code: string; title: string; description: string; status: string; priority: string; queue: string; category: string; requester: string; assignee: string | null;
   createdAt: string; slaDueAt: string; firstResponseDueAt: string | null; firstResponseAt: string | null; overdue: boolean; firstResponseOverdue: boolean; paused: boolean; slaState: string; autoClosed: boolean;
-  rating: number | null; requesterInfo: { name: string; email: string | null; position: string | null } | null; isRequester: boolean; isAgent: boolean; source?: string;
+  rating: number | null; requesterInfo: { name: string; email: string | null; position: string | null; contact?: { roleLabel: string; phone: string | null } | null } | null; school?: { rbd: string; name: string; techProfile: Record<string, unknown> | null; techUpdatedAt: string | null } | null; isRequester: boolean; isAgent: boolean; source?: string;
   data: Record<string, unknown> | null; fields: FieldDef[];
   abilities: { comment: boolean; internal: boolean; reply: boolean; take: boolean; assign: boolean; status: boolean; resolve: boolean; close: boolean; transfer: boolean; priority: boolean; cancel: boolean; confirm: boolean; reopen: boolean };
   entries: Entry[]; agents: { id: string; name: string }[];
@@ -142,6 +142,20 @@ export function TicketDetailPage() {
           <div><dt className="font-semibold">Prioridad</dt><dd>{PRIORITY_LABEL[d.priority] ?? d.priority}</dd></div>
           <div><dt className="font-semibold">Área y categoría</dt><dd>{d.queue} · {d.category}</dd></div>
           <div><dt className="font-semibold">Solicita</dt><dd>{d.requester}{d.requesterInfo?.position ? ` · ${d.requesterInfo.position}` : ''}</dd></div>
+          {d.school && (
+            <div className="md:col-span-3">
+              <dt className="font-semibold">Establecimiento</dt>
+              <dd>
+                {d.school.name} (RBD {d.school.rbd})
+                {d.requesterInfo?.contact ? ` · contacto: ${d.requesterInfo.contact.roleLabel}${d.requesterInfo.contact.phone ? `, tel. ${d.requesterInfo.contact.phone}` : ''}` : ''}
+                {d.school.techProfile && Object.keys(d.school.techProfile).length > 0 && (
+                  <details className="mt-1"><summary className="cursor-pointer text-[var(--color-link)]">Ficha informática del establecimiento</summary>
+                    <ul className="mt-1 list-disc pl-5">{Object.entries(d.school.techProfile).map(([k, v]) => <li key={k}><strong>{TECH_LABEL[k] ?? k}:</strong> {String(v)}</li>)}</ul>
+                  </details>
+                )}
+              </dd>
+            </div>
+          )}
           <div><dt className="font-semibold">Atiende</dt><dd>{d.assignee ?? 'Sin asignar'}</dd></div>
           <div><dt className="font-semibold">Plazo</dt><dd><SlaChip state={d.slaState} /></dd></div>
           {d.firstResponseDueAt && <div><dt className="font-semibold">Primera respuesta {d.firstResponseAt ? 'dada el' : 'antes del'}</dt><dd>{fmtDate(d.firstResponseAt ?? d.firstResponseDueAt)}{d.firstResponseOverdue && <strong className="ml-1 text-[var(--color-danger)]">Vencida</strong>}</dd></div>}

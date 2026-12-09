@@ -27,10 +27,18 @@ Módulos `mesa_ayuda` (solicitudes) y `mesa_ayuda_admin` (configuración), en `/
 ## Auditoría
 Crear, tomar, asignar, cambiar estado o prioridad, derivar, cancelar, confirmar, reabrir, generar claves, cambios de firma y de configuración quedan en la auditoría. Las claves generadas no se registran.
 
-## Versiones siguientes
-- **V2:** ficha del establecimiento y formulario para escuelas, con ClaveÚnica o correo institucional. Exige un rol limitado, porque hoy los módulos sin `roles` los ve todo usuario autenticado.
-- **V3:** importación desde Freshdesk.
-- Correo entrante como ticket y avisos por correo, cuando exista el buzón.
+## Establecimientos (V2)
+El personal de escuelas y jardines usa el mismo enlace de SLEP Digital, con ClaveÚnica (por su RUN) o con su correo institucional. Solo ve **Inicio**, **Mesa de ayuda** y **Mi establecimiento**.
+- **Alta:** en Administrar la mesa de ayuda, pestaña «Establecimientos». Se pega una planilla (un;nombre;correo;rbd;cargo;telefono), se **revisa** y luego se carga. También se puede habilitar de una vez a los directores vigentes del directorio de Planificación (con revisión previa). Quien ya es funcionario/a no se convierte. Cambiar a alguien de establecimiento reinicia su confirmación. «Quitar acceso» desactiva la cuenta.
+- **Identificación:** antes de su primera solicitud la persona confirma su cargo y un teléfono en «Mi establecimiento». Sin eso el servidor rechaza la solicitud (FICHA_INCOMPLETA).
+- **Solicitudes:** cada tipo tiene una audiencia (funcionarios, establecimientos o ambos). El catálogo sugerido trae seis tipos para establecimientos (falla de equipo, internet, cuentas y claves, Office, visita técnica, otra consulta). La solicitud queda con el RBD del establecimiento y con el contacto escritos en la descripción. Cada persona ve solo sus solicitudes.
+- **Ficha informática:** cualquier persona del establecimiento puede completarla (conectividad, proveedor, velocidad, computadores, notebooks, impresoras, laboratorio, encargado/a, observaciones). Quien atiende la ve dentro de la solicitud.
+- **Seguridad:** el perfil ESTABLECIMIENTO es exclusivo. El servidor niega todo lo que no sea la mesa de ayuda y su ficha (lista SCHOOL_ALLOWED_PATHS en uth.ts), y el menú sale del mismo catálogo.
+- **Ingreso con correo institucional:** el dominio del correo debe estar en GOOGLE_ALLOWED_DOMAINS. Si las escuelas usan otro dominio, hay que agregarlo en el entorno del servidor. Con ClaveÚnica no hace falta.
 
+## Versiones siguientes
+- **V3:** importación desde Freshdesk.
+- Solicitudes visibles para todo el establecimiento (hoy cada persona ve solo las suyas).
+- Correo entrante como ticket y avisos por correo, cuando exista el buzón.
 ## Decisiones pendientes
 Ver `docs/mesa-ayuda-checklist.md`.

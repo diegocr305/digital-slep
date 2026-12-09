@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { AuthUser, CurrentUser } from '../auth/auth';
 import { RequireModule } from '../catalog/modules.module';
 import { MAX_EVIDENCE } from '../common/evidence';
+import { SchoolPortalController, SchoolPortalService, SchoolStaffAdminController } from './school-portal';
 import { TicketAdminService } from './tickets-admin.service';
 import { TicketsService } from './tickets.service';
 import { TicketSlaService } from './tickets.sla';
@@ -15,7 +16,7 @@ export { TicketsService } from './tickets.service';
 @RequireModule('mesa_ayuda')
 export class TicketsController {
   constructor(private readonly svc: TicketsService) {}
-  @Get('catalog') catalog() { return this.svc.catalog(); }
+  @Get('catalog') catalog(@CurrentUser() u: AuthUser) { return this.svc.catalog(u); }
   @Get('summary') summary(@CurrentUser() u: AuthUser) { return this.svc.summary(u); }
   @Get('schools') schools() { return this.svc.schools(); }
   @Get('mine') mine(@CurrentUser() u: AuthUser, @Query('scope') scope?: string, @Query('page') page?: string) { return this.svc.mine(u, scope, Number(page) || 1); }
@@ -79,5 +80,5 @@ export class TicketAdminController {
   @Post('replies/:id') @HttpCode(200) updateReply(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.updateReply(u, id, b); }
 }
 
-@Module({ controllers: [TicketsController, TicketAdminController], providers: [TicketsService, TicketAdminService, TicketSlaService], exports: [TicketsService, TicketSlaService] })
+@Module({ controllers: [TicketsController, TicketAdminController, SchoolPortalController, SchoolStaffAdminController], providers: [TicketsService, TicketAdminService, TicketSlaService, SchoolPortalService], exports: [TicketsService, TicketSlaService] })
 export class TicketsModule {}

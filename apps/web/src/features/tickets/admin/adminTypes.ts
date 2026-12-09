@@ -2,7 +2,7 @@ import { FieldDef } from '../ticketTypes';
 
 export interface AdminCategory {
   id: string; name: string; priority: string; slaHours: number; useOwnSla: boolean; active: boolean; description: string | null; fields: FieldDef[];
-  autoReply: string | null; autoClose: boolean; groupId: string | null;
+  autoReply: string | null; autoClose: boolean; groupId: string | null; audience: 'INTERNO' | 'ESTABLECIMIENTO' | 'AMBOS';
 }
 export interface AdminAgent { id: string; userId: string; name: string; email: string | null; role: string; scope: string; hasSignature: boolean; groupIds: string[] }
 export interface AdminGroup { id: string; name: string; active: boolean; members: { id: string; name: string }[] }

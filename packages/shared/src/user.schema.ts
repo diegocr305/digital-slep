@@ -15,6 +15,7 @@ export const ROLE_LABEL: Record<(typeof ROLES)[number], string> = {
   GESTION_PERSONAS: 'Gestión de Personas',
   PLANIFICACION_CONTROL: 'Planificación y Control de Gestión',
   PRESUPUESTO: 'Presupuesto',
+  ESTABLECIMIENTO: 'Personal de establecimiento',
 };
 
 /**

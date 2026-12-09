@@ -18,13 +18,14 @@ function CategoryEditor({ q, c, onSaved, onClose }: { q: AdminQueue; c?: AdminCa
   const [slaHours, setSlaHours] = useState(String(c?.slaHours ?? 24));
   const [description, setDescription] = useState(c?.description ?? '');
   const [groupId, setGroupId] = useState(c?.groupId ?? '');
+  const [audience, setAudience] = useState<string>(c?.audience ?? 'INTERNO');
   const [autoReply, setAutoReply] = useState(c?.autoReply ?? '');
   const [autoClose, setAutoClose] = useState(c?.autoClose ?? false);
   const [fields, setFields] = useState<EditField[]>((c?.fields ?? []).map(toEdit));
   const [error, setError] = useState('');
   const setField = (i: number, patch: Partial<EditField>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)));
   const body = () => ({
-    name, priority, useOwnSla, slaHours: Number(slaHours) || 1, description: description || null, groupId: groupId || null, autoReply: autoReply || null, autoClose,
+    name, priority, useOwnSla, slaHours: Number(slaHours) || 1, description: description || null, groupId: groupId || null, audience, autoReply: autoReply || null, autoClose,
     fields: fields.map(({ optionsText, ...f }) => ({ ...f, help: f.help || undefined, options: f.type === 'select' ? optionsText.split(',').map((s) => s.trim()).filter(Boolean) : undefined })),
   });
   const save = useMutation({
@@ -40,6 +41,9 @@ function CategoryEditor({ q, c, onSaved, onClose }: { q: AdminQueue; c?: AdminCa
           <option value="">Sin grupo (la ve todo el equipo)</option>{q.groups.filter((g) => g.active).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
         </SelectField>
       </div>
+      <SelectField label="Quién puede pedirla" value={audience} onChange={(e) => setAudience(e.target.value)}>
+        <option value="INTERNO">Funcionarios del Servicio</option><option value="ESTABLECIMIENTO">Personal de establecimientos</option><option value="AMBOS">Ambos</option>
+      </SelectField>
       <TextAreaField label="Explicación para quien solicita (opcional)" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
       <div className="flex flex-wrap items-end gap-4">
         <label className="flex items-center gap-2"><input type="checkbox" checked={useOwnSla} onChange={(e) => setUseOwnSla(e.target.checked)} /> Plazo propio de esta solicitud</label>

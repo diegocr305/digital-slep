@@ -252,7 +252,7 @@ describe('Administrar la mesa', () => {
     hours: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMin: 450, endMin: 1140 })),
     sla: [{ priority: 'BAJA', firstResponseMin: 480, resolutionMin: 2880, isDefault: true }, { priority: 'MEDIA', firstResponseMin: 240, resolutionMin: 1440, isDefault: true }, { priority: 'ALTA', firstResponseMin: 120, resolutionMin: 480, isDefault: true }, { priority: 'URGENTE', firstResponseMin: 60, resolutionMin: 240, isDefault: true }],
     groups: [{ id: 'g1', name: 'Cuentas', active: true, members: [{ id: 'u1', name: 'Agente TI' }] }],
-    categories: [{ id: 'c1', name: 'Equipo con falla', priority: 'ALTA', slaHours: 24, useOwnSla: false, active: true, description: null, fields: [], autoReply: null, autoClose: false, groupId: null }],
+    categories: [{ id: 'c1', name: 'Equipo con falla', priority: 'ALTA', slaHours: 24, useOwnSla: false, active: true, description: null, fields: [], autoReply: null, autoClose: false, groupId: null, audience: 'INTERNO' }],
     agents: [{ id: 'a1', userId: 'u1', name: 'Agente TI', email: 'a@slepvalparaiso.cl', role: 'AGENTE', scope: 'TODOS', hasSignature: false, groupIds: ['g1'] }],
   };
   const routes = { '/api/v1/me': ME, '/api/v1/ticket-admin/queues': [queue] };

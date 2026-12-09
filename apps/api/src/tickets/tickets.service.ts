@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isSchoolOnly } from '@slep/shared';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
@@ -15,6 +16,8 @@ import { DEFAULT_SIGNATURE, SIGNATURE_SEPARATOR, SecretData, countSecretTokens, 
 import { FieldDef, answerVars, fieldsSchema, validateAnswers } from './ticket-fields';
 import { DEFAULT_SLA } from './tickets.defaults';
 import { PRIORITIES, TicketSlaService } from './tickets.sla';
+/** Qué tipos de solicitud ve cada perfil: el personal de establecimientos ve los suyos y el resto los internos. */
+const audiencesFor = (u?: AuthUser): string[] => (u && isSchoolOnly(u.roles) ? ['ESTABLECIMIENTO', 'AMBOS'] : ['INTERNO', 'AMBOS']);
 
 export const OPEN_STATUSES = ['NUEVO', 'EN_CURSO', 'EN_ESPERA', 'RESUELTO'] as const;
 const WORKING = ['NUEVO', 'EN_CURSO', 'EN_ESPERA'];
@@ -113,8 +116,8 @@ export class TicketsService {
 
   // ---------- catálogo y creación ----------
   /** Lo que la persona puede elegir al solicitar: colas activas con sus categorías, sus campos y su plazo estimado. */
-  async catalog() {
-    const queues = await this.prisma.ticketQueue.findMany({ where: { active: true }, orderBy: { name: 'asc' }, include: { categories: { where: { active: true }, orderBy: { name: 'asc' } }, sla: true } });
+  async catalog(u?: AuthUser) {
+    const queues = await this.prisma.ticketQueue.findMany({ where: { active: true }, orderBy: { name: 'asc' }, include: { categories: { where: { active: true, audience: { in: [...audiencesFor(u)] } }, orderBy: { name: 'asc' } }, sla: true } });
     return queues.filter((q) => q.categories.length).map((q) => ({
       id: q.id, code: q.code, name: q.name, description: q.description,
       categories: q.categories.map((c) => {
@@ -133,6 +136,11 @@ export class TicketsService {
     const input = parse(createBody, body);
     const cat = await this.prisma.ticketCategory.findFirst({ where: { id: input.categoryId, active: true, queue: { active: true } }, include: { queue: true } });
     if (!cat) throw new BadRequestException('La categoría no existe o está inactiva');
+    if (!audiencesFor(u).includes(cat.audience)) throw new BadRequestException('Ese tipo de solicitud no está disponible para su perfil');
+    // Personal de establecimiento: la solicitud lleva su establecimiento y su contacto, y antes debe haber confirmado sus datos.
+    const staff = isSchoolOnly(u.roles) ? await this.prisma.schoolStaff.findUnique({ where: { userId: u.id }, include: { school: { select: { rbd: true, name: true } }, user: { select: { fullName: true, email: true } } } }) : null;
+    if (isSchoolOnly(u.roles) && !staff) throw new ForbiddenException('Su cuenta no está asociada a un establecimiento. Pida a TI que la vincule.');
+    if (staff && !staff.confirmedAt) throw new BadRequestException({ code: 'FICHA_INCOMPLETA', message: 'Antes de solicitar, confirme sus datos de contacto en «Mi establecimiento».' });
     if (input.assetId && !(await this.prisma.asset.findUnique({ where: { id: input.assetId }, select: { id: true } }))) throw new BadRequestException('El equipo no existe');
     const defs = (fieldsSchema.safeParse(cat.fields).data ?? []) as FieldDef[];
     let raw: Record<string, unknown> = {};
@@ -142,7 +150,8 @@ export class TicketsService {
     // Con formulario, el asunto y la descripción se arman con las respuestas si la persona no los escribe.
     const firstText = Object.values(answers.data).find((v) => typeof v === 'string') as string | undefined;
     const title = input.title || (defs.length ? `${cat.name}${firstText ? ` · ${firstText}` : ''}`.slice(0, 150) : '');
-    const description = [input.description, answers.text].filter(Boolean).join('\n\n');
+    const contact = staff ? [`Establecimiento: ${staff.school.name} (RBD ${staff.school.rbd})`, `Contacto: ${staff.user.fullName} · ${staff.roleLabel} · tel. ${staff.phone ?? 'sin teléfono'}${staff.user.email ? ` · ${staff.user.email}` : ''}`].join('\n') : '';
+    const description = [input.description, answers.text, contact].filter(Boolean).join('\n\n');
     if (title.length < 5) throw new BadRequestException('Escriba el asunto (mínimo 5 caracteres)');
     if (description.length < 10) throw new BadRequestException('Describa lo que necesita (mínimo 10 caracteres)');
     const now = new Date();
@@ -152,7 +161,7 @@ export class TicketsService {
       const t = await tx.ticket.create({
         data: {
           code: await this.nextCode(tx), queueId: cat.queueId, categoryId: cat.id, title, description, priority: cat.priority, requesterId: u.id, assetId: input.assetId || null, groupId: cat.groupId,
-          data: defs.length ? (answers.data as Prisma.InputJsonValue) : undefined, schoolRbd: answers.schoolRbd, slaDueAt: due.slaDueAt, firstResponseDueAt: due.firstResponseDueAt, createdAt: now,
+          data: defs.length ? (answers.data as Prisma.InputJsonValue) : undefined, schoolRbd: answers.schoolRbd ?? staff?.school.rbd ?? null, slaDueAt: due.slaDueAt, firstResponseDueAt: due.firstResponseDueAt, createdAt: now,
         },
       });
       await tx.ticketEntry.create({ data: { ticketId: t.id, kind: 'EVENT', body: 'Solicitud creada', authorId: u.id } });
@@ -278,11 +287,13 @@ export class TicketsService {
     const evidence = await this.prisma.evidenceFile.findMany({ where: { id: { in: entries.map((e) => e.evidenceId).filter((x): x is string => !!x) } }, select: { id: true, filename: true, size: true } });
     const open = WORKING.includes(t.status);
     const base = this.row(t);
+    const staffInfo = isAgent ? await this.prisma.schoolStaff.findUnique({ where: { userId: t.requesterId }, select: { roleLabel: true, phone: true } }) : null;
+    const school = isAgent && t.schoolRbd ? await this.prisma.school.findFirst({ where: { rbd: t.schoolRbd }, select: { rbd: true, name: true, techProfile: true, techUpdatedAt: true } }) : null;
     const canReopen = isRequester && (t.status === 'RESUELTO' || (t.status === 'CERRADO' && t.autoClosed));
     return {
       ...base, description: t.description, assetId: t.assetId, firstResponseAt: t.firstResponseAt, resolvedAt: t.resolvedAt, closedAt: t.closedAt, rating: t.rating, autoClosed: t.autoClosed,
       data: t.data, schoolRbd: t.schoolRbd, fields: fieldsSchema.safeParse(t.category.fields).data ?? [],
-      requesterInfo: isAgent ? { name: t.requester.fullName, email: t.requester.email, position: t.requester.position } : null, isRequester, isAgent,
+      requesterInfo: isAgent ? { name: t.requester.fullName, email: t.requester.email, position: t.requester.position, contact: staffInfo } : null, school, isRequester, isAgent,
       abilities: {
         comment: !['CERRADO', 'CANCELADO'].includes(t.status), internal: writer && !['CERRADO', 'CANCELADO'].includes(t.status), reply: writer && !['CERRADO', 'CANCELADO'].includes(t.status),
         take: writer && open && t.assigneeId !== u.id, assign: writer && open, status: writer && open, resolve: writer && open, close: writer && t.status === 'RESUELTO', transfer: writer && open, priority: writer && open,
@@ -425,6 +436,11 @@ export class TicketsService {
           needAgent(); needOpen();
           const cat = await tx.ticketCategory.findFirst({ where: { id: a.categoryId, active: true, queue: { active: true } }, include: { queue: true } });
           if (!cat) throw new BadRequestException('La categoría no existe o está inactiva');
+    if (!audiencesFor(u).includes(cat.audience)) throw new BadRequestException('Ese tipo de solicitud no está disponible para su perfil');
+    // Personal de establecimiento: la solicitud lleva su establecimiento y su contacto, y antes debe haber confirmado sus datos.
+    const staff = isSchoolOnly(u.roles) ? await this.prisma.schoolStaff.findUnique({ where: { userId: u.id }, include: { school: { select: { rbd: true, name: true } }, user: { select: { fullName: true, email: true } } } }) : null;
+    if (isSchoolOnly(u.roles) && !staff) throw new ForbiddenException('Su cuenta no está asociada a un establecimiento. Pida a TI que la vincule.');
+    if (staff && !staff.confirmedAt) throw new BadRequestException({ code: 'FICHA_INCOMPLETA', message: 'Antes de solicitar, confirme sus datos de contacto en «Mi establecimiento».' });
           const due = await this.sla.dueDates({ createdAt: now, queueId: cat.queueId, priority: cat.priority, slaPausedMin: 0 }, cat);
           await tx.ticket.update({
             where: { id },

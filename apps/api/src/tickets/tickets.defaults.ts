@@ -21,7 +21,7 @@ export const INTRANET_REPLY = [
   'Esta solicitud se cierra automáticamente. Si necesita algo más de Tecnologías de la Información, cree una solicitud nueva.',
 ].join('\n');
 
-export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: number; description?: string; fields?: FieldDef[]; autoReply?: string; autoClose?: boolean }[] = [
+export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: number; description?: string; fields?: FieldDef[]; autoReply?: string; autoClose?: boolean; audience?: 'INTERNO' | 'ESTABLECIMIENTO' | 'AMBOS' }[] = [
   {
     name: 'Restablecer o cambiar contraseña', priority: 'ALTA', slaHours: 8, description: 'Cuenta institucional (correo, Microsoft 365, Google). La clave provisoria se entrega en esta misma solicitud.',
     fields: [NOMBRE, RUT, ESTAB(false), F({ key: 'cuenta', label: 'Cuenta o correo cuya clave se restablece', type: 'text' }), F({ key: 'correo_alternativo', label: 'Correo alternativo de contacto', type: 'email', help: 'Para avisarle si hace falta algo más. La clave no se envía por ahí: se entrega en esta solicitud.' })],
@@ -48,6 +48,41 @@ export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: num
   { name: 'Cuenta, clave o acceso', priority: 'ALTA', slaHours: 8 },
   { name: 'Clave o consulta de la intranet', priority: 'BAJA', slaHours: 8, description: 'La intranet no la administra TI: se responde sola y se cierra.', autoReply: INTRANET_REPLY, autoClose: true },
   { name: 'Otra consulta de TI', priority: 'MEDIA', slaHours: 24 },
+  // ---- Para el personal de escuelas y jardines (se identifican con su ficha: no piden nombre, RUN ni establecimiento) ----
+  {
+    name: 'Falla de computador, impresora o proyector', priority: 'ALTA', slaHours: 16, audience: 'ESTABLECIMIENTO',
+    fields: [
+      F({ key: 'equipo', label: 'Qué equipo es', type: 'select', options: ['Computador de escritorio', 'Notebook', 'Impresora', 'Proyector o pantalla', 'Otro'] }),
+      F({ key: 'ubicacion', label: 'Dónde está (sala, oficina, biblioteca)', type: 'text' }),
+      F({ key: 'inventario', label: 'Código de inventario o número de serie (si lo tiene)', type: 'text', required: false }),
+      F({ key: 'detalle', label: 'Qué le pasa', type: 'longtext' }),
+    ],
+  },
+  {
+    name: 'Sin internet o red lenta', priority: 'ALTA', slaHours: 16, audience: 'ESTABLECIMIENTO',
+    fields: [
+      F({ key: 'alcance', label: 'A quién afecta', type: 'select', options: ['A todo el establecimiento', 'A una sala o sector', 'A un solo equipo'] }),
+      F({ key: 'desde', label: 'Desde cuándo ocurre', type: 'text' }),
+      F({ key: 'detalle', label: 'Detalle (opcional)', type: 'longtext', required: false }),
+    ],
+  },
+  {
+    name: 'Correo, cuentas y claves', priority: 'ALTA', slaHours: 8, audience: 'ESTABLECIMIENTO', description: 'Restablecer una clave, crear o revisar una cuenta. La clave provisoria se entrega en esta misma solicitud, no por correo.',
+    fields: [
+      F({ key: 'motivo', label: 'Qué necesita', type: 'select', options: ['Restablecer una clave', 'Crear una cuenta nueva', 'Otra consulta de cuentas'] }),
+      F({ key: 'cuenta', label: 'Cuenta o correo (o nombre y RUN de la persona si es una cuenta nueva)', type: 'text' }),
+      F({ key: 'detalle', label: 'Detalle (opcional)', type: 'longtext', required: false }),
+    ],
+  },
+  {
+    name: 'Activar Office o licencias', priority: 'MEDIA', slaHours: 16, audience: 'ESTABLECIMIENTO',
+    fields: [F({ key: 'cuenta', label: 'Cuenta que usará la licencia', type: 'text' }), F({ key: 'estado', label: '¿Office está instalado en el computador?', type: 'select', options: ['Sí, ya está instalado', 'No está instalado', 'No lo sé'] })],
+  },
+  {
+    name: 'Pedir visita técnica', priority: 'MEDIA', slaHours: 40, audience: 'ESTABLECIMIENTO', description: 'Para trabajos que no se pueden resolver a distancia.',
+    fields: [F({ key: 'motivo', label: 'Motivo de la visita', type: 'longtext' }), F({ key: 'fechas', label: 'Días y horarios en que pueden recibirnos', type: 'text', required: false })],
+  },
+  { name: 'Otra consulta de TI del establecimiento', priority: 'MEDIA', slaHours: 24, audience: 'ESTABLECIMIENTO' },
 ];
 
 /** Horario de atención de TI por defecto (lunes a viernes, 07:30 a 19:00). Se ajusta por día en la administración. */

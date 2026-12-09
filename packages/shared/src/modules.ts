@@ -22,6 +22,8 @@ export interface ModuleDef {
   restricted?: boolean;
   /** El acceso lo decide el propio módulo (por ejemplo, Planificación con sus asignaciones por instrumento). */
   selfManaged?: boolean;
+  /** Lo puede abrir el personal de establecimientos (perfil ESTABLECIMIENTO sin otro perfil). Los demás módulos les quedan cerrados. */
+  schools?: boolean;
 }
 
 const TI: RoleName[] = ['ADMIN_PLATAFORMA', 'ADMIN_TI', 'OPERADOR_TI'];
@@ -31,11 +33,12 @@ const GDP: RoleName[] = ['GESTION_PERSONAS', 'ADMIN_PLATAFORMA'];
 const PRESUPUESTO: RoleName[] = ['PRESUPUESTO', 'ADMIN_PLATAFORMA'];
 
 export const MODULES: ModuleDef[] = [
-  { code: 'inicio', name: 'Inicio', description: 'Portada con accesos rápidos', section: 'Trabajo diario', icon: 'home', to: '/inicio', managed: false, restricted: true },
+  { code: 'inicio', name: 'Inicio', description: 'Portada con accesos rápidos', section: 'Trabajo diario', icon: 'home', to: '/inicio', managed: false, restricted: true, schools: true },
   { code: 'permisos', name: 'Permisos y feriados', description: 'Solicitudes de feriado legal, permisos administrativos y compensatorios', section: 'Trabajo diario', icon: 'event', to: '/permisos', quick: true, managed: false },
   { code: 'movimientos', name: 'Movimientos y actas', description: 'Actas de entrega y devolución de equipos (quien deba firmar un acta la abre desde el aviso de pendientes)', section: 'Equipamiento TI', icon: 'assignment', to: '/equipamiento/movimientos', quick: true, roles: READ_ALL, managed: false },
   { code: 'asistencia', name: 'Asistencia: justificar horas', description: 'Justifica tus días con diferencias de asistencia y autoriza los de tu equipo', section: 'Trabajo diario', icon: 'event', to: '/asistencia', quick: true, managed: true },
-  { code: 'mesa_ayuda', name: 'Mesa de ayuda', description: 'Solicitudes y tickets a las áreas del Servicio', section: 'Trabajo diario', icon: 'support', to: '/mesa-ayuda', quick: true, managed: true },
+  { code: 'mesa_ayuda', name: 'Mesa de ayuda', description: 'Solicitudes y tickets a las áreas del Servicio', section: 'Trabajo diario', icon: 'support', to: '/mesa-ayuda', quick: true, managed: true, schools: true },
+  { code: 'establecimiento', name: 'Mi establecimiento', description: 'Tus datos de contacto y la ficha de tu establecimiento', section: 'Trabajo diario', icon: 'people', to: '/establecimiento', quick: true, roles: ['ESTABLECIMIENTO'], managed: true, schools: true },
   { code: 'activos', name: 'Activos', description: 'Inventario de equipos', section: 'Equipamiento TI', icon: 'laptop', to: '/equipamiento/activos', quick: true, roles: READ_ALL, managed: true },
   { code: 'devoluciones', name: 'Devoluciones', description: 'Revisión técnica de equipos devueltos', section: 'Equipamiento TI', icon: 'swap', to: '/equipamiento/devoluciones', quick: true, roles: TI, managed: false },
   { code: 'recuperacion', name: 'Equipos por recuperar', description: 'Equipos en poder de personas desvinculadas', section: 'Equipamiento TI', icon: 'laptop', to: '/equipamiento/recuperacion', roles: [...TI, 'GESTION_PERSONAS'], managed: true },
@@ -65,7 +68,10 @@ export interface ModuleAccessInput {
   /** Códigos de módulo ampliados para esta persona (por perfil, unidad o directamente). */
   granted: ReadonlySet<string>;
 }
+/** Personal de establecimiento: tiene el perfil ESTABLECIMIENTO y ningún otro. Solo ve los módulos marcados schools. */
+export const isSchoolOnly = (roles: readonly string[]) => roles.includes('ESTABLECIMIENTO') && roles.every((r) => r === 'ESTABLECIMIENTO');
 export function canOpenModule(def: ModuleDef, a: ModuleAccessInput): boolean {
+  if (isSchoolOnly(a.roles)) return !!def.schools && !(a.disabled.has(def.code) && !def.restricted);
   if (a.disabled.has(def.code) && !def.restricted) return false;
   if (!def.roles) return true;
   if (def.roles.some((r) => a.roles.includes(r))) return true;

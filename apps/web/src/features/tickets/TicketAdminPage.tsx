@@ -7,9 +7,10 @@ import { CategoriesTab } from './admin/CategoriesTab';
 import { HoursSlaTab } from './admin/HoursSlaTab';
 import { RepliesTab } from './admin/RepliesTab';
 import { ReportTab } from './admin/ReportTab';
+import { SchoolStaffTab } from './admin/SchoolStaffTab';
 import { TeamTab } from './admin/TeamTab';
 
-type Tab = 'solicitudes' | 'equipo' | 'plazos' | 'respuestas' | 'opciones' | 'informe';
+type Tab = 'solicitudes' | 'escuelas' | 'equipo' | 'plazos' | 'respuestas' | 'opciones' | 'informe';
 
 function OptionsTab({ q, onSaved }: { q: AdminQueue; onSaved: () => void }) {
   const [name, setName] = useState(q.name);
@@ -88,10 +89,11 @@ export function TicketAdminPage() {
           {q && (
             <>
               <Tabs<Tab> label="Secciones de la administración" value={tab} onChange={setTab} tabs={[
-                { id: 'solicitudes', label: 'Tipos de solicitud' }, { id: 'equipo', label: 'Equipo y visibilidad' }, { id: 'plazos', label: 'Horario y plazos' },
+                { id: 'solicitudes', label: 'Tipos de solicitud' }, { id: 'escuelas', label: 'Establecimientos' }, { id: 'equipo', label: 'Equipo y visibilidad' }, { id: 'plazos', label: 'Horario y plazos' },
                 { id: 'respuestas', label: 'Respuestas frecuentes' }, { id: 'opciones', label: 'Opciones' }, { id: 'informe', label: 'Informe' },
               ]} />
               {tab === 'solicitudes' && <CategoriesTab key={q.id + JSON.stringify(q.categories)} q={q} onSaved={refresh} />}
+              {tab === 'escuelas' && <SchoolStaffTab />}
               {tab === 'equipo' && <TeamTab q={q} onSaved={refresh} />}
               {tab === 'plazos' && <HoursSlaTab key={q.id + JSON.stringify([q.hours, q.sla])} q={q} onSaved={refresh} />}
               {tab === 'respuestas' && <RepliesTab key={q.id} queueId={q.id} />}

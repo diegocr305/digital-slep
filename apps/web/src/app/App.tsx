@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ReactNode, useState } from 'react';
+import { isSchoolOnly } from '@slep/shared';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Alert, AppFooter, AppHeader, EmptyState, Sidebar } from '../components/ui';
 import { ModulesPage } from '../features/admin/ModulesPage';
@@ -25,6 +26,7 @@ import { AdpImportPage } from '../features/planning/AdpImportPage';
 import { CatalogImportPage } from '../features/planning/CatalogImportPage';
 import { GrantsPage } from '../features/planning/GrantsPage';
 import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/planning/PlanningHome';
+import { SchoolHome, SchoolPortalPage } from '../features/tickets/SchoolPortalPage';
 import { SchoolsPage } from '../features/planning/SchoolsPage';
 import { OrgChartPage } from '../features/org/OrgChartPage';
 import { CdpDetailPage } from '../features/presupuesto/CdpDetailPage';
@@ -47,7 +49,7 @@ import { profileOf, useNavItems } from './nav';
 function Shell() {
   const { me, logout } = useMe();
   const [open, setOpen] = useState(false);
-  const planning = usePlanningMe();
+  const planning = usePlanningMe(!isSchoolOnly(me?.roles ?? []));
   const { items } = useNavItems(me, !!planning.data && (planning.data.admin || planning.data.instruments.length > 0));
   // La campana avisa cuántas solicitudes esperan la firma de la persona conectada.
   const pending = usePending();
@@ -62,6 +64,11 @@ function Shell() {
       <AppFooter />
     </>
   );
+}
+/** Portada según el perfil: el personal de establecimientos tiene una propia y breve. */
+function Home() {
+  const { me } = useMe();
+  return isSchoolOnly(me?.roles ?? []) ? <SchoolHome /> : <HomePage />;
 }
 function RequireRole({ roles, children }: { roles: string[]; children: ReactNode }) {
   const { me } = useMe();
@@ -102,7 +109,8 @@ export function App() {
             <Route path="/guia-de-estilo" element={<StyleGuidePage />} />
             <Route element={<RequireAuth><Shell /></RequireAuth>}>
               <Route index element={<Navigate to="/inicio" replace />} />
-              <Route path="/inicio" element={<HomePage />} />
+              <Route path="/inicio" element={<Home />} />
+              <Route path="/establecimiento" element={<RequireRole roles={['ESTABLECIMIENTO']}><SchoolPortalPage /></RequireRole>} />
               <Route path="/pendientes" element={<PendingPage />} />
               <Route path="/equipamiento" element={<Navigate to="/equipamiento/movimientos" replace />} />
               <Route path="/equipamiento/activos" element={<RequireRole roles={READ_ALL}><AssetsPage /></RequireRole>} />

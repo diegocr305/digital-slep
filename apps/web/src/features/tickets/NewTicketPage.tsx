@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { isSchoolOnly } from '@slep/shared';
+import { Link, useNavigate } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
 import { ApiError, api, errorMessage, postForm } from '../../lib/api';
 import { useMe } from '../auth/auth';
 import { FieldDef, humanMinutes } from './ticketTypes';
+import { useSchoolMe } from './SchoolPortalPage';
 import { PRIORITY_LABEL } from './TicketsPage';
 
 interface Category { id: string; name: string; priority: string; description: string | null; fields: FieldDef[]; autoReply: boolean; autoClose: boolean; slaHours: number; firstResponseMin: number | null; resolutionMin: number | null }
@@ -25,6 +27,8 @@ export function NewTicketPage() {
   const { me } = useMe();
   const catalog = useQuery({ queryKey: ['tickets', 'catalog'], queryFn: () => api<Queue[]>('/tickets/catalog') });
   const schools = useQuery({ queryKey: ['tickets', 'schools'], queryFn: () => api<{ rbd: string; name: string }[]>('/tickets/schools') });
+  const school = useSchoolMe(isSchoolOnly(me?.roles ?? []));
+  const needsContact = !!school.data && !school.data.person.confirmed;
   const [queueId, setQueueId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [title, setTitle] = useState('');
@@ -60,6 +64,8 @@ export function NewTicketPage() {
       <Breadcrumb items={[{ label: 'Mesa de ayuda', to: '/mesa-ayuda' }, { label: 'Nueva solicitud' }]} />
       <PageTitle>Nueva solicitud</PageTitle>
       {catalog.data && !catalog.data.length && <Alert tone="warning">La mesa de ayuda aún no tiene áreas configuradas. Avise a la administración.</Alert>}
+      {needsContact && <Alert tone="warning" title="Falta confirmar sus datos de contacto">Antes de enviar una solicitud indique su cargo y un teléfono. <Link className="underline" to="/establecimiento">Ir a «Mi establecimiento»</Link></Alert>}
+      {school.data && <p className="mb-2 text-sm">Solicitud a nombre de <strong>{school.data.school.name}</strong> (RBD {school.data.school.rbd}).</p>}
       <Card>
         <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); setError(null); send.mutate(); }} aria-label="Nueva solicitud">
           {(catalog.data?.length ?? 0) > 1 && (
@@ -91,7 +97,7 @@ export function NewTicketPage() {
             </>
           )}
           {error && <Alert tone="danger">{error.text}</Alert>}
-          <div><Button type="submit" disabled={send.isPending || !categoryId}>Enviar solicitud</Button></div>
+          <div><Button type="submit" disabled={send.isPending || !categoryId || needsContact}>Enviar solicitud</Button></div>
         </form>
       </Card>
     </>

@@ -1,3 +1,5 @@
+/** Nombres de los datos de la ficha informática de un establecimiento. */
+export const TECH_LABEL: Record<string, string> = { conectividad: 'Conectividad', proveedor: 'Proveedor de internet', velocidadMbps: 'Velocidad (Mbps)', computadores: 'Computadores de escritorio', notebooks: 'Notebooks', impresoras: 'Impresoras', laboratorio: 'Laboratorio de computación', encargadoTi: 'Encargado/a de informática', observaciones: 'Observaciones' };
 export type FieldType = 'text' | 'longtext' | 'select' | 'date' | 'rut' | 'email' | 'school';
 export interface FieldDef { key: string; label: string; type: FieldType; required: boolean; options?: string[]; help?: string; prefill?: 'nombre' | 'rut' | 'correo' }
 export const FIELD_TYPE_LABEL: Record<FieldType, string> = { text: 'Texto corto', longtext: 'Texto largo', select: 'Lista de opciones', date: 'Fecha', rut: 'RUN', email: 'Correo', school: 'Establecimiento' };

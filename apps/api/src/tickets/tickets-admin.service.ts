@@ -13,14 +13,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { replyDef } from './tickets.service';
 
 export const AGENT_ROLES = ['AGENTE', 'SUPERVISOR', 'LECTOR'] as const;
+export const AUDIENCES = ['INTERNO', 'ESTABLECIMIENTO', 'AMBOS'] as const;
 export const AGENT_SCOPES = ['TODOS', 'GRUPO', 'PROPIOS'] as const;
 
 const queueBody = z.object({ code: z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9_]+$/), name: z.string().trim().min(3).max(80), description: z.string().trim().max(300).optional() });
 const categoryCore = {
   name: z.string().trim().min(3).max(80), priority: z.enum(PRIORITIES), slaHours: z.number().int().min(1).max(2000), useOwnSla: z.boolean(), description: z.string().trim().max(400).nullable(),
-  fields: fieldsSchema, autoReply: z.string().trim().max(3000).nullable(), autoClose: z.boolean(), groupId: z.string().uuid().nullable(), active: z.boolean(),
+  fields: fieldsSchema, autoReply: z.string().trim().max(3000).nullable(), autoClose: z.boolean(), groupId: z.string().uuid().nullable(), active: z.boolean(), audience: z.enum(AUDIENCES),
 };
-const categoryCreate = z.object({ queueId: z.string().uuid() }).extend({ ...categoryCore }).partial({ priority: true, slaHours: true, useOwnSla: true, description: true, fields: true, autoReply: true, autoClose: true, groupId: true, active: true }).required({ name: true });
+const categoryCreate = z.object({ queueId: z.string().uuid() }).extend({ ...categoryCore }).partial({ priority: true, slaHours: true, useOwnSla: true, description: true, fields: true, autoReply: true, autoClose: true, groupId: true, active: true, audience: true }).required({ name: true });
 const categoryUpdate = z.object(categoryCore).partial();
 const agentBody = z.object({ queueId: z.string().uuid(), run: z.string().trim().min(3), role: z.enum(AGENT_ROLES).default('AGENTE'), scope: z.enum(AGENT_SCOPES).default('TODOS') });
 const hoursBody = z.object({
@@ -55,7 +56,7 @@ export class TicketAdminService {
       }),
       groups: q.groups.map((g) => ({ id: g.id, name: g.name, active: g.active, members: g.members.map((m) => ({ id: m.userId, name: nameOf.get(m.userId) ?? '—' })) })),
       categories: q.categories.map((c) => ({
-        id: c.id, name: c.name, priority: c.priority, slaHours: c.slaHours, useOwnSla: c.useOwnSla, active: c.active, description: c.description, fields: fieldsSchema.safeParse(c.fields).data ?? [], autoReply: c.autoReply, autoClose: c.autoClose, groupId: c.groupId,
+        id: c.id, name: c.name, priority: c.priority, slaHours: c.slaHours, useOwnSla: c.useOwnSla, active: c.active, description: c.description, fields: fieldsSchema.safeParse(c.fields).data ?? [], autoReply: c.autoReply, autoClose: c.autoClose, groupId: c.groupId, audience: c.audience,
       })),
       agents: q.agents.map((a) => ({
         id: a.id, userId: a.userId, name: a.user.fullName, email: a.user.email, role: a.role, scope: a.scope, hasSignature: !!a.signature,
@@ -211,7 +212,7 @@ export class TicketAdminService {
     for (const c of DEFAULT_CATEGORIES) {
       if (await this.prisma.ticketCategory.findUnique({ where: { queueId_name: { queueId: q.id, name: c.name } } })) continue;
       await this.prisma.ticketCategory.create({
-        data: { queueId: q.id, name: c.name, priority: c.priority, slaHours: c.slaHours, description: c.description ?? null, fields: (c.fields ?? []) as unknown as Prisma.InputJsonValue, autoReply: c.autoReply ?? null, autoClose: c.autoClose ?? false },
+        data: { queueId: q.id, name: c.name, priority: c.priority, slaHours: c.slaHours, description: c.description ?? null, fields: (c.fields ?? []) as unknown as Prisma.InputJsonValue, autoReply: c.autoReply ?? null, autoClose: c.autoClose ?? false, audience: c.audience ?? 'INTERNO' },
       });
       out.categories++;
     }
