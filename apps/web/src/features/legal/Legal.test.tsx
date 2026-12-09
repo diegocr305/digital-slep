@@ -105,7 +105,7 @@ describe('Expediente', () => {
   });
   it('crea un documento desde una plantilla y avisa si faltan datos antes de finalizar', async () => {
     const doc: CaseDetail['documents'][number] = { id: 'dc1', title: 'Citación a declarar', templateCode: 'citacion_declarar', status: 'BORRADOR', currentVersion: 1, createdAt: '2026-12-02T10:00:00Z', versions: [{ version: 1, status: 'BORRADOR', reason: null, createdAt: '2026-12-02T10:00:00Z', folioFrom: null, folioTo: null, hasPdf: false }] };
-    const detail = { id: 'dc1', title: 'Citación a declarar', status: 'BORRADOR', currentVersion: 1, version: 1, content: 'Se cita a Testigo Ficticio. Actuario: {{actuario}}', versionStatus: 'BORRADOR', missing: ['actuario'], versions: [] };
+    const detail = { id: 'dc1', title: 'Citación a declarar', status: 'BORRADOR', currentVersion: 1, version: 1, content: '<p>Se cita a Testigo Ficticio.</p><p>Actuario: {{actuario}}</p>', versionStatus: 'BORRADOR', missing: ['actuario'], versions: [] };
     const calls = mockApi({
       '/api/v1/me': ME, '/api/v1/legal/cases/c1': caseDetail({ documents: [doc] }), 'POST /api/v1/legal/cases/c1/documents': () => ({ body: { id: 'dc1' } }),
       '/api/v1/legal/cases/c1/documents/dc1': detail, 'POST /api/v1/legal/cases/c1/documents/dc1/finalize': () => ({ status: 409, body: { message: 'Faltan datos por completar: {{actuario}}.' } }),
@@ -117,12 +117,40 @@ describe('Expediente', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/c1/documents'))).toBe(true));
     expect(body(calls.find((c) => c.method === 'POST' && c.url.endsWith('/c1/documents'))!)).toMatchObject({ templateCode: 'citacion_declarar' });
     expect(await screen.findByText(/Faltan datos/)).toBeInTheDocument();
-    expect(await screen.findByLabelText('Texto del documento')).toHaveValue('Se cita a Testigo Ficticio. Actuario: {{actuario}}');
+    expect(await screen.findByLabelText('Texto del documento')).toHaveTextContent('Se cita a Testigo Ficticio.Actuario: {{actuario}}');
+    expect(screen.getByRole('toolbar', { name: 'Formato del texto' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Finalizar y generar PDF' }));
     expect(await screen.findByText(/Faltan datos por completar: \{\{actuario\}\}/)).toBeInTheDocument();
   });
+it('da formato al documento con la barra y guarda el HTML', async () => {
+    const doc: CaseDetail['documents'][number] = { id: 'dc1', title: 'Acta', templateCode: null, status: 'BORRADOR', currentVersion: 1, createdAt: '2026-12-02T10:00:00Z', versions: [{ version: 1, status: 'BORRADOR', reason: null, createdAt: '2026-12-02T10:00:00Z', folioFrom: null, folioTo: null, hasPdf: false }] };
+    const detail = { id: 'dc1', title: 'Acta', status: 'BORRADOR', currentVersion: 1, version: 1, content: '<p>Texto del acta</p>', versionStatus: 'BORRADOR', missing: [], versions: [] };
+    const calls = mockApi({ '/api/v1/me': ME, '/api/v1/legal/cases/c1': caseDetail({ documents: [doc] }), '/api/v1/legal/cases/c1/documents/dc1': detail, 'POST /api/v1/legal/cases/c1/documents/dc1': () => ({ body: { version: 1, created: false } }) });
+    renderApp(<LegalCasePage />, { path: '/juridica/expedientes/:id', route: '/juridica/expedientes/c1' });
+    fireEvent.click(await screen.findByRole('tab', { name: /Documentos/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir' }));
+    expect(await screen.findByLabelText('Texto del documento')).toHaveTextContent('Texto del acta');
+    const save = screen.getByRole('button', { name: 'Guardar borrador' });
+    expect(save).toBeDisabled(); // sin cambios
+    fireEvent.click(screen.getByRole('button', { name: 'Centrar' }));
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/documents/dc1'))).toBe(true));
+    expect(body(calls.find((c) => c.method === 'POST' && c.url.endsWith('/documents/dc1'))!).content).toContain('text-align: center');
+    // La barra ofrece los estilos y el cambio de estilo de párrafo.
+    fireEvent.change(screen.getByLabelText('Estilo del párrafo'), { target: { value: 'h2' } });
+    await waitFor(() => expect(screen.getByLabelText('Texto del documento').querySelector('h2')).not.toBeNull());
+  });
+  it('quien solo lee ve el texto sin barra de formato', async () => {
+    const doc: CaseDetail['documents'][number] = { id: 'dc1', title: 'Acta', templateCode: null, status: 'FINAL', currentVersion: 1, createdAt: '2026-12-02T10:00:00Z', versions: [{ version: 1, status: 'FINAL', reason: null, createdAt: '2026-12-02T10:00:00Z', folioFrom: 1, folioTo: 2, hasPdf: true }] };
+    mockApi({ '/api/v1/me': ME, '/api/v1/legal/cases/c1': caseDetail({ me: { admin: false, roles: ['LECTOR'], lead: false, write: false, manage: false }, documents: [doc] }), '/api/v1/legal/cases/c1/documents/dc1': { id: 'dc1', title: 'Acta', status: 'FINAL', currentVersion: 1, version: 1, content: '<h2>Acta</h2><p>Cuerpo</p>', versionStatus: 'FINAL', missing: [], versions: [] } });
+    renderApp(<LegalCasePage />, { path: '/juridica/expedientes/:id', route: '/juridica/expedientes/c1' });
+    fireEvent.click(await screen.findByRole('tab', { name: /Documentos/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir' }));
+    expect(await screen.findByLabelText('Texto del documento')).toHaveTextContent('ActaCuerpo');
+    expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+  });
 });
-
 describe('Administrar Jurídica', () => {
   const overview = {
     modules: [{ code: 'juridica_sumarios', name: 'Sumarios e investigaciones sumarias', enabled: true, openCases: 3 }, { code: 'juridica_recursos', name: 'Descargos y recursos administrativos', enabled: false, openCases: 0 }, { code: 'juridica_judicial', name: 'Documentos para procesos judiciales', enabled: true, openCases: 1 }],

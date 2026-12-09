@@ -48,6 +48,7 @@ Los plazos por vencer, vencidos y las diligencias de hoy y mañana aparecen en l
 - Un documento se **finaliza** cuando no quedan datos pendientes: se genera el PDF con encabezado institucional, hash y fojas, y se guarda con su huella. La versión final no se edita: una corrección crea una **versión nueva con su razón**; la anterior sigue disponible.
 - **Foliación provisoria:** una foja por página, correlativa en el expediente, para documentos finalizados y PDF adjuntos. La regla definitiva la define Jurídica.
 - Editar una plantilla sube su versión; los documentos ya generados no cambian.
+- **Editor con formato:** el texto de los documentos y de las plantillas se edita con un editor de texto (estilos de párrafo, negrita, cursiva, subrayado, tachado, alineación, listas, citas, línea divisoria, línea de firma y «Insertar dato…» en las plantillas). El PDF respeta ese formato. El texto se guarda como un subconjunto de HTML que el servidor sanea (solo etiquetas permitidas y alineación; se descartan scripts, estilos y enlaces). Los documentos y plantillas anteriores, en texto plano, se convierten al abrirlos: cada línea pasa a ser un párrafo y los títulos en mayúsculas quedan en negrita. Los datos del expediente se insertan escapados.
 
 ## Archivos
 Se adjuntan PDF, Office o imágenes (hasta 10 MB, validados por su contenido). Cada archivo guarda su hash y se verifica al descargarlo.

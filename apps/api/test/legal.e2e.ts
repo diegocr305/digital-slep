@@ -258,6 +258,7 @@ describe('documentos, versiones y foliación', () => {
     const fin = await post(FISCAL, `/legal/cases/${c.id}/documents/${created.body.id}/finalize`);
     expect(fin.status).toBe(200);
     expect(fin.body).toMatchObject({ version: 1, folioFrom: 1 });
+    expect(fin.body.folioTo).toBeGreaterThanOrEqual(fin.body.folioFrom);
     const pdf = await get(FISCAL, `/legal/cases/${c.id}/documents/${created.body.id}/pdf`);
     expect(pdf.status).toBe(200);
     expect(pdf.headers['content-type']).toMatch(/pdf/);
@@ -277,7 +278,39 @@ describe('documentos, versiones y foliación', () => {
     expect(idx.map((i: { folioFrom: number }) => i.folioFrom)).toEqual([1, fin.body.folioTo + 1]);
     expect((await post(LECTOR, `/legal/cases/${c.id}/documents`, { templateCode: 'portada' })).status).toBe(404);
   });
-  it('las plantillas solo se ofrecen al tipo de expediente que corresponde y su edición sube la versión sin tocar lo ya generado', async () => {
+  it('guarda el texto con formato saneado, lo dibuja en el PDF y convierte los textos antiguos', async () => {
+    const c = await newCase();
+    const created = await post(FISCAL, `/legal/cases/${c.id}/documents`, { title: 'Acta con formato' });
+    const id = created.body.id;
+    const dirty = '<h2 style="text-align:center;color:red">Acta de prueba</h2><p>Primero <strong>importante</strong>, luego <em>énfasis</em> y <u>subrayado</u> <script>alert(1)</script>con texto suficiente para el documento.</p><ul><li><p>Uno</p></li><li><p>Dos</p></li></ul><ol><li><p>Paso</p></li></ol><blockquote><p>Cita textual</p></blockquote><hr><p onclick="x()">Cierre &amp; firma</p>texto suelto';
+    expect((await post(FISCAL, `/legal/cases/${c.id}/documents/${id}`, { content: dirty })).status).toBe(200);
+    const saved = (await get(FISCAL, `/legal/cases/${c.id}/documents/${id}`)).body.content as string;
+    expect(saved).toContain('<h2 style="text-align: center">Acta de prueba</h2>');
+    expect(saved).toContain('<strong>importante</strong>');
+    expect(saved).not.toMatch(/script|onclick|color:red|alert/);
+    expect(saved).toContain('<p>Cierre &amp; firma</p><p>texto suelto</p>');
+    const fin = await post(FISCAL, `/legal/cases/${c.id}/documents/${id}/finalize`);
+    expect(fin.status).toBe(200);
+    const pdf = await get(FISCAL, `/legal/cases/${c.id}/documents/${id}/pdf`).buffer(true).parse((res, cb) => { const chunks: Buffer[] = []; res.on('data', (x: Buffer) => chunks.push(x)); res.on('end', () => cb(null, Buffer.concat(chunks))); });
+    const loaded = await PDFDocument.load(pdf.body as Buffer);
+    expect(loaded.getPageCount()).toBe(fin.body.folioTo - fin.body.folioFrom + 1);
+    const text = (pdf.body as Buffer).toString('latin1');
+    expect(text).toContain('%PDF');
+    expect(text).toMatch(/Helvetica-Bold/);
+    expect(text).toMatch(/Helvetica-Oblique/);
+    // Un documento antiguo, en texto plano, se abre como HTML y se puede finalizar.
+    const old = await prisma.legalDocument.create({ data: { caseId: c.id, title: 'Antiguo', createdById: ID[FISCAL], versions: { create: { version: 1, content: 'ACTA ANTIGUA\nPrimera línea & más texto del acta antigua.\n\nSegunda línea del documento.', createdById: ID[FISCAL] } } } });
+    const o = (await get(FISCAL, `/legal/cases/${c.id}/documents/${old.id}`)).body;
+    expect(o.content).toBe('<p><strong>ACTA ANTIGUA</strong></p><p>Primera línea &amp; más texto del acta antigua.</p><p></p><p>Segunda línea del documento.</p>');
+    expect((await post(FISCAL, `/legal/cases/${c.id}/documents/${old.id}/finalize`)).status).toBe(200);
+    // Los datos del expediente entran escapados: un nombre con «<» o «&» no rompe el documento.
+    await post(FISCAL, `/legal/cases/${c.id}/parties`, { kind: 'TESTIGO', fullName: 'Testigo <b>& Cía', position: 'Docente' });
+    const party = (await detail(FISCAL, c.id)).parties[0].id;
+    const withParty = await post(FISCAL, `/legal/cases/${c.id}/documents`, { templateCode: 'citacion_declarar', partyId: party });
+    const html = (await get(FISCAL, `/legal/cases/${c.id}/documents/${withParty.body.id}`)).body.content as string;
+    expect(html).toContain('Testigo &lt;b&gt;&amp; Cía');
+    expect(html).not.toContain('<b>');
+  });  it('las plantillas solo se ofrecen al tipo de expediente que corresponde y su edición sube la versión sin tocar lo ya generado', async () => {
     const c = await newCase();
     expect((await post(FISCAL, `/legal/cases/${c.id}/documents`, { templateCode: 'escrito_judicial' })).status).toBe(400);
     const d = await detail(FISCAL, c.id);

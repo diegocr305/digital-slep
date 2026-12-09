@@ -6,3 +6,4 @@ export * from './permits';
 export * from './modules';
 export * from './cdp';
 export * from './legal';
+export * from './richtext';

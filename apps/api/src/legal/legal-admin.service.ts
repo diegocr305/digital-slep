@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { LEGAL_MODULES, LEGAL_MODULE_LABEL, LEGAL_MODULE_OF_TYPE, LEGAL_TEMPLATE_VARS, LEGAL_TYPES, LegalModule, LegalType } from '@slep/shared';
+import { LEGAL_MODULES, LEGAL_MODULE_LABEL, LEGAL_MODULE_OF_TYPE, LEGAL_TEMPLATE_VARS, LEGAL_TYPES, LegalModule, LegalType, isRich, sanitizeRich } from '@slep/shared';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth';
@@ -10,7 +10,7 @@ import { LEGAL_TEMPLATE_SEEDS } from './legal.templates';
 const modulesBody = z.array(z.enum(LEGAL_MODULES)).max(LEGAL_MODULES.length);
 const templateBody = z.object({
   code: z.string().trim().regex(/^[a-z][a-z0-9_]{1,40}$/, 'El código usa minúsculas, números y guion bajo').optional(), name: z.string().trim().min(3).max(120), folder: z.string().trim().max(60).optional().transform((v) => v || null),
-  types: z.array(z.enum(LEGAL_TYPES)).min(1), body: z.string().trim().min(10).max(40_000), active: z.boolean().default(true),
+  types: z.array(z.enum(LEGAL_TYPES)).min(1), body: z.string().trim().min(10).max(120_000), active: z.boolean().default(true),
 });
 
 /**
@@ -106,6 +106,8 @@ export class LegalAdminService {
   }
   async saveTemplate(u: AuthUser, raw: unknown, id?: string) {
     const b = parse(templateBody, raw);
+    // Las plantillas con formato se guardan saneadas; las antiguas, en texto plano, se conservan hasta que se editen.
+    if (isRich(b.body)) b.body = sanitizeRich(b.body);
     if (id) {
       const cur = await this.prisma.legalTemplate.findUnique({ where: { id } });
       if (!cur) throw new NotFoundException();

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   FIRST_STAGE, LEGAL_ACCESS_LABEL, LEGAL_ACCESS_ROLES, LEGAL_LEADS, LEGAL_MODULE_OF_TYPE, LEGAL_HEARING_KINDS, LEGAL_MODALITIES, LEGAL_NOTICE_VIAS,
   LEGAL_PARTY_KINDS, LEGAL_REGIMES, LEGAL_STAGES, LEGAL_TYPES, LEGAL_TYPE_LABEL, LEGAL_TYPE_PREFIX, LEGAL_WRITERS, LegalAccessRole, LegalType, MILESTONES, OPENING_DEADLINES,
-  addBusinessDays, businessDaysLeft, deadlineDays, deadlineRule, isIsoDate, isValidRun, milestoneOf, normalizeRun, stageLabel,
+  addBusinessDays, businessDaysLeft, deadlineDays, deadlineRule, escapeHtml, isIsoDate, isValidRun, milestoneOf, normalizeRun, richToText, stageLabel, toRichHtml,
 } from '@slep/shared';
 import { PDFDocument } from 'pdf-lib';
 import { randomUUID } from 'node:crypto';
@@ -472,7 +472,9 @@ export class LegalService {
     if (b.templateCode && !tpl) throw new BadRequestException('La plantilla no existe o no corresponde a este tipo de expediente');
     if (!tpl && !b.title) throw new BadRequestException('Indique el título del documento');
     if (b.partyId && !(await this.prisma.legalParty.findFirst({ where: { id: b.partyId, caseId: id } }))) throw new BadRequestException('El participante no pertenece al expediente');
-    const content = tpl ? renderVariables(tpl.body, await this.vars(c, b.partyId)).text : '';
+    // El texto de la plantilla pasa a HTML y los datos se insertan escapados.
+    const vars = Object.fromEntries(Object.entries(await this.vars(c, b.partyId)).map(([k, v]) => [k, v ? escapeHtml(v) : v]));
+    const content = tpl ? renderVariables(toRichHtml(tpl.body), vars).text : '<p></p>';
     const d = await this.prisma.$transaction(async (tx) => {
       const doc = await tx.legalDocument.create({ data: { caseId: id, templateCode: tpl?.code, templateVersion: tpl?.version, title: b.title ?? tpl!.name, createdById: u.id, versions: { create: { version: 1, content, createdById: u.id } } } });
       await this.event(tx, id, u, 'DOCUMENTO', `Documento creado: ${doc.title}`, { documentId: doc.id });
@@ -486,11 +488,13 @@ export class LegalService {
     const doc = await this.prisma.legalDocument.findFirst({ where: { id: documentId, caseId: id }, include: { versions: { orderBy: { version: 'desc' } } } });
     if (!doc) throw new NotFoundException();
     const v = doc.versions.find((x) => x.version === (version ?? doc.currentVersion)) ?? doc.versions[0];
-    const missing = [...v.content.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map((m) => m[1]);
-    return { id: doc.id, title: doc.title, status: doc.status, currentVersion: doc.currentVersion, version: v.version, content: v.content, versionStatus: v.status, reason: v.reason, missing: [...new Set(missing)], caseCode: c.code, versions: doc.versions.map((x) => ({ version: x.version, status: x.status, reason: x.reason, createdAt: x.createdAt })) };
+    const html = toRichHtml(v.content);
+    const missing = [...html.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map((m) => m[1]);
+    return { id: doc.id, title: doc.title, status: doc.status, currentVersion: doc.currentVersion, version: v.version, content: html, versionStatus: v.status, reason: v.reason, missing: [...new Set(missing)], caseCode: c.code, versions: doc.versions.map((x) => ({ version: x.version, status: x.status, reason: x.reason, createdAt: x.createdAt })) };
   }
   async saveDocument(u: AuthUser, id: string, documentId: string, raw: unknown) {
-    const b = parse(z.object({ content: z.string().max(60_000), title: text(3, 200).optional(), reason: opt(300) }), raw);
+    const b = parse(z.object({ content: z.string().max(200_000), title: text(3, 200).optional(), reason: opt(300) }), raw);
+    const content = toRichHtml(b.content);
     const { c } = await this.load(u, id, 'write');
     this.open(c);
     const doc = await this.prisma.legalDocument.findFirst({ where: { id: documentId, caseId: id }, include: { versions: { where: { }, orderBy: { version: 'desc' }, take: 1 } } });
@@ -498,17 +502,17 @@ export class LegalService {
     const last = doc.versions[0];
     if (last.status === 'BORRADOR') {
       await this.prisma.$transaction([
-        this.prisma.legalDocumentVersion.update({ where: { id: last.id }, data: { content: b.content } }),
+        this.prisma.legalDocumentVersion.update({ where: { id: last.id }, data: { content } }),
         ...(b.title ? [this.prisma.legalDocument.update({ where: { id: documentId }, data: { title: b.title } })] : []),
       ]);
       return { version: last.version, created: false };
     }
     // La versión final no se toca: una corrección es una versión nueva, con su razón.
     if (!b.reason) throw new BadRequestException('Indique por qué se corrige un documento ya finalizado: queda una versión nueva');
-    if (b.content === last.content) throw new BadRequestException('No hay cambios respecto de la versión final');
+    if (content === toRichHtml(last.content)) throw new BadRequestException('No hay cambios respecto de la versión final');
     const n = last.version + 1;
     await this.prisma.$transaction(async (tx) => {
-      await tx.legalDocumentVersion.create({ data: { documentId, version: n, content: b.content, reason: b.reason, createdById: u.id } });
+      await tx.legalDocumentVersion.create({ data: { documentId, version: n, content, reason: b.reason, createdById: u.id } });
       await tx.legalDocument.update({ where: { id: documentId }, data: { currentVersion: n, status: 'BORRADOR', ...(b.title ? { title: b.title } : {}) } });
       await this.event(tx, id, u, 'DOCUMENTO', `Nueva versión ${n} de «${doc.title}»: ${b.reason}`, { documentId, version: n });
     });
@@ -521,22 +525,23 @@ export class LegalService {
     if (!doc) throw new NotFoundException();
     const v = doc.versions[0];
     if (v.status === 'FINAL') throw new ConflictException('La versión ya está finalizada');
-    const left = [...new Set([...v.content.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map((m) => m[1]))];
+    const html = toRichHtml(v.content);
+    const left = [...new Set([...html.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map((m) => m[1]))];
     if (left.length) throw new ConflictException({ code: 'VARIABLES_PENDIENTES', message: `Faltan datos por completar: ${left.map((x) => `{{${x}}}`).join(', ')}. Complételos en el expediente o escríbalos en el texto.` });
-    if (v.content.trim().length < 20) throw new BadRequestException('El documento está vacío');
-    const hash = sha256(Buffer.from(v.content, 'utf8'));
+    if (richToText(html).length < 20) throw new BadRequestException('El documento está vacío');
+    const hash = sha256(Buffer.from(html, 'utf8'));
     const env = loadEnv();
     const now = new Date();
     // Foliación provisoria: una foja por página, correlativa en el expediente. La regla definitiva la define Jurídica.
     const folioFrom = (await this.prisma.legalCase.findUniqueOrThrow({ where: { id } })).folioNext;
     const { pdf, pages } = await renderLegalDocument({
-      title: doc.title, content: v.content, caseCode: c.code, version: v.version, reserved: c.reserved, folioFrom, contentHash: hash, createdAt: now, author: u.fullName,
+      title: doc.title, content: html, caseCode: c.code, version: v.version, reserved: c.reserved, folioFrom, contentHash: hash, createdAt: now, author: u.fullName,
       watermark: env.DEPLOYMENT_ENV === 'production' ? null : `AMBIENTE ${env.DEPLOYMENT_ENV.toUpperCase()} - SIN VALIDEZ`,
     });
     const key = `documentos/juridica/${c.code}/${doc.id}/v${v.version}-${LEGAL_PDF_TEMPLATE.version}.pdf`;
     const obj = await this.storage.put(key, pdf, 'application/pdf');
     await this.prisma.$transaction(async (tx) => {
-      const claim = await tx.legalDocumentVersion.updateMany({ where: { id: v.id, status: 'BORRADOR' }, data: { status: 'FINAL', sha256: obj.sha256, pdfKey: obj.key, folioFrom, folioTo: folioFrom + pages - 1 } });
+      const claim = await tx.legalDocumentVersion.updateMany({ where: { id: v.id, status: 'BORRADOR' }, data: { status: 'FINAL', content: html, sha256: obj.sha256, pdfKey: obj.key, folioFrom, folioTo: folioFrom + pages - 1 } });
       if (claim.count !== 1) throw new ConflictException('La versión ya fue finalizada');
       await tx.legalDocument.update({ where: { id: doc.id }, data: { status: 'FINAL' } });
       await tx.legalCase.update({ where: { id }, data: { folioNext: folioFrom + pages } });

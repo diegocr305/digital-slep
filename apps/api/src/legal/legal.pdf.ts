@@ -4,6 +4,7 @@
  * La firma no se dibuja: cada documento trae sus líneas de firma en el propio texto.
  */
 import * as path from 'node:path';
+import { richBlocks, toRichHtml } from '@slep/shared';
 import PDFDocument from 'pdfkit';
 
 const LOGO_DIR = path.join(__dirname, '..', '..', 'assets', 'logos');
@@ -33,16 +34,42 @@ export function renderLegalDocument(d: LegalPdfData): Promise<LegalPdfResult> {
     });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
-    doc.on('end', () => resolve({ pdf: Buffer.concat(chunks), pages: doc.bufferedPageRange().count }));
+    // El número de páginas se toma antes de cerrar: después de end() el documento ya no lo informa.
+    let pages = 0;
+    doc.on('end', () => resolve({ pdf: Buffer.concat(chunks), pages }));
     doc.on('error', reject);
     const INK = '#1B2A4A';
     const W = doc.page.width - 128;
     doc.font('Helvetica-Bold').fontSize(13).fillColor(INK).text(d.title.toUpperCase(), 64, 96, { width: W, align: 'center' });
-    doc.moveDown(1.2).font('Helvetica').fontSize(11).fillColor('black');
-    for (const para of d.content.replace(/\r\n/g, '\n').split('\n')) {
-      if (!para.trim()) { doc.moveDown(0.6); continue; }
-      const heading = /^[A-ZÁÉÍÓÚÑ0-9 .,:;/()ºN°-]{6,}$/.test(para.trim()) && para.trim().length < 80;
-      doc.font(heading ? 'Helvetica-Bold' : 'Helvetica').text(para, { width: W, align: heading ? 'left' : 'justify', lineGap: 2 });
+    doc.moveDown(1.2).fillColor('black');
+    const L = 64;
+    const SIZE = { p: 11, li: 11, quote: 11, h1: 16, h2: 13.5, h3: 12, hr: 11 } as const;
+    const fontOf = (kind: string, r: { bold?: boolean; italic?: boolean }) => {
+      const bold = !!r.bold || kind === 'h1' || kind === 'h2' || kind === 'h3';
+      const italic = !!r.italic || kind === 'quote';
+      return bold ? (italic ? 'Helvetica-BoldOblique' : 'Helvetica-Bold') : italic ? 'Helvetica-Oblique' : 'Helvetica';
+    };
+    // El contenido es el HTML saneado del editor (o texto plano anterior, que se convierte en párrafos).
+    for (const b of richBlocks(toRichHtml(d.content))) {
+      if (b.kind === 'hr') { doc.moveDown(0.3); doc.moveTo(L, doc.y).lineTo(L + W, doc.y).lineWidth(0.6).stroke('#888'); doc.moveDown(0.7); continue; }
+      const runs = b.runs.filter((r) => r.text.length);
+      if (!runs.length) { doc.moveDown(0.8); continue; }
+      const indent = b.indent * 18 + (b.kind === 'quote' ? 24 : 0) + (b.kind === 'li' ? 14 : 0);
+      const x = L + indent;
+      const width = W - indent;
+      const align = b.align ?? (b.kind === 'p' || b.kind === 'li' || b.kind === 'quote' ? 'justify' : 'left');
+      if (b.kind === 'h1' || b.kind === 'h2' || b.kind === 'h3') doc.moveDown(0.3);
+      if (b.kind === 'li' && b.bullet) doc.font('Helvetica').fontSize(11).text(b.bullet, x - 14, doc.y, { width: 14, lineBreak: false, continued: false }).moveUp();
+      const first = runs[0].text.replace(/^\s+/, '');
+      runs.forEach((r, i) => {
+        const text = i === 0 ? first : r.text;
+        const last = i === runs.length - 1;
+        // El último tramo se recorta por la derecha para que no sobre un espacio.
+        const opts = { width, align, lineGap: 2, continued: !last, underline: !!r.underline, strike: !!r.strike };
+        const piece = last ? text.replace(/\s+$/, '') : text;
+        doc.font(fontOf(b.kind, r)).fontSize(SIZE[b.kind]).fillColor('black');
+        if (i === 0) doc.text(piece, x, doc.y, opts); else doc.text(piece, opts);      });
+      doc.moveDown(b.kind === 'li' ? 0.25 : b.kind.startsWith('h') ? 0.5 : 0.6);
     }
     // Encabezado y pie en cada página, con su folio.
     const range = doc.bufferedPageRange();
@@ -62,6 +89,7 @@ export function renderLegalDocument(d: LegalPdfData): Promise<LegalPdfResult> {
         .text(`Fojas ${folio}`, 64 + W - 80, 790, { width: 80, align: 'right', lineBreak: false });
       doc.fillColor('black');
     }
+    pages = range.count;
     doc.end();
   });
 }

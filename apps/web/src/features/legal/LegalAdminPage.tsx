@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LEGAL_MODULES, LEGAL_MODULE_LABEL, LEGAL_TYPES, LEGAL_TYPE_LABEL, LegalModule, LegalType } from '@slep/shared';
-import { useState } from 'react';
-import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, FormField, PageTitle, Tabs, TextAreaField } from '../../components/ui';
+import { LEGAL_MODULES, LEGAL_MODULE_LABEL, LEGAL_TYPES, LEGAL_TYPE_LABEL, LegalModule, LegalType, richToText, toRichHtml } from '@slep/shared';
+import { useState, Suspense, lazy } from 'react';
+import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, FormField, PageTitle, Tabs } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useMe } from '../auth/auth';
 import { PersonLite } from './legalTypes';
 import { PersonPicker } from './PersonPicker';
+const RichTextEditor = lazy(() => import('../../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })));
 
 interface Member { id: string; run: string; fullName: string; position: string | null; email: string | null; admin: boolean; modules: LegalModule[] }
 interface Overview { modules: { code: LegalModule; name: string; enabled: boolean; openCases: number }[]; team: Member[]; vars: { key: string; help: string }[] }
@@ -80,7 +81,7 @@ function TeamTab({ ov, onDone }: { ov: Overview; onDone: () => void }) {
 }
 
 function TemplateEditor({ t, vars, onDone }: { t: Template | null; vars: Overview['vars']; onDone: () => void }) {
-  const [f, setF] = useState({ code: t?.code ?? '', name: t?.name ?? '', folder: t?.folder ?? '', types: (t?.types ?? ['SUMARIO']) as LegalType[], body: t?.body ?? '', active: t?.active ?? true });
+  const [f, setF] = useState({ code: t?.code ?? '', name: t?.name ?? '', folder: t?.folder ?? '', types: (t?.types ?? ['SUMARIO']) as LegalType[], body: t ? toRichHtml(t.body) : '<p></p>', active: t?.active ?? true });
   const [error, setError] = useState('');
   const save = useMutation({
     mutationFn: () => api(t ? `/legal-admin/templates/${t.id}` : '/legal-admin/templates', { method: 'POST', json: { ...(t ? {} : { code: f.code }), name: f.name, folder: f.folder || undefined, types: f.types, body: f.body, active: f.active } }),
@@ -97,12 +98,13 @@ function TemplateEditor({ t, vars, onDone }: { t: Template | null; vars: Overvie
       <fieldset className="flex flex-wrap gap-4"><legend className="text-sm font-semibold">Se ofrece en</legend>
         {LEGAL_TYPES.map((x) => <label key={x} className="flex items-center gap-2"><input type="checkbox" checked={f.types.includes(x)} onChange={(e) => setF({ ...f, types: e.target.checked ? [...f.types, x] : f.types.filter((y) => y !== x) })} /> {LEGAL_TYPE_LABEL[x]}</label>)}
       </fieldset>
-      <TextAreaField label="Texto de la plantilla" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} rows={16} required minLength={10} />
+      <Suspense fallback={<p role="status">Cargando el editor…</p>}><RichTextEditor label="Texto de la plantilla" value={f.body} onChange={(body) => setF((cur) => ({ ...cur, body }))} vars={vars} rows={16}
+        hint="Dé formato al texto y use «Insertar dato…» para los datos que se completan solos desde el expediente." /></Suspense>
       <details><summary className="cursor-pointer text-sm font-semibold">Datos que se completan solos</summary>
         <ul className="mt-1 list-disc pl-5 text-sm">{vars.map((v) => <li key={v.key}><code>{`{{${v.key}}}`}</code>: {v.help}</li>)}</ul>
       </details>
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Disponible para usar</label>
-      <div><Button type="submit" disabled={save.isPending || f.name.trim().length < 3 || !f.types.length || f.body.trim().length < 10 || (!t && f.code.length < 2)}>Guardar plantilla</Button></div>
+      <div><Button type="submit" disabled={save.isPending || f.name.trim().length < 3 || !f.types.length || richToText(f.body).length < 10 || (!t && f.code.length < 2)}>Guardar plantilla</Button></div>
     </form>
   );
 }

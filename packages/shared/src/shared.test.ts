@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isValidRun, normalizeRun, createMovementSchema, MODULES, canOpenModule, isSchoolOnly, addBusinessDays, businessDaysLeft, deadlineDays, LEGAL_TYPES, MILESTONES, DEADLINE_RULES, LEGAL_STAGES, OPENING_DEADLINES } from './index';
+import { isValidRun, normalizeRun, createMovementSchema, MODULES, canOpenModule, isSchoolOnly, richBlocks, sanitizeRich, plainToHtml, toRichHtml, richToText, isRich, addBusinessDays, businessDaysLeft, deadlineDays, LEGAL_TYPES, MILESTONES, DEADLINE_RULES, LEGAL_STAGES, OPENING_DEADLINES } from './index';
 
 describe('RUN', () => {
   it('valida dígito verificador', () => {
@@ -82,5 +82,33 @@ describe('plazos en días hábiles de Jurídica', () => {
     const granted = MODULES.filter((m) => canOpenModule(m, { roles: ['JURIDICA'], disabled: new Set(), granted: new Set(['juridica_sumarios']) })).map((m) => m.code);
     expect(granted).toContain('juridica_sumarios');
     expect(granted).not.toContain('juridica_recursos');
+  });
+});
+
+describe('texto con formato de los documentos', () => {
+  it('convierte texto plano en párrafos y deja en negrita los títulos en mayúsculas', () => {
+    expect(plainToHtml('ACTA DE CAREO\nTexto con <b> & más\n\nFin')).toBe('<p><strong>ACTA DE CAREO</strong></p><p>Texto con &lt;b&gt; &amp; más</p><p></p><p>Fin</p>');
+    expect(isRich('<p>x</p>')).toBe(true);
+    expect(isRich('Texto plano')).toBe(false);
+    expect(toRichHtml('Hola')).toBe('<p>Hola</p>');
+  });
+  it('sanea: solo quedan las etiquetas permitidas y la alineación', () => {
+    const dirty = '<p style="color:red; text-align: center" onclick="x()">Hola <b>mundo</b><script>alert(1)</script> <a href="javascript:x">enlace</a></p><img src=x onerror=y><iframe src="z">no</iframe>';
+    expect(sanitizeRich(dirty)).toBe('<p style="text-align: center">Hola <strong>mundo</strong> enlace</p>');
+    expect(sanitizeRich('<p>abierto <strong>sin cerrar')).toBe('<p>abierto <strong>sin cerrar</strong></p>');
+    expect(sanitizeRich('solo texto')).toBe('<p>solo texto</p>');
+    expect(sanitizeRich('<p>a</p></li></ul>')).toBe('<p>a</p>');
+    expect(sanitizeRich('<p>a</p>\nsuelto <strong>fuerte</strong><h2>T</h2>')).toBe('<p>a</p><p>suelto <strong>fuerte</strong></p><h2>T</h2>');
+  });
+  it('arma los bloques del PDF con sus marcas, listas y alineación', () => {
+    const b = richBlocks('<h2 style="text-align: center">Título</h2><p>Uno <strong>dos</strong> <em><u>tres</u></em></p><ul><li><p>a</p></li><li><p>b</p></li></ul><ol><li><p>x</p></li></ol><hr><p></p>');
+    expect(b.map((x) => x.kind)).toEqual(['h2', 'p', 'li', 'li', 'li', 'hr', 'p']);
+    expect(b[0].align).toBe('center');
+    expect(b[1].runs.map((r) => [r.text, !!r.bold, !!r.italic, !!r.underline])).toEqual([['Uno ', false, false, false], ['dos', true, false, false], [' ', false, false, false], ['tres', false, true, true]]);
+    expect(b.filter((x) => x.kind === 'li').map((x) => x.bullet)).toEqual(['•', '•', '1.']);
+    expect(b[6].runs).toEqual([]);
+  });
+  it('mide el texto sin etiquetas y respeta saltos de línea', () => {
+    expect(richToText('<p>Uno &amp; dos</p><p>Tres<br>cuatro</p>')).toBe('Uno & dos\nTres\ncuatro');
   });
 });

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LEGAL_HEARING_KINDS, LEGAL_HEARING_LABEL, LEGAL_HEARING_STATUS_LABEL, LEGAL_MODALITIES, LEGAL_MODALITY_LABEL, LEGAL_NOTICE_LABEL, LEGAL_NOTICE_VIAS, LEGAL_PARTY_KINDS, LEGAL_PARTY_LABEL } from '@slep/shared';
-import { useState } from 'react';
+import { useState, Suspense, lazy } from 'react';
 import { Alert, Button, Card, DataTable, EmptyState, FormField, SelectField, TextAreaField } from '../../components/ui';
 import { api, errorMessage, postForm } from '../../lib/api';
 import { CaseDetail, DocSummary, Hearing, Party, fmtDateTime, santiagoParts } from './legalTypes';
+const RichTextEditor = lazy(() => import('../../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })));
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 type Props = { c: CaseDetail; onChanged: () => void };
@@ -156,6 +157,7 @@ function DocEditor({ c, doc, onChanged }: { c: CaseDetail; doc: DocSummary; onCh
   const d = q.data;
   const content = text ?? d?.content ?? '';
   const final = d?.versionStatus === 'FINAL';
+  const missing = [...new Set([...content.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map((m) => m[1]))];
   const refresh = () => { setText(null); setReason(''); qc.invalidateQueries({ queryKey: ['legal', 'doc', c.id, doc.id] }); onChanged(); };
   const save = useMutation({
     mutationFn: () => api<{ version: number; created: boolean }>(`/legal/cases/${c.id}/documents/${doc.id}`, { method: 'POST', json: { content, reason: reason || undefined } }),
@@ -171,9 +173,10 @@ function DocEditor({ c, doc, onChanged }: { c: CaseDetail; doc: DocSummary; onCh
     <div className="mt-3 grid gap-3" aria-label={`Documento ${doc.title}`}>
       {error && <Alert tone="danger">{error}</Alert>}
       {info && <Alert tone="success" onClose={() => setInfo('')}>{info}</Alert>}
-      {!!d.missing.length && !final && <Alert tone="warning" title="Faltan datos">Complete {d.missing.map((m) => `{{${m}}}`).join(', ')}: se llenan solos desde el expediente (designe a la persona) o escríbalos en el texto.</Alert>}
+      {!!missing.length && !final && <Alert tone="warning" title="Faltan datos">Complete {missing.map((m) => `{{${m}}}`).join(', ')}: se llenan solos desde el expediente (designe a la persona) o escríbalos en el texto.</Alert>}
       <p className="text-sm">Versión {d.version} de {d.currentVersion} · {final ? 'finalizada: no se edita, una corrección crea una versión nueva' : 'borrador'}</p>
-      <TextAreaField label="Texto del documento" value={content} onChange={(e) => setText(e.target.value)} rows={18} disabled={!c.me.write || !!c.closedAt} />
+      <Suspense fallback={<p role="status">Cargando el editor…</p>}><RichTextEditor key={`${doc.id}-${d.version}-${d.versionStatus}`} label="Texto del documento" value={d.content} onChange={setText} disabled={!c.me.write || !!c.closedAt} rows={18}
+        hint="Use la barra para dar formato. Lo que ve aquí es lo que sale en el PDF." /></Suspense>
       {final && c.me.write && <FormField label="Razón de la corrección" hint="Obligatoria: la versión final no se modifica, se crea una nueva." value={reason} onChange={(e) => setReason(e.target.value)} />}
       <div className="flex flex-wrap gap-2">
         {c.me.write && !c.closedAt && <Button type="button" variant="secondary" disabled={save.isPending || (text === null) || (final && reason.trim().length < 3)} onClick={() => save.mutate()}>{final ? 'Guardar como versión nueva' : 'Guardar borrador'}</Button>}

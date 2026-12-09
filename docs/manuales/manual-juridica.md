@@ -21,6 +21,7 @@ Cada persona ve en el menú solo los submódulos que Jurídica le habilitó. Den
 - **Participantes:** agregue a inculpados, denunciantes y testigos. Quien figura como inculpado no puede ser designado en el expediente.
 - **Diligencias:** programe citaciones con fecha, hora y modalidad. Para cambiar la fecha use «Reprogramar» y escriba la razón. Registre si se realizó, no compareció o se suspendió.
 - **Notificaciones:** anote cada intento (vía y resultado). Con dos intentos infructuosos el sistema le recuerda la carta certificada.
+- **Formato del texto:** use la barra del editor: estilo de párrafo (Título, Subtítulo, Encabezado), negrita, cursiva, subrayado, tachado, alineación, listas, cita, línea divisoria y «Firma» para insertar una línea de firma. Lo que ve en pantalla es lo que sale en el PDF.
 - **Documentos:** cree desde una plantilla (el sistema completa fiscal, actuario, fechas y datos de la persona), revise el texto y pulse «Finalizar y generar PDF». Si faltan datos aparecen entre `{{ }}`: complételos antes de finalizar. Para corregir un documento ya final, guarde una versión nueva con su razón.
 - **Archivos:** adjunte antecedentes y escritos; los PDF se foliaron solos. El **índice** lista todo por fojas.
 - **Equipo:** la abogada responsable o quien administra Jurídica designa y termina calidades. Al cambiar de fiscal, el anterior pierde el acceso y queda el historial.
