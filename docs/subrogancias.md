@@ -32,6 +32,8 @@ Cada vez que alguien actúa por otra persona queda un aviso en el inicio («Est�
 - La subrogancia no concede otros perfiles ni módulos; solo la ruta de aprobación.
 - El aviso de justificaciones sigue llegando a la jefatura titular; el subrogante las ve en su bandeja de Asistencia.
 
+## Decisiones
+- **Documento de respaldo:** queda opcional (decidido).
+
 ## Pendiente de decidir
-- Si Jurídica exige que toda subrogancia tenga documento de respaldo (hoy es opcional).
-- Si el texto «(subrogante de …)» en los documentos debe ser «(S)» u otra fórmula.
+- Cómo debe figurar la subrogancia en los documentos: «(subrogante de …)», que es lo que hoy se imprime, o «(S)». Sin respuesta todavía.

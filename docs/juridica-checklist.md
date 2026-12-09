@@ -3,7 +3,7 @@
 - [ ] **Vigencia del manual.** El Manual (REX N.º 3494 de 2021) es del año 2021: confirmar vigencia y variantes con Jurídica.
 - [ ] **Plazos provisorios.** Descargos y recursos administrativos usan 5 días hábiles de forma provisoria. Confirmar plazo de recurrir y de responder por tipo de recurso.
 - [ ] **Cómputo de plazos.** El sistema cuenta días hábiles desde el día siguiente (lunes a viernes, sin festivos). Confirmar el cómputo por acto, y si la prórroga de 60 días del art. 135 es hábil o corrida.
-- [ ] **Firma.** Tipo de firma por acto y rol (fiscal, actuario, declarante, inculpado). Mecanismo de firma del declarante. ¿FirmaGob para funcionarios autorizados?
+- [ ] **Firma.** ClaveÚnica está en certificación (se espera esta semana): con ella se puede autenticar y firmar con firma electrónica simple, como en permisos y CDP. FirmaGob aún no se prueba en el ambiente de pruebas. Pendiente: tipo de firma por acto y rol (fiscal, actuario, declarante, inculpado) y mecanismo de firma del declarante.
 - [ ] **Foliación.** Regla aprobada (hoy una foja por página, correlativa). ¿Se folia cada documento al finalizar o al entregar el expediente?
 - [ ] **Notificaciones.** Efectos de cada vía (personal, carta certificada, correo) y cuándo corresponde carta certificada tras dos intentos infructuosos, por acto y régimen.
 - [ ] **Diligencias remotas.** Alcance de la videoconferencia y de la firma remota.
