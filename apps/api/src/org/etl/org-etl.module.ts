@@ -20,8 +20,10 @@ export interface EtlRow { run: string; fullName: string; action: EtlAction; chan
 const dateIso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const sameArray = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-const userInclude = { roles: { where: { orgUnitId: null } }, memberships: { include: { orgUnit: true } }, manager: { select: { run: true } } } satisfies Prisma.UserInclude;
+const userInclude = { roles: { where: { orgUnitId: null } }, memberships: { include: { orgUnit: true } }, manager: { select: { run: true, source: true, manager: { select: { run: true } } } } } satisfies Prisma.UserInclude;
 type ExistingUser = Prisma.UserGetPayload<{ include: typeof userInclude }>;
+/** Quien depende de un cargo vacante (subrogado en la plataforma) conserva ese cargo mientras el archivo siga indicando como jefatura a quien está sobre el cargo. */
+export const keepsVacantPost = (u: ExistingUser | undefined, managerRun: string | null) => !!u?.manager && u.manager.source === 'cargo' && (u.manager.manager?.run ?? null) === managerRun;
 
 /** Campos de ficha que el archivo de GDP fija (siempre que el archivo los informe). Devuelve los que cambian. */
 function scalarChanges(p: PlannedPerson, u: ExistingUser | undefined) {
@@ -67,7 +69,7 @@ export class OrgEtlService {
       if (u) {
         const unit = p.unitCode ? plan.units.find((x) => x.code === p.unitCode) : undefined;
         if (unit && u.memberships[0]?.orgUnit.code !== unit.code && u.memberships[0]?.orgUnit.name !== unit.name) extra.push('unidad');
-        if ((u.manager?.run ?? null) !== p.managerRun) extra.push('jefatura');
+        if ((u.manager?.run ?? null) !== p.managerRun && !keepsVacantPost(u, p.managerRun)) extra.push('jefatura');
         const have = new Set(u.roles.map((r) => r.role));
         if (p.roles.some((r) => !have.has(r))) extra.push('roles');
       }
@@ -104,6 +106,7 @@ export class OrgEtlService {
       for (const [i, p] of d.plan.people.entries()) ids.set(p.run, await this.applyPerson(tx, p, d.existing.get(p.run), d.rows[i].action, unitId, actor));
       // Segunda pasada: jefaturas (pueden apuntar a personas que se crean más abajo) y responsables de unidad.
       for (const p of d.plan.people) {
+        if (keepsVacantPost(d.existing.get(p.run), p.managerRun)) continue;
         const managerId = p.managerRun ? (ids.get(p.managerRun) ?? (await tx.user.findUnique({ where: { run: p.managerRun }, select: { id: true } }))?.id ?? null) : null;
         await tx.user.update({ where: { id: ids.get(p.run)! }, data: { managerId } });
       }

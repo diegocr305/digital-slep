@@ -89,7 +89,7 @@ export async function downloadDocument(documentId: string, signed: boolean, file
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export interface Me { id: string; run: string; fullName: string; roles: string[]; acting?: { userId: string; fullName: string }[]; authMethod: 'claveunica' | 'google' | 'dev' }
+export interface Me { id: string; run: string; fullName: string; roles: string[]; acting?: { userId: string; fullName: string }[]; replacedBy?: { userId: string; fullName: string } | null; authMethod: 'claveunica' | 'google' | 'dev' }
 export interface AuthConfig { identityProvider: 'dev' | 'session'; deploymentEnv: 'production' | 'qa' | 'development'; loginMethods: ('claveunica' | 'google')[]; claveunicaEnv: 'sandbox' | 'qa' | 'production' | null }
 /** simple: firma electrónica simple disponible. provider/enabled: firma electrónica avanzada (FirmaGob). */
 export interface AppConfig { signature: { simple: boolean; provider: 'MOCK' | 'FIRMAGOB' | 'DISABLED'; enabled: boolean; legallyValid: boolean } }

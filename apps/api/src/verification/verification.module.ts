@@ -4,6 +4,7 @@ import { Public } from '../auth/auth';
 import { loadEnv } from '../config/env';
 import { SIGNER_ROLE_LABEL, authMethodLabel, isTestAuth, maskRun } from '../documents/signature-common';
 import { formatVerificationCode, normalizeVerificationCode } from '../documents/verification';
+import { SubrogationLookup } from '../org/subrogation';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Eventos del documento que se muestran públicamente (sin IP, sin descargas, sin datos internos). */
@@ -31,7 +32,7 @@ const SIGNATURE_TYPE: Record<string, { label: string; state: 'firmado' | 'pendie
 
 @Injectable()
 export class VerificationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly subs: SubrogationLookup) {}
 
   /**
    * Datos verificables de un documento a partir de su código público.
@@ -59,6 +60,7 @@ export class VerificationService {
     const env = loadEnv();
     const type = SIGNATURE_TYPE[doc.signatureStatus] ?? { label: doc.signatureStatus, state: 'otro' as const };
     const signers = doc.signatureRequests.flatMap((r) => r.signers);
+    const held = await this.subs.holders(signers.filter((s) => s.status === 'PENDIENTE' && s.userId).map((s) => s.userId!));
     const simulated = signers.some((s) => s.authMethod?.startsWith('dev')) || doc.signatureStatus === 'SIMULADO';
 
     return {
@@ -116,8 +118,9 @@ export class VerificationService {
         signedSha256: doc.signedSha256,
         signers: signers.map((s) => ({
           role: s.capacity ?? SIGNER_ROLE_LABEL[s.role] ?? s.role,
-          name: s.signerName,
-          runMasked: maskRun(s.signerRun),
+          // Si quien debe firmar está ausente con subrogante, se muestra quien resuelve en su lugar.
+          name: s.status === 'PENDIENTE' && s.userId && held.get(s.userId) ? `${held.get(s.userId)!.fullName} (S)` : s.signerName,
+          runMasked: maskRun(s.status === 'PENDIENTE' && s.userId && held.get(s.userId) ? held.get(s.userId)!.run : s.signerRun),
           status: s.status,
           signedAt: s.signedAt,
           authMethod: s.signedAt ? authMethodLabel(s.authMethod) : null,

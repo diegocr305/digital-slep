@@ -52,8 +52,8 @@ export function TicketAdminPage() {
     onSuccess: () => { setCode(''); setName(''); setError(''); refresh(); }, onError: (e) => setError(errorMessage(e)),
   });
   const defaults = useMutation({
-    mutationFn: () => api<{ queue: number; categories: number; hours: number; sla: number; replies: number }>('/ticket-admin/defaults', { method: 'POST', json: {} }),
-    onSuccess: (r) => { setError(''); setDone(`Catálogo de TI cargado: ${r.categories} tipos de solicitud, ${r.replies} respuestas frecuentes${r.hours ? ', horario' : ''}${r.sla ? ' y plazos provisorios' : ''} nuevos. Lo que ya existía no se tocó.`); refresh(); },
+    mutationFn: () => api<{ queue: number; categories: number; hours: number; sla: number; replies: number; supervisor?: number }>('/ticket-admin/defaults', { method: 'POST', json: {} }),
+    onSuccess: (r) => { setError(''); setDone(`Catálogo de TI cargado: ${r.categories} tipos de solicitud, ${r.replies} respuestas frecuentes${r.hours ? ', horario' : ''}${r.sla ? ' y plazos sugeridos' : ''} nuevos${r.supervisor ? '. Quedó como supervisor de la mesa' : ''}. Lo que ya existía no se tocó; para aplicar los plazos sugeridos a lo existente use Horario y plazos.`); refresh(); },
     onError: (e) => setError(errorMessage(e)),
   });
   const q = list.data?.find((x) => x.id === selected) ?? list.data?.find((x) => x.code === 'TI') ?? list.data?.[0];

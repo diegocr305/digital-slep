@@ -262,7 +262,7 @@ describe('Administrar la mesa', () => {
     expect(await screen.findByText('Equipo con falla')).toBeInTheDocument();
     expect(screen.getByText(/0 campo\(s\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cargar catálogo sugerido de TI' }));
-    expect(await screen.findByText(/Catálogo de TI cargado: 7 tipos de solicitud, 7 respuestas frecuentes, horario y plazos provisorios nuevos/)).toBeInTheDocument();
+    expect(await screen.findByText(/Catálogo de TI cargado: 7 tipos de solicitud, 7 respuestas frecuentes, horario y plazos sugeridos nuevos/)).toBeInTheDocument();
     expect(calls.some((c) => c.url.endsWith('/defaults'))).toBe(true);
   });
   it('arma el formulario de una solicitud con sus campos', async () => {

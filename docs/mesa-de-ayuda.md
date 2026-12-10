@@ -17,7 +17,7 @@ Módulos `mesa_ayuda` (solicitudes) y `mesa_ayuda_admin` (configuración), en `/
 
 ## Plazos (SLA)
 - Se miden en **minutos hábiles**: calendario por cola (inicial lunes a jueves 07:30 a 19:00 y viernes 07:30 a 18:00) y feriados de la tabla `Holiday`.
-- Política por prioridad, con primera respuesta y resolución. Valores iniciales (minutos hábiles, provisorios): Urgente 60/240, Alta 120/480, Media 240/1440, Baja 480/2880. Cada tipo puede tener plazos propios.
+- Política por prioridad, con primera respuesta y resolución. Valores sugeridos (minutos hábiles; horario de la cola lunes a jueves 07:30 a 19:00 y viernes 07:30 a 18:00, un día hábil son 690 minutos): Urgente 30/240 (responde en 30 min, resuelve en 4 h), Alta 60/480 (1 h y 1 día), Media 240/1380 (4 h y 2 días), Baja 690/3450 (1 día y 5 días). Tienen plazo propio, por depender de visitas o compras: Creación de cuentas 11 h, Visita técnica y Pedir visita técnica 58 h (5 días), Solicitud de equipo o accesorio 115 h (10 días). «Cargar catálogo sugerido de TI» no pisa lo que ya existe y deja a quien lo ejecuta como supervisor si la cola no tiene; «Usar los plazos sugeridos» (Horario y plazos) sí reemplaza los plazos por prioridad y los de esos tipos.
 - Se pausa en «Esperando respuesta» y se recalcula al cambiar la prioridad. La bandeja filtra «Vencidos».
 - Informe para supervisión: totales, cumplimiento de plazos, por tipo y por agente.
 
@@ -29,7 +29,8 @@ Crear, tomar, asignar, cambiar estado o prioridad, derivar, cancelar, confirmar,
 
 ## Establecimientos (V2)
 El personal de escuelas y jardines usa el mismo enlace de SLEP Digital, con ClaveÚnica (por su RUN) o con su correo institucional. Solo ve **Inicio**, **Mesa de ayuda** y **Mi establecimiento**.
-- **Alta:** en Administrar la mesa de ayuda, pestaña «Establecimientos». Se pega una planilla (un;nombre;correo;rbd;cargo;telefono), se **revisa** y luego se carga. También se puede habilitar de una vez a los directores vigentes del directorio de Planificación (con revisión previa). Quien ya es funcionario/a no se convierte. Cambiar a alguien de establecimiento reinicia su confirmación. «Quitar acceso» desactiva la cuenta.
+- **Alta:** en Administrar la mesa de ayuda, pestaña «Establecimientos». Se pega una planilla (
+un;nombre;correo;rbd;cargo;telefono), se **revisa** y luego se carga. También se puede habilitar de una vez a los directores vigentes del directorio de Planificación (con revisión previa). Quien ya es funcionario/a no se convierte. Cambiar a alguien de establecimiento reinicia su confirmación. «Quitar acceso» desactiva la cuenta.
 - **Identificación:** antes de su primera solicitud la persona confirma su cargo y un teléfono en «Mi establecimiento». Sin eso el servidor rechaza la solicitud (FICHA_INCOMPLETA).
 - **Solicitudes:** cada tipo tiene una audiencia (funcionarios, establecimientos o ambos). El catálogo sugerido trae seis tipos para establecimientos (falla de equipo, internet, cuentas y claves, Office, visita técnica, otra consulta). La solicitud queda con el RBD del establecimiento y con el contacto escritos en la descripción. Cada persona ve solo sus solicitudes.
 - **Ficha informática:** cualquier persona del establecimiento puede completarla (conectividad, proveedor, velocidad, computadores, notebooks, impresoras, laboratorio, encargado/a, observaciones). Quien atiende la ve dentro de la solicitud.

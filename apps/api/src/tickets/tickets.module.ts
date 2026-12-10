@@ -68,6 +68,7 @@ export class TicketAdminController {
   @Post('queues/:id') @HttpCode(200) updateQueue(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.updateQueue(u, id, b); }
   @Post('queues/:id/hours') @HttpCode(200) hours(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setHours(u, id, b); }
   @Post('queues/:id/sla') @HttpCode(200) sla(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setSla(u, id, b); }
+  @Post('queues/:id/sla/defaults') @HttpCode(200) slaDefaults(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.applySuggestedSla(u, id); }
   @Post('categories') @HttpCode(200) createCategory(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.createCategory(u, b); }
   @Post('categories/:id') @HttpCode(200) updateCategory(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.updateCategory(u, id, b); }
   @Post('agents') @HttpCode(200) addAgent(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.addAgent(u, b); }

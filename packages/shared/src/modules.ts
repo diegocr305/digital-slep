@@ -62,6 +62,7 @@ export const MODULES: ModuleDef[] = [
   { code: 'mesa_ayuda_admin', name: 'Administrar mesa de ayuda', description: 'Colas, categorías, plazos y agentes', section: 'Administración', icon: 'settings', to: '/mesa-ayuda/administrar', roles: ['ADMIN_PLATAFORMA', 'ADMIN_TI'], managed: true },
   { code: 'modulos', name: 'Módulos y accesos', description: 'Qué módulos ve cada perfil, unidad o persona', section: 'Administración', icon: 'settings', to: '/administracion/modulos', roles: ['ADMIN_PLATAFORMA', 'ADMIN_TI'], managed: true, restricted: true },
   { code: 'usuarios', name: 'Usuarios', description: 'Personas, perfiles y estado', section: 'Administración', icon: 'person', to: '/administracion/usuarios', quick: true, roles: ['ADMIN_PLATAFORMA', 'ADMIN_TI'], managed: false, restricted: true },
+  { code: 'procedimientos', name: 'Catálogo de procedimientos', description: 'Procedimientos del Servicio (diagnóstico CPAT), su patrón de flujo y en qué versión se digitalizan', section: 'Administración', icon: 'folder', to: '/procedimientos', roles: ['ADMIN_PLATAFORMA', 'ADMIN_TI', 'DIRECTOR_EJECUTIVO', 'SUBDIRECTOR', 'PLANIFICACION_CONTROL'], managed: true },
   { code: 'auditoria', name: 'Auditoría', description: 'Registro de acciones en la plataforma', section: 'Administración', icon: 'history', to: '/auditoria', roles: ['ADMIN_PLATAFORMA', 'AUDITOR'], managed: true },
 ];
 

@@ -21,13 +21,13 @@ export const INTRANET_REPLY = [
   'Esta solicitud se cierra automáticamente. Si necesita algo más de Tecnologías de la Información, cree una solicitud nueva.',
 ].join('\n');
 
-export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: number; description?: string; fields?: FieldDef[]; autoReply?: string; autoClose?: boolean; audience?: 'INTERNO' | 'ESTABLECIMIENTO' | 'AMBOS' }[] = [
+export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: number; useOwnSla?: boolean; description?: string; fields?: FieldDef[]; autoReply?: string; autoClose?: boolean; audience?: 'INTERNO' | 'ESTABLECIMIENTO' | 'AMBOS' }[] = [
   {
     name: 'Restablecer o cambiar contraseña', priority: 'ALTA', slaHours: 8, description: 'Cuenta institucional (correo, Microsoft 365, Google). La clave provisoria se entrega en esta misma solicitud.',
     fields: [NOMBRE, RUT, ESTAB(false), F({ key: 'cuenta', label: 'Cuenta o correo cuya clave se restablece', type: 'text' }), F({ key: 'correo_alternativo', label: 'Correo alternativo de contacto', type: 'email', help: 'Para avisarle si hace falta algo más. La clave no se envía por ahí: se entrega en esta solicitud.' })],
   },
   {
-    name: 'Creación de cuentas', priority: 'MEDIA', slaHours: 24, description: 'Alta de cuentas para funcionarios nuevos o reemplazos.',
+    name: 'Creación de cuentas', priority: 'MEDIA', slaHours: 11, useOwnSla: true, description: 'Alta de cuentas para funcionarios nuevos o reemplazos.',
     fields: [
       ESTAB(false),
       F({ key: 'personas', label: 'Personas a las que se crea la cuenta', type: 'longtext', help: 'Una persona por línea, separado por punto y coma: RUN; Nombre completo; Cargo; Calidad jurídica; Estamento; E.E. que contrata; Departamento o unidad; Jefatura directa; Fecha desde; Fecha hasta (solo si es reemplazo). También puede adjuntar una planilla.' }),
@@ -38,13 +38,13 @@ export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: num
     fields: [F({ key: 'cuenta', label: 'Cuenta que usará la licencia', type: 'text' }), F({ key: 'estado', label: '¿Office está instalado en el computador?', type: 'select', options: ['Sí, ya está instalado', 'No está instalado', 'No lo sé'] })],
   },
   {
-    name: 'Visita técnica a establecimiento', priority: 'MEDIA', slaHours: 40, description: 'Solicitud de visita del equipo de TI a una escuela o jardín.',
+    name: 'Visita técnica a establecimiento', priority: 'MEDIA', slaHours: 58, useOwnSla: true, description: 'Solicitud de visita del equipo de TI a una escuela o jardín.',
     fields: [ESTAB(true), F({ key: 'motivo', label: 'Motivo de la visita', type: 'longtext' }), F({ key: 'fechas', label: 'Días y horarios en que pueden recibirnos', type: 'text', required: false })],
   },
   { name: 'Equipo con falla', priority: 'ALTA', slaHours: 16, fields: [F({ key: 'equipo', label: 'Equipo (marca, modelo o código de inventario)', type: 'text', required: false }), F({ key: 'ubicacion', label: 'Dónde está el equipo', type: 'text', required: false })] },
   { name: 'Internet o red', priority: 'ALTA', slaHours: 16, fields: [ESTAB(false)] },
   { name: 'Instalación de software', priority: 'MEDIA', slaHours: 24, fields: [F({ key: 'software', label: 'Programa que necesita', type: 'text' })] },
-  { name: 'Solicitud de equipo o accesorio', priority: 'MEDIA', slaHours: 40 },
+  { name: 'Solicitud de equipo o accesorio', priority: 'MEDIA', slaHours: 115, useOwnSla: true },
   { name: 'Cuenta, clave o acceso', priority: 'ALTA', slaHours: 8 },
   { name: 'Clave o consulta de la intranet', priority: 'BAJA', slaHours: 8, description: 'La intranet no la administra TI: se responde sola y se cierra.', autoReply: INTRANET_REPLY, autoClose: true },
   { name: 'Otra consulta de TI', priority: 'MEDIA', slaHours: 24 },
@@ -79,7 +79,7 @@ export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: num
     fields: [F({ key: 'cuenta', label: 'Cuenta que usará la licencia', type: 'text' }), F({ key: 'estado', label: '¿Office está instalado en el computador?', type: 'select', options: ['Sí, ya está instalado', 'No está instalado', 'No lo sé'] })],
   },
   {
-    name: 'Pedir visita técnica', priority: 'MEDIA', slaHours: 40, audience: 'ESTABLECIMIENTO', description: 'Para trabajos que no se pueden resolver a distancia.',
+    name: 'Pedir visita técnica', priority: 'MEDIA', slaHours: 58, useOwnSla: true, audience: 'ESTABLECIMIENTO', description: 'Para trabajos que no se pueden resolver a distancia.',
     fields: [F({ key: 'motivo', label: 'Motivo de la visita', type: 'longtext' }), F({ key: 'fechas', label: 'Días y horarios en que pueden recibirnos', type: 'text', required: false })],
   },
   { name: 'Otra consulta de TI del establecimiento', priority: 'MEDIA', slaHours: 24, audience: 'ESTABLECIMIENTO' },
@@ -87,12 +87,19 @@ export const DEFAULT_CATEGORIES: { name: string; priority: string; slaHours: num
 
 /** Horario de atención de TI por defecto (lunes a jueves 07:30 a 19:00, viernes 07:30 a 18:00). Se ajusta por día en la administración. */
 export const DEFAULT_HOURS = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMin: 450, endMin: weekday === 5 ? 1080 : 1140 }));
-/** Plazos provisorios en minutos hábiles. Son una propuesta para partir; TI los ajusta según su política. */
+/**
+ * Plazos sugeridos para TI, en minutos hábiles (horario de la cola: lunes a jueves 07:30 a 19:00 y viernes 07:30 a 18:00; un día hábil son 690 minutos).
+ * Pensados para un servicio que atiende a oficinas y a establecimientos: lo urgente (sin clases, sin red, cuenta bloqueada en horario de trabajo) se atiende en horas;
+ * lo rutinario, en días hábiles. La primera respuesta es la primera señal humana, no la solución.
+ *   URGENTE: responder en 30 min y resolver en 4 h.    ALTA: 1 h y 8 h (un día de trabajo).
+ *   MEDIA: 4 h y 2 días hábiles.                        BAJA: 1 día hábil y 5 días hábiles.
+ * Algunos tipos tienen plazo propio porque dependen de visitas o de compras (ver `useOwnSla` en las categorías).
+ */
 export const DEFAULT_SLA = [
-  { priority: 'URGENTE', firstResponseMin: 60, resolutionMin: 240 },
-  { priority: 'ALTA', firstResponseMin: 120, resolutionMin: 480 },
-  { priority: 'MEDIA', firstResponseMin: 240, resolutionMin: 1440 },
-  { priority: 'BAJA', firstResponseMin: 480, resolutionMin: 2880 },
+  { priority: 'URGENTE', firstResponseMin: 30, resolutionMin: 240 },
+  { priority: 'ALTA', firstResponseMin: 60, resolutionMin: 480 },
+  { priority: 'MEDIA', firstResponseMin: 240, resolutionMin: 1380 },
+  { priority: 'BAJA', firstResponseMin: 690, resolutionMin: 3450 },
 ];
 
 export const DEFAULT_REPLIES: { title: string; folder: string; action: 'NINGUNA' | 'ESPERA' | 'RESUELTO'; body: string }[] = [

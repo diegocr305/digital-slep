@@ -18,6 +18,12 @@ Módulo `subrogancias` (`/subrogancias`). Resuelve qué pasa con las solicitudes
 | Asistencia (justificaciones) | No cambia la jefatura directa registrada. | El subrogante ve y autoriza los días del equipo de la jefatura ausente. |
 | Organigrama visual | La cadena de aprobación de la ficha muestra al subrogante. | No aplica. |
 
+**Quien está ausente deja de resolver lo suyo.** Mientras rige la subrogancia (con subrogante o pasando al siguiente nivel):
+- Lo que estaba pendiente a su nombre (firmas de permisos, visaciones de CDP, justificaciones de asistencia) sale de su bandeja y llega a quien lo reemplaza.
+- En la solicitud y en la verificación pública el firmante pendiente figura como «Nombre (S)», con el RUN de quien resuelve. Las firmas que la persona ya hizo se conservan con su nombre.
+- Si la persona ausente intenta firmar o visar, el sistema se lo impide y le indica quién lo resuelve. A quien está ausente le aparece un aviso arriba.
+- Al terminar la subrogancia todo vuelve a la jefatura titular, sin tocar los documentos.
+- Si no hay subrogante, «el siguiente nivel» es la primera persona activa y no ausente que esté sobre la persona en su cadena de jefaturas (jefatura directa registrada en Usuarios). En la lista de Subrogancias, la columna «La reemplaza» muestra quién es hoy. Si no es quien se espera, corrija la jefatura directa de la persona ausente.
 Cada vez que alguien actúa por otra persona queda un aviso en el inicio («Está subrogando») y el registro de auditoría.
 
 ## Quién puede registrar

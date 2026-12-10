@@ -117,7 +117,7 @@ export function PermitDetailPage() {
         <ol className="space-y-2">
           {p.signers.map((s) => (
             <li key={s.role} className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--color-border)] p-3">
-              <span><strong>{s.roleLabel}</strong> · {s.name}</span>
+              <span><strong>{s.roleLabel}</strong> · {s.name}{s.onBehalfOf && <em className="text-[var(--color-muted)]"> (en lugar de {s.onBehalfOf}, que está ausente)</em>}</span>
               <span className="text-sm">
                 {s.status === 'FIRMADO' ? `Firmó el ${new Date(s.signedAt!).toLocaleString('es-CL')}` : s.current ? <strong>Pendiente: es su turno</strong> : p.status === 'RECHAZADA' || p.status === 'ANULADA' ? 'Sin efecto' : 'Pendiente'}
               </span>

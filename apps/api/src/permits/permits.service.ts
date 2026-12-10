@@ -13,6 +13,7 @@ import { SIGNER_ROLE_LABEL, SigningContext, assertFesAllowed, authMethodLabel, d
 import { appendSignatureRecord } from '../documents/signature-record.pdf';
 import { buildVerification, formatVerificationCode, generateVerificationCode } from '../documents/verification';
 import { HierarchyService, personLabel } from '../org/hierarchy';
+import { SubrogationLookup, actIds, mineIds } from '../org/subrogation';
 import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
@@ -21,8 +22,6 @@ import { PERMIT_TEMPLATE, renderPermit } from './permit.pdf';
 
 type Tx = Prisma.TransactionClient;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
-/** Personas por las que quien actúa puede resolver: ella misma y a quienes reemplaza hoy por una subrogancia. */
-const mineIds = (u: AuthUser) => [u.id, ...(u.acting ?? []).map((a) => a.userId)];
 const santiagoToday = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 /** Estado de la solicitud mientras espera la firma de cada calidad. */
 const WAITING: Record<string, PermitStatus> = { SOLICITANTE: 'PENDIENTE_SOLICITANTE', JEFATURA: 'PENDIENTE_JEFATURA', RESPONSABLE: 'PENDIENTE_RESPONSABLE', GDP: 'PENDIENTE_GDP' };
@@ -41,6 +40,7 @@ export class PermitsService {
     private readonly hierarchy: HierarchyService,
     @Inject(DOCUMENT_STORAGE) private readonly storage: DocumentStorage,
     private readonly notify: NotifyService,
+    private readonly subs: SubrogationLookup,
   ) {}
 
   // ---------- festivos y saldos ----------
@@ -202,7 +202,7 @@ export class PermitsService {
       if (!next || next.role === 'SOLICITANTE') return;
       const to = next.role === 'GDP'
         ? (await this.prisma.user.findMany({ where: { active: true, roles: { some: { role: 'GESTION_PERSONAS' } } }, select: { id: true } })).map((u) => u.id)
-        : next.userId ? [next.userId] : [];
+        : next.userId ? [(await this.subs.holders([next.userId])).get(next.userId)?.id ?? next.userId] : [];
       const role = SIGNER_ROLE_LABEL[next.role] ?? next.role;
       this.notify.toUsers(to, 'permiso_por_firmar', () => ({
         subject: `Solicitud de ${kind.toLowerCase()} de ${l.requesterName} espera tu firma`,
@@ -226,13 +226,18 @@ export class PermitsService {
     return this.signersOf(l).find((s) => s.status === 'PENDIENTE') ?? null;
   }
   private canActAs(s: { role: string; userId: string | null } | null, u: AuthUser) {
-    return !!s && (mineIds(u).includes(s.userId ?? '') || (s.role === 'GDP' && u.roles.includes('GESTION_PERSONAS')));
+    return !!s && (actIds(u).includes(s.userId ?? '') || (s.role === 'GDP' && u.roles.includes('GESTION_PERSONAS')));
   }
   private canRead(l: LeaveFull, u: AuthUser) {
     return l.requesterId === u.id || isGdp(u) || u.roles.includes('AUDITOR') || this.signersOf(l).some((s) => mineIds(u).includes(s.userId ?? ''));
   }
 
-  private view(l: LeaveFull, u: AuthUser) {
+  /** Quién resuelve hoy lo que está a nombre de una persona ausente. Se usa para mostrar al subrogante en lugar de quien está con licencia o feriado. */
+  private async holders(ls: LeaveFull[]) {
+    const ids = ls.flatMap((l) => this.signersOf(l).filter((s) => s.status === 'PENDIENTE' && s.userId).map((s) => s.userId!));
+    return ids.length ? this.subs.holders(ids) : new Map<string, { id: string; fullName: string } | null>();
+  }
+  private view(l: LeaveFull, u: AuthUser, holders: Map<string, { id: string; fullName: string } | null> = new Map()) {
     const doc = l.case.documents[0];
     const next = this.nextSigner(l);
     const mine = this.canActAs(next, u);
@@ -245,7 +250,10 @@ export class PermitsService {
       rejection: l.status === 'RECHAZADA' ? { role: SIGNER_ROLE_LABEL[l.rejectedRole ?? ''] ?? l.rejectedRole, reason: l.rejectedReason, at: l.decidedAt } : null,
       createdAt: l.createdAt,
       document: doc ? { id: doc.id, sha256: doc.originalSha256, signedSha256: doc.signedSha256, verificationCode: doc.verificationCode ? formatVerificationCode(doc.verificationCode) : null, signatureStatus: doc.signatureStatus } : null,
-      signers: this.signersOf(l).map((s) => ({ role: s.role, roleLabel: SIGNER_ROLE_LABEL[s.role] ?? s.role, name: s.signerName, status: s.status, signedAt: s.signedAt, current: s.id === next?.id })),
+      signers: this.signersOf(l).map((s) => {
+        const h = s.status === 'PENDIENTE' && s.userId ? holders.get(s.userId) : undefined;
+        return { role: s.role, roleLabel: SIGNER_ROLE_LABEL[s.role] ?? s.role, name: h ? `${h.fullName} (S)` : s.signerName, status: s.status, signedAt: s.signedAt, current: s.id === next?.id, ...(h ? { onBehalfOf: s.signerName } : {}) };
+      }),
       canSign: mine, canReject: mine && next?.role !== 'SOLICITANTE',
       canCancel: l.requesterId === u.id && (l.status as string).startsWith('PENDIENTE'),
     };
@@ -254,12 +262,13 @@ export class PermitsService {
   async get(id: string, user: AuthUser) {
     const l = await this.load(id);
     if (!this.canRead(l, user)) throw new NotFoundException();
-    return this.view(l, user);
+    return this.view(l, user, await this.holders([l]));
   }
 
   async listMine(user: AuthUser) {
     const rows = await this.prisma.leaveRequest.findMany({ where: { requesterId: user.id }, include: leaveInclude, orderBy: { createdAt: 'desc' }, take: 100 });
-    return rows.map((l) => this.view(l, user));
+    const h = await this.holders(rows);
+    return rows.map((l) => this.view(l, user, h));
   }
 
   /** Solicitudes que esperan la firma del usuario (como jefatura, responsable o Gestión de Personas) y, para él, la propia pendiente. */
@@ -267,7 +276,7 @@ export class PermitsService {
     const signers = await this.prisma.signatureSigner.findMany({
       where: {
         status: 'PENDIENTE',
-        OR: [{ userId: { in: mineIds(user) } }, ...(user.roles.includes('GESTION_PERSONAS') ? [{ role: 'GDP' }] : [])],
+        OR: [{ userId: { in: actIds(user) } }, ...(user.roles.includes('GESTION_PERSONAS') ? [{ role: 'GDP' }] : [])],
         request: { provider: 'FES', document: { case: { leave: { status: { in: Object.values(WAITING) } } } } },
       },
       include: { request: { include: { document: { include: { case: { include: { leave: { include: leaveInclude } } } } } } } },
@@ -277,7 +286,7 @@ export class PermitsService {
       const l = s.request.document.case.leave;
       if (!l) continue;
       const full = await this.load(l.id);
-      if (this.nextSigner(full)?.id === s.id) out.push(this.view(full, user));
+      if (this.nextSigner(full)?.id === s.id) out.push(this.view(full, user, await this.holders([full])));
     }
     return out.sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
   }
@@ -294,7 +303,8 @@ export class PermitsService {
       this.prisma.leaveRequest.count({ where }),
       this.prisma.leaveRequest.findMany({ where, include: leaveInclude, orderBy: { createdAt: 'desc' }, skip: (page - 1) * 25, take: 25 }),
     ]);
-    return { total, page, pageSize: 25, data: rows.map((l) => this.view(l, user)) };
+    const h = await this.holders(rows);
+    return { total, page, pageSize: 25, data: rows.map((l) => this.view(l, user, h)) };
   }
 
   async download(id: string, user: AuthUser, which: 'original' | 'signed') {
@@ -318,6 +328,7 @@ export class PermitsService {
     const doc = l.case.documents[0];
     const next = this.nextSigner(l);
     if (!doc || !next || doc.signatureStatus !== 'PENDIENTE_FES') throw new ConflictException('No hay una firma pendiente para esta solicitud');
+    if (next.userId === user.id && user.replacedBy) throw new ConflictException({ code: 'EN_SUBROGANCIA', message: `Tiene una subrogancia vigente: ${user.replacedBy.fullName} resuelve esta firma mientras usted está ausente. Si ya volvió, termine la subrogancia en «Subrogancias».` });
     if (!this.canActAs(next, user)) {
       const mineLater = this.signersOf(l).some((s) => s.userId === user.id && s.status === 'PENDIENTE');
       if (mineLater) throw new ConflictException({ code: 'NO_ES_SU_TURNO', message: `Aún no es su turno: falta la firma de ${SIGNER_ROLE_LABEL[next.role] ?? next.role}.` });
@@ -399,6 +410,7 @@ export class PermitsService {
     const l = await this.load(id);
     if (!this.canRead(l, user)) throw new NotFoundException();
     const next = this.nextSigner(l);
+    if (next && next.userId === user.id && user.replacedBy) throw new ConflictException({ code: 'EN_SUBROGANCIA', message: ('Tiene una subrogancia vigente: ' + user.replacedBy.fullName + ' resuelve esto mientras usted está ausente.') });
     if (!this.canActAs(next, user) || next!.role === 'SOLICITANTE') throw new ForbiddenException('No le corresponde pronunciarse sobre esta solicitud ahora');
     await this.close(l, 'RECHAZADA', { rejectedById: user.id, rejectedRole: next!.role, rejectedReason: reason }, user, 'permit.reject', { role: next!.role });
     await this.announce(id);

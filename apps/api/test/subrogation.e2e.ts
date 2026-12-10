@@ -176,6 +176,61 @@ describe('solicitudes que ya estaban en curso', () => {
   });
 });
 
+describe('quien está ausente deja de ver y de firmar lo suyo', () => {
+  it('con licencia y sin subrogante, lo pendiente pasa al siguiente nivel: se ve en la solicitud, en la bandeja y en la verificación pública', async () => {
+    const created = await create(SOL, paBody());
+    const id = created.body.id;
+    const sha = created.body.document.sha256;
+    await sign(SOL, id, sha);
+    const code = created.body.document.verificationCode as string;
+    // Antes de la licencia: la jefatura titular lo tiene en su bandeja y figura como firmante.
+    expect((await http().get('/api/v1/permits/inbox').set(as(JEFE))).body).toHaveLength(1);
+    expect((await http().get(`/api/v1/permits/${id}`).set(as(SOL))).body.signers[1].name).toBe('Jefe Unidad');
+    const s = await subro(GDP, { substituteId: null });
+    expect(s.status).toBe(200);
+    // Ahora quien figura es la subdirectora, y la bandeja del ausente queda vacía.
+    const view = (await http().get(`/api/v1/permits/${id}`).set(as(SOL))).body;
+    expect(view.signers[1]).toMatchObject({ name: 'Subdirectora Area (S)', onBehalfOf: 'Jefe Unidad', status: 'PENDIENTE', current: true });
+    expect((await http().get('/api/v1/permits/inbox').set(as(JEFE))).body).toEqual([]);
+    expect((await http().get('/api/v1/permits/inbox').set(as(SUB))).body.map((x: { id: string }) => x.id)).toEqual([id]);
+    const pub = await http().get(`/api/v1/public/verify/${code}`);
+    expect(pub.body.signature.signers.find((x: { role: string }) => /Jefatura/.test(x.role)).name).toBe('Subdirectora Area (S)');
+    expect(pub.body.signature.signers.find((s: { role: string }) => /Jefatura/.test(s.role)).runMasked).toBe('***' + SUB.slice(-5));
+    // El ausente no firma lo suyo mientras dure la subrogancia, ni lo rechaza.
+    const blocked = await sign(JEFE, id, sha);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe('EN_SUBROGANCIA');
+    expect((await http().post(`/api/v1/permits/${id}/reject`).set(as(JEFE)).send({ reason: 'No corresponde' })).status).toBe(409);
+    expect((await http().get('/api/v1/me').set(as(JEFE))).body.replacedBy).toMatchObject({ fullName: 'Subdirectora Area' });
+    // Si vuelve y termina la subrogancia, todo vuelve a su lugar.
+    expect((await http().post(`/api/v1/subrogations/${s.body.id}/end`).set(as(JEFE))).status).toBe(200);
+    expect((await http().get('/api/v1/permits/inbox').set(as(JEFE))).body).toHaveLength(1);
+    expect((await http().get('/api/v1/permits/inbox').set(as(SUB))).body).toEqual([]);
+    expect((await http().get(`/api/v1/permits/${id}`).set(as(SOL))).body.signers[1].name).toBe('Jefe Unidad');
+    expect((await sign(JEFE, id, sha)).body.status).toBe('PENDIENTE_RESPONSABLE');
+  });
+  it('con subrogante, el subrogante figura y firma; el ausente no', async () => {
+    const created = await create(SOL, paBody());
+    const id = created.body.id;
+    const sha = created.body.document.sha256;
+    await sign(SOL, id, sha);
+    await subro(GDP);
+    expect((await http().get(`/api/v1/permits/${id}`).set(as(SOL))).body.signers[1].name).toBe('Colega Jefatura (S)');
+    expect((await http().get('/api/v1/permits/inbox').set(as(JEFE))).body).toEqual([]);
+    expect((await sign(JEFE, id, sha)).status).toBe(409);
+    expect((await sign(COLEGA, id, sha)).body.status).toBe('PENDIENTE_RESPONSABLE');
+  });
+  it('lo que ya firmó la persona ausente se conserva con su nombre', async () => {
+    const created = await create(SOL, paBody());
+    const id = created.body.id;
+    const sha = created.body.document.sha256;
+    await sign(SOL, id, sha);
+    await sign(JEFE, id, sha);
+    await subro(GDP, { substituteId: null });
+    const signers = (await http().get(`/api/v1/permits/${id}`).set(as(SOL))).body.signers;
+    expect(signers[1]).toMatchObject({ name: 'Jefe Unidad', status: 'FIRMADO' });
+  });
+});
 describe('el listado', () => {
   it('Gestión de Personas ve todas; una jefatura solo las suyas, y se informa quién actúa hoy', async () => {
     await subro(GDP, { substituteId: null });

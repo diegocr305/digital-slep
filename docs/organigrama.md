@@ -109,3 +109,33 @@ Cada fase termina con pruebas, la prueba de servidor local en verde, documentaci
 1. Asignar el rol **Gestión de Personas** a las personas que corresponda (Administración → Usuarios).
 2. Revisar uno a uno los casos con jefatura distinta entre los archivos, si hace falta.
 3. Buzón de Workspace para correos y alertas.
+
+## Cargos y ajustes que la carga de GDP no deshace
+
+La carga de Gestión de Personas manda sobre cargo, jefatura y unidad de cada persona. Lo que la plataforma necesita y GDP aún no informa se registra con `apps/api/src/scripts/org-ajustes.ts` (en el servidor: `node dist/scripts/org-ajustes.js`). Es idempotente, queda en la auditoría y sin `--aplicar` solo muestra lo que haría. El archivo de ajustes lleva nombres de personas, así que no va al repositorio.
+
+- **Cargo vacante.** Un cargo que existe pero no tiene titular (por ejemplo, Encargado/a de Calidad de Vida) se representa con un registro de origen `cargo`: sin RUN real, sin correo, sin acceso y sin aparecer en buscadores. Ocupa su lugar en la cadena (`quien depende del cargo -> cargo -> jefatura del cargo`). Quien lo ejerce se registra como subrogante con motivo «Cargo vacante»: recibe y firma lo que llega al cargo y aparece como «Nombre (S)». Sin subrogante, las solicitudes suben a la jefatura del cargo. En el organigrama el cargo sale como «Cargo vacante. Lo ejerce Nombre (S)».
+- **Cuando haya titular.** GDP carga al titular como jefatura de esas personas: la carga lo respeta y el cargo vacante deja de intervenir. Mientras el archivo siga indicando como jefatura a quien está sobre el cargo, la carga no deshace la configuración. Para cambiar quién lo ejerce, se repite el ajuste con otra persona o se termina la subrogancia en Subrogancias.
+- **Cargo local.** Un cargo adicional de una persona (por ejemplo, Encargada de Presupuesto) se suma al cargo de GDP en el organigrama y no lo pisa la carga.
+- **Perfiles y firmantes del CDP.** El mismo archivo agrega perfiles y firmantes del CDP con su calidad.
+
+Archivo de ejemplo (nombres de fantasía):
+
+```json
+{
+  "cargosVacantes": [{ "nombre": "Encargado/a de Calidad de Vida", "reportaA": "Ana Subdirectora", "dependen": ["Beatriz Analista"], "ejerce": "Carla Encargada", "documento": "Memo 123" }],
+  "cargosLocales": [{ "persona": "Diana Presupuesto", "cargo": "Encargada de Presupuesto (titular)" }],
+  "perfiles": [{ "persona": "Diana Presupuesto", "perfil": "PRESUPUESTO" }, { "persona": "Esteban Analista", "perfil": "PRESUPUESTO" }],
+  "firmantesCdp": [{ "persona": "Diana Presupuesto", "puesto": "PRESUPUESTO", "calidad": "Encargada de Presupuesto" }]
+}
+```
+
+Uso: `node dist/scripts/org-ajustes.js ajustes.json --por <RUN de quien ejecuta> [--aplicar]`. Quien ejecuta debe ser administrador de la plataforma o de Gestión de Personas.
+
+En el servidor el script corre dentro del contenedor de la API y no ve archivos del servidor. El archivo se entrega por la entrada estándar (`-`):
+
+```
+sudo bash -c 'cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.qa) docker compose -f infra/compose/docker-compose.yml run --rm -T --no-deps api-qa node dist/scripts/org-ajustes.js - --por 12.345.678-5 < /tmp/ajustes.json'
+```
+
+Agregar `--aplicar` al final para guardar. Para producción cambiar `release.qa` por `release.prod` y `api-qa` por `api-prod`. Al terminar, borrar `/tmp/ajustes.json`.

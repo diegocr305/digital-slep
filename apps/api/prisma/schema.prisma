@@ -25,6 +25,8 @@ model User {
 
   // Ficha laboral (cargada por GDP; datos sensibles: solo GestiÃ³n de Personas)
   extraPositions   String[]  @default([])
+  /// Cargos asignados en la plataforma (por ejemplo, encargado de presupuesto). La carga de Gestión de Personas no los pisa.
+  localPositions   String[]  @default([])
   gender           String?
   initials         String?
   employeeType     String? // E.U.R., PRACTICANTE, ...
@@ -1417,4 +1419,33 @@ model TicketReply {
   queue       TicketQueue @relation(fields: [queueId], references: [id])
 
   @@index([queueId, active])
+}
+
+/// Catálogo de procedimientos administrativos del Servicio (diagnóstico CPAT) con su estado de digitalización en la plataforma.
+model Procedure {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Código del registro en el catálogo CPAT (por ejemplo PA-SER00605-00002).
+  code        String   @unique
+  name        String
+  /// FUNCION_COMUN | FUNCION_ESPECIFICA | OTRA_TRAMITACION
+  kind        String
+  area        String
+  /// Dimensiones del diagnóstico (tipo de inicio, nivel, canales, expediente, autenticación, firma, plataformas, etc.), tal como vienen.
+  dimensions  Json     @default("{}")
+  /// Transacciones del año de referencia.
+  volume      Int      @default(0)
+  /// Patrón de flujo: SOLICITUD_APROBACION | SOLICITUD_ESTABLECIMIENTO | TICKETS | EXPEDIENTE_JURIDICO | PLANIFICACION | INTERNO | ORGANO_COLEGIADO | CIUDADANIA | EXTERNO
+  pattern     String
+  /// HECHO | V1 | V2 | V3 | EXTERNO
+  wave        String
+  /// Módulo de la plataforma o sistema externo que lo atiende.
+  system      String?
+  note        String?
+  /// PENDIENTE | EN_CURSO | LISTO (solo tiene sentido fuera de EXTERNO).
+  status      String   @default("PENDIENTE")
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+
+  @@index([wave])
+  @@index([area])
 }

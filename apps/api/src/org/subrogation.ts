@@ -10,10 +10,10 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const MAX_UP = 20;
-export const SUBROGATION_REASONS = ['VACACIONES', 'LICENCIA', 'PERMISO', 'COMISION', 'DESVINCULACION', 'OTRO'] as const;
+export const SUBROGATION_REASONS = ['VACACIONES', 'LICENCIA', 'PERMISO', 'COMISION', 'DESVINCULACION', 'VACANTE', 'OTRO'] as const;
 export type SubrogationReason = (typeof SUBROGATION_REASONS)[number];
 export const SUBROGATION_REASON_LABEL: Record<SubrogationReason, string> = {
-  VACACIONES: 'Feriado legal', LICENCIA: 'Licencia médica', PERMISO: 'Permiso', COMISION: 'Comisión de servicio', DESVINCULACION: 'Desvinculación o cese', OTRO: 'Otro motivo',
+  VACACIONES: 'Feriado legal', LICENCIA: 'Licencia médica', PERMISO: 'Permiso', COMISION: 'Comisión de servicio', DESVINCULACION: 'Desvinculación o cese', VACANTE: 'Cargo vacante', OTRO: 'Otro motivo',
 };
 
 export const santiagoToday = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
@@ -76,18 +76,31 @@ export async function activeAbsences(prisma: PrismaService, today = santiagoToda
   });
 }
 
-/** Personas a las que `userId` reemplaza hoy. Sin subrogancias vigentes cuesta una sola consulta. */
-export async function actingFor(prisma: PrismaService, userId: string): Promise<ActingFor[]> {
+export interface SubrogationState { acting: ActingFor[]; replacedBy: ActingFor | null }
+/** Personas a las que reemplaza `userId` hoy y, si él mismo está ausente, quién lo reemplaza. Sin subrogancias vigentes cuesta una sola consulta. */
+export async function subrogationState(prisma: PrismaService, userId: string): Promise<SubrogationState> {
   const rows = await activeAbsences(prisma);
-  if (!rows.length) return [];
+  if (!rows.length) return { acting: [], replacedBy: null };
   const people = await loadPeople(prisma, rows.flatMap((r) => [r.absentId, ...(r.substituteId ? [r.substituteId] : [])]));
   const eff = resolveSubstitutes(rows, people);
-  const ids = [...eff].filter(([, s]) => s === userId).map(([x]) => x);
-  if (!ids.length) return [];
-  const users = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } });
-  return users.map((u) => ({ userId: u.id, fullName: u.fullName }));
+  const covered = [...eff].filter(([, s]) => s === userId).map(([x]) => x);
+  const mine = eff.get(userId);
+  const holder = mine && mine !== userId ? mine : null;
+  const need = [...covered, ...(holder ? [holder] : [])];
+  if (!need.length) return { acting: [], replacedBy: null };
+  const names = new Map((await prisma.user.findMany({ where: { id: { in: need } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
+  return { acting: covered.map((id) => ({ userId: id, fullName: names.get(id) ?? '' })), replacedBy: holder ? { userId: holder, fullName: names.get(holder) ?? '' } : null };
 }
+/** Personas a las que `userId` reemplaza hoy. */
+export async function actingFor(prisma: PrismaService, userId: string): Promise<ActingFor[]> { return (await subrogationState(prisma, userId)).acting; }
 
+/** Personas por las que alguien puede ver lo que está a su nombre: ella misma y a quienes reemplaza. */
+export const mineIds = (u: { id: string; acting?: ActingFor[] }) => [u.id, ...(u.acting ?? []).map((a) => a.userId)];
+/**
+ * Personas por las que alguien puede resolver (firmar, visar, autorizar) hoy. Quien está ausente con subrogante no resuelve lo suyo:
+ * lo resuelve su subrogante hasta que termine la subrogancia.
+ */
+export const actIds = (u: { id: string; acting?: ActingFor[]; replacedBy?: ActingFor | null }) => [...(u.replacedBy ? [] : [u.id]), ...(u.acting ?? []).map((a) => a.userId)];
 @Injectable()
 export class SubrogationLookup {
   constructor(private readonly prisma: PrismaService) {}
@@ -98,4 +111,15 @@ export class SubrogationLookup {
     return resolveSubstitutes(rows, await loadPeople(this.prisma, rows.flatMap((r) => [r.absentId, ...(r.substituteId ? [r.substituteId] : [])])));
   }
   acting(userId: string) { return actingFor(this.prisma, userId); }
+  /** Quién resuelve hoy lo que está a nombre de cada persona ausente de la lista (null: nadie). Solo trae a las que están ausentes. */
+  async holders(ids: string[]): Promise<Map<string, { id: string; fullName: string; run: string } | null>> {
+    const eff = await this.effective();
+    const out = new Map<string, { id: string; fullName: string; run: string } | null>();
+    const absent = [...new Set(ids)].filter((id) => eff.has(id));
+    if (!absent.length) return out;
+    const subs = [...new Set(absent.map((id) => eff.get(id)).filter((s): s is string => !!s))];
+    const people = new Map((await this.prisma.user.findMany({ where: { id: { in: subs } }, select: { id: true, fullName: true, run: true } })).map((x) => [x.id, x]));
+    for (const id of absent) { const s = eff.get(id); const p = s ? people.get(s) : undefined; out.set(id, s && s !== id && p ? { id: s, fullName: p.fullName, run: p.run } : null); }
+    return out;
+  }
 }

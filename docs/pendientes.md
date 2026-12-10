@@ -1,0 +1,98 @@
+# Pendientes de SLEP Digital
+
+Estado al 9 de diciembre de 2026. Cada punto indica quién lo resuelve: **SLEP** (decisión o dato), **Desarrollo** (hay que construirlo) o **Externo** (otra institución o proveedor). Los detalles de cada área están en su checklist; aquí se resume qué falta y a quién se le pide.
+
+## 1. Para operar lo ya construido
+
+| # | Pendiente | De quién | Detalle |
+|---|---|---|---|
+| 1.1 | Desplegar a QA, probar y luego producción. Hay migraciones de mesa TI, establecimientos, subrogancias y Jurídica. | SLEP (TI) | `docs/deployment.md` |
+| 1.2 | Agregar el dominio de correo de las escuelas a `GOOGLE_ALLOWED_DOMAINS` si ingresarán con correo institucional. | SLEP (TI) | Variable del servidor. Sin ella, el personal de escuelas no puede entrar con correo. |
+| 1.3 | Cargar en QA: catálogo de TI («Cargar catálogo sugerido de TI», que además deja a quien lo ejecuta como supervisor), plantillas de Jurídica, equipo de Jurídica y personal de establecimientos. | SLEP (TI) | Administrar mesa de ayuda y Administrar Jurídica. |
+| 1.4 | Aplicar «Usar los plazos sugeridos» en QA (Horario y plazos). Las categorías creadas antes de esta versión quedaron con plazo propio apagado o antiguo. | SLEP (TI) | Reemplaza los plazos por prioridad y los de cuatro tipos de solicitud. |
+| 1.5 | Configurar el buzón institucional (SMTP). Hoy los avisos por correo quedan registrados como `mail.skipped`. | SLEP (TI) | Sin buzón no hay correos de avisos ni de claves. |
+| 1.6 | Certificación de ClaveÚnica (en proceso). Después, probar el ingreso real con funcionarios y con personal de escuelas. | Externo | `docs/claveunica-certificacion.md` |
+| 1.7 | Probar el ambiente de pruebas de FirmaGob y decidir si se usa para actos que exijan firma avanzada. | SLEP | `docs/firmagob.md` |
+| 1.8 | Entregar la nómina de personal de los establecimientos (formato del directorio). La carga masiva ya existe, con planilla de ejemplo. | SLEP (escuelas) | Pestaña «Establecimientos» de la mesa. |
+| 1.9 | Exportar de Freshdesk tickets, conversaciones, adjuntos y respuestas frecuentes. | SLEP (TI) | Necesario para la importación (V3 de la mesa). |
+
+## 2. Decisiones que bloquean desarrollo, por área
+
+### 2.1 Planificación (Claudia Oyarzún y equipo)
+
+- **Matriz de PMG** (Programa de Mejoramiento de la Gestión, anual). Hoy el instrumento aparece como «En construcción». Hace falta el Excel con: objetivos o etapas, indicadores, fórmulas, metas, ponderaciones, cortes, medios de verificación, quién reporta y quién revisa.
+- **Matriz de CGE** (Convenio de Gestión Educacional, convenios directivos). Misma estructura. Aclarar si reemplaza o convive con ADP EE y a qué establecimientos aplica.
+- **Matriz de CDC 2027** en Excel. Hoy solo existe en el código del prototipo anterior (9 indicadores, meta 98 %).
+- **Asignar quién reporta y quién revisa cada indicador** (Planificación > Accesos por instrumento). Sin esto solo la administración ve y registra.
+- **Aclaraciones del catálogo:** PAL2027-04 (universo de establecimientos) y PAL2027-05 (meta «Diagnóstico inicial» frente a 100 %). Formalizar la corrección del convenio ADP II remitida el 01-12-2026.
+- **ADP EE:** 22 indicadores sin metas y 6 convenios con ponderaciones que no suman 100 %. Se corrigen en la ficha del convenio con respaldo.
+- Cuando lleguen las matrices: Desarrollo agrega un cargador para ese formato y habilita las pantallas (`InstrumentPending`). Ver `docs/planificacion-control-gestion.md`, secciones 7 a 10.
+
+### 2.2 Presupuesto (Jocelyn González, encargada)
+
+Se le pregunta a ella. La lista completa está en `docs/presupuesto-checklist-area.md`. Lo principal:
+
+- Numeración del CDP: correlativo por año o por año y programa, cuándo se asigna, reutilización de anulados y formato (`292`, `0292`, `01`).
+- N.º de formulario y folio presupuestario: quién los asigna y con qué criterio.
+- Firmantes y calidades; si una misma persona firma dos veces en distinta calidad; si alcanza la firma electrónica simple.
+- Etapas posteriores a la emisión del CDP (compromiso, OC, REX): hoy el módulo se detiene en la emisión.
+- Finanzas ya usa recepciones conforme, Acepta (seguimiento de facturas) y SIGFE. **Pregunta:** ¿se necesita que el CDP se vincule con alguno de ellos (por ejemplo, el número de CDP en la OC o en la recepción conforme)? Si no, no se construye nada de finanzas.
+
+### 2.3 Jurídica
+
+Ver `docs/juridica-checklist.md`. Sin respuesta todavía:
+
+- Firma por acto y rol (fiscal, actuario, declarante, inculpado) y mecanismo de firma del declarante.
+- Foliación: si se folia al finalizar cada documento o al entregar el expediente.
+- Notificaciones: efectos de cada vía y cuándo corresponde carta certificada, por acto y régimen.
+- Tipos de recurso administrativo y documentos que exige cada uno (reposición, jerárquico, revisión, otros).
+- Plazos de descargos y recursos (hoy 5 días hábiles provisorios) y cómputo de la prórroga del art. 135.
+- Vigencia del manual (REX 3494 de 2021), reglas por régimen P01 y P02, custodia y retención de expedientes, equipo y administración.
+- Revisión de las 29 plantillas iniciales.
+
+### 2.4 Mesa de ayuda TI (resuelto por ahora)
+
+- **Supervisor:** Diego Cabrera (ADMIN_PLATAFORMA), hasta que la jefatura designe a otra persona.
+- **Plazos:** fijados por TI con criterio propio (`docs/mesa-de-ayuda.md`, sección Plazos). Revisar con la jefatura cuando haya meses de datos reales; el informe de la mesa muestra cuántos se cumplen.
+- Pendiente: definir el equipo con roles y grupos (quién es agente, quién lector).
+
+### 2.5 Digitalización de procedimientos (Ley 21.180)
+
+- **Normas técnicas y guías de la wiki de Gobierno Digital:** dejar los PDF en sources/normas/ (la wiki no se puede leer desde la herramienta). Ver docs/normativa-transformacion-digital.md.
+- **Salidas pedagógicas:** el área debe confirmar los requisitos, el formulario actual, quién revisa y cómo se envía la carta al DEPROV (docs/salidas-pedagogicas.md, sección 4).
+- **Permiso sin goce de remuneraciones:** esperando los datos de Gestión de Personas.
+- **DocDigital:** definir si el envío entre órganos se registra a mano o por integración.
+
+### 2.6 Subrogancias
+
+Sin decisiones pendientes. El viernes cierra a las 18:00 y el respaldo es opcional.
+
+## 3. Por desarrollar
+
+| Módulo | Qué falta | Depende de |
+|---|---|---|
+| Jurídica | Firma de actas con ClaveÚnica (fiscal y actuario) y mecanismo para el declarante; portal aislado para declarantes; entrega del expediente con acuse y exportación autorizada; alertas por correo de los plazos; foliación definitiva. | ClaveÚnica, decisiones de 2.3 |
+| Mesa de ayuda | Importación desde Freshdesk (V3); correo entrante como ticket; que el personal de un establecimiento vea las solicitudes de su colegio; avisos por correo. | Buzón SMTP, exportación de Freshdesk |
+| Subrogancias | Los firmantes del CDP (Presupuesto y Subdirección) se cambian aparte: integrarlos; aviso a quien reemplaza cuando llegan justificaciones nuevas. | Presupuesto |
+| Presupuesto | Etapas posteriores a la emisión del CDP; numeración definitiva. | 2.2 |
+| Planificación | Pantallas y cargadores de PMG, CGE y CDC. | 2.1 |
+| Organigrama | Exportación a PDF o impresión. | Nada |
+| Plataforma | Catálogo de procedimientos y priorización de la digitalización (sección 5). | Confirmación de la propuesta |
+
+## 4. Por probar y asegurar (no existe hoy)
+
+- **Pruebas en navegador** (por ejemplo Playwright): las pruebas actuales son de API y de componentes. Falta recorrer los flujos completos como una persona.
+- **Accesibilidad:** revisión con lector de pantalla y teclado de mesa de ayuda, Jurídica, editor de texto y subrogancias.
+- **Seguridad:** revisión externa o prueba de intrusión antes de abrir a todo el Servicio; revisión de permisos de las rutas nuevas.
+- **Respaldo y recuperación:** probar una restauración real de la base y de los archivos.
+- **Carga:** prueba con volumen real (tickets, expedientes, usuarios).
+- **Monitoreo:** alertas ante caídas, errores y espacio en disco.
+- **Retención de datos:** cuánto tiempo se conservan expedientes, tickets, claves temporales y auditoría.
+
+## 5. Digitalización de procedimientos (CPAT)
+
+Análisis y propuesta en `docs/cpat-digitalizacion.md`. La tabla procedimiento por procedimiento está fuera del repositorio.
+
+Oleadas aprobadas. El catálogo de procedimientos ya está en la plataforma (hay que cargarlo en QA con el archivo que genera 	ools/etl/cpat-catalogo.cjs). Falta diseñar con el área el motor de solicitudes con aprobación; primer caso: permiso sin goce.
+
+Pendiente de confirmar con Gobierno Digital: el significado de la escala «Nivel de digitalización» 0 a 5 (el archivo no la define).

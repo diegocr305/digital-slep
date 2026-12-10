@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RoleName, isSchoolOnly, normalizeRun } from '@slep/shared';
-import { ActingFor, actingFor } from '../org/subrogation';
+import { ActingFor, subrogationState } from '../org/subrogation';
 import type { Request } from 'express';
 import { loadEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
@@ -45,6 +45,8 @@ export interface AuthUser {
   roles: RoleName[];
   /** Personas ausentes a las que reemplaza hoy por una subrogancia vigente (con sus pendientes y atribuciones). */
   acting?: ActingFor[];
+  /** Quien resuelve lo suyo mientras está ausente. Con subrogante vigente, no firma ni autoriza hasta que termine la subrogancia. */
+  replacedBy?: ActingFor | null;
   /** Método con que ingresó en esta sesión (dev = identidad simulada). */
   authMethod: 'claveunica' | 'google' | 'dev';
 }
@@ -77,9 +79,11 @@ export class AuthGuard implements CanActivate {
     // Solo usuarios habilitados en el catálogo institucional (se revalida en cada solicitud).
     const user = await this.prisma.user.findUnique({ where: { run }, include: { roles: true } });
     if (!user || !user.active) throw new UnauthorizedException();
+    const subs = await subrogationState(this.prisma, user.id);
     req.user = {
       id: user.id, run: user.run, fullName: user.fullName, roles: user.roles.map((r) => r.role as RoleName),
-      acting: await actingFor(this.prisma, user.id),
+      acting: subs.acting,
+      replacedBy: subs.replacedBy,
       authMethod: this.identity.kind === 'dev' ? 'dev' : (req.session?.authProvider ?? 'claveunica'),
     };
 

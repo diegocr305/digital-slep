@@ -28,6 +28,7 @@ import { GrantsPage } from '../features/planning/GrantsPage';
 import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/planning/PlanningHome';
 import { SchoolHome, SchoolPortalPage } from '../features/tickets/SchoolPortalPage';
 import { SubrogationPage } from '../features/subrogation/SubrogationPage';
+import { ProceduresPage } from '../features/procedures/ProceduresPage';
 import { LegalAdminPage } from '../features/legal/LegalAdminPage';
 import { LegalCasePage } from '../features/legal/LegalCasePage';
 import { LegalListPage } from '../features/legal/LegalListPage';
@@ -67,6 +68,11 @@ function Shell() {
           {!!me?.acting?.length && (
             <Alert tone="info" title="Está subrogando">
               Hoy actúa en lugar de {me.acting.map((a) => a.fullName).join(', ')}: ve y resuelve lo que le llegaba a esa jefatura. Sus firmas quedan registradas como subrogante.
+            </Alert>
+          )}
+          {me?.replacedBy && (
+            <Alert tone="warning" title="Su ausencia está registrada">
+              Lo que llega a su nombre (firmas, visaciones y justificaciones) lo resuelve {me.replacedBy.fullName} mientras dure la subrogancia. Si ya volvió, termínela en <a className="underline" href="/subrogancias">Subrogancias</a>.
             </Alert>
           )}
           <Outlet />
@@ -122,6 +128,7 @@ export function App() {
               <Route index element={<Navigate to="/inicio" replace />} />
               <Route path="/inicio" element={<Home />} />
               <Route path="/subrogancias" element={<SubrogationPage />} />
+          <Route path="/procedimientos" element={<ProceduresPage />} />
               <Route path="/juridica/sumarios" element={<LegalListPage module="juridica_sumarios" />} />
               <Route path="/juridica/recursos" element={<LegalListPage module="juridica_recursos" />} />
               <Route path="/juridica/judicial" element={<LegalListPage module="juridica_judicial" />} />

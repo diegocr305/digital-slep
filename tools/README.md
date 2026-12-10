@@ -27,6 +27,8 @@ Instalar una vez: `cd tools/documentos && npm install`.
 | `inventario-ti-calidad.cjs` | Calidad de la planilla de inventario TI (series, nombres de equipo, RUN, ubicaciones) y cruce con funcionarios | `node inventario-ti-calidad.cjs planilla.csv [funcionarios.csv]` |
 | `inventario-xlsx-perfil.cjs` | Perfil del Excel de inventario (todas las pestañas): conteos, series repetidas y personas sin ficha de funcionario | `node inventario-xlsx-perfil.cjs inventario.xlsx funcionarios.csv [--nombres]` |
 | `apps/api/src/scripts/inventario-informe.ts` | Informe del ETL de inventario sobre el Excel de TI (conteos y hallazgos), sin escribir en la base | `npx tsx src/scripts/inventario-informe.ts inventario.xlsx` (desde apps/api) |
+| `cpat-perfil.cjs` | Perfil del catálogo CPAT (Excel «Consolidado de procedimientos administrativos»): frecuencias por dimensión, resumen por procedimiento y JSON opcional. Los datos no se guardan en el repositorio | `node cpat-perfil.cjs archivo.xlsx [--json salida.json] [--detalle]` |
+| `cpat-catalogo.cjs` | Arma el archivo de carga del «Catálogo de procedimientos» desde los Excel de CPAT y un archivo de reglas de clasificación (el área lo guarda fuera del repo). Opción `--md` escribe la tabla de trabajo | `node cpat-catalogo.cjs procedimientos.xlsx transacciones.xlsx reglas.json salida.json [--md tabla.md]` |
 | `xlsx-estructura.cjs` | Estructura de un Excel (pestañas, filas, primeras filas). Lector propio con jszip que abre libros que exceljs rechaza (generados por Apps Script) | `node xlsx-estructura.cjs archivo.xlsx [filas] [ancho] [pestaña]` |
 | `apps/api/src/scripts/planificacion-informe.ts` | Calidad de los convenios ADP EE y del directorio de establecimientos, y cruce entre ambos, sin escribir en la base | `npx tsx src/scripts/planificacion-informe.ts base.xlsx directorio.csv` (desde apps/api) |
 | `org-integrity.cjs` | Calidad de los CSV de funcionarios y organigrama: RUN, jefaturas, ciclos, consistencia | `node org-integrity.cjs <carpeta>` |
@@ -45,6 +47,7 @@ Resultados y plan en `docs/organigrama.md`.
 | `apps/api/src/scripts/login-check.ts [RUN\|correo]` | Diagnostica por qué una persona no puede ingresar (estado, correo, perfiles) |
 | `apps/api/src/scripts/grant-role.ts <PERFIL> "nombre"... [--aplicar]` | Asigna un perfil a personas buscadas por nombre; sin `--aplicar` solo muestra a quién encontró |
 | `apps/api/src/scripts/send-digest.ts [--prueba] [--solo correo]` | Resumen diario de pendientes por correo (asistencia, permisos, actas, monitoreo) |
+| `apps/api/src/scripts/org-ajustes.ts <json> --por <RUN> [--aplicar]` | Cargos vacantes con subrogante, cargos locales, perfiles y firmantes del CDP que la carga de GDP no deshace. Ver `docs/organigrama.md` |
 | `apps/api/src/scripts/planificacion-carga.ts <carpeta> <RUN> [--aplicar]` | Carga masiva de Planificación: directorio (`*Directorio*.csv`), convenios ADP EE (`*Base_Convenios_ADP_EE*.xlsx`) y el catálogo más reciente (`Recursos_Monitoreo_*.json`). Sin `--aplicar` es vista previa |
 | `apps/api/src/scripts/asistencia-cruce.ts` | Cruce del libro de asistencia con el organigrama (personas ausentes o inactivas), sin escribir en la base |
 

@@ -1,6 +1,6 @@
 import type { PermitKind, PermitStatus } from '@slep/shared';
 
-export interface PermitSigner { role: string; roleLabel: string; name: string; status: string; signedAt?: string | null; current: boolean }
+export interface PermitSigner { role: string; roleLabel: string; name: string; status: string; signedAt?: string | null; current: boolean; onBehalfOf?: string }
 export interface Permit {
   id: string; kind: PermitKind; kindLabel: string; unit: 'días' | 'horas'; status: PermitStatus; statusLabel: string;
   requester: { id: string; name: string; runMasked: string; position?: string | null; unit?: string | null };

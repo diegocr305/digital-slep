@@ -151,7 +151,21 @@ describe('solicitud del requirente', () => {
 });
 
 describe('visaciones', () => {
-  it('jefatura directa y luego responsable del centro de responsabilidad; nadie visa fuera de turno ni lo propio', async () => {
+  it('si la jefatura está ausente sin subrogante, la visación pasa al siguiente nivel y el registro dice (S)', async () => {
+    const id = await submitted();
+    expect((await detail(SOL, id)).route[0].approverName).toBe('Jefe Unidad');
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    const sub = await http().post('/api/v1/subrogations').set(as(ADMIN)).send({ absentId: ID[JEFE], substituteId: null, fromDate: today, toDate: null, reason: 'LICENCIA' });
+    expect(sub.status).toBe(200);
+    const d = await detail(SOL, id);
+    expect(d.route[0]).toMatchObject({ approverName: 'Subdirectora Area (S)', approverId: ID[JEFE], state: 'PENDIENTE' });
+    expect((await http().get(`${API}/requests/to-approve`).set(as(JEFE))).body).toEqual([]);
+    expect((await http().get(`${API}/requests/to-approve`).set(as(SUB))).body.map((x: { id: string }) => x.id)).toContain(id);
+    expect((await post(JEFE, `/requests/${id}/visar`)).status).toBe(403); // el ausente ya no visa lo suyo
+    expect((await post(SUB, `/requests/${id}/visar`)).status).toBe(200);
+    const approval = await prisma.cdpApproval.findFirstOrThrow({ where: { requestId: id } });
+    expect(approval).toMatchObject({ approverId: ID[JEFE], approverName: 'Subdirectora Area (S)', decision: 'VISADO' });
+  });  it('jefatura directa y luego responsable del centro de responsabilidad; nadie visa fuera de turno ni lo propio', async () => {
     const id = await submitted();
     const bell = await http().get('/api/v1/me/pending').set(as(JEFE));
     expect(bell.body.items.find((i: { code: string }) => i.code === 'cdp_visar')?.count).toBe(1);

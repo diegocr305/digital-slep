@@ -92,9 +92,24 @@ describe('catálogo inicial de TI', () => {
   it('el catálogo muestra los campos y el plazo estimado de cada solicitud', async () => {
     const ti = (await get(REQ, '/tickets/catalog')).body.find((q: { code: string }) => q.code === 'TI');
     const c = ti.categories.find((x: { name: string }) => x.name === 'Restablecer o cambiar contraseña');
-    expect(c).toMatchObject({ priority: 'ALTA', autoReply: false, firstResponseMin: 120 });
+    expect(c).toMatchObject({ priority: 'ALTA', autoReply: false, firstResponseMin: 60 });
     expect(c.fields).toHaveLength(5);
     expect(ti.categories.find((x: { name: string }) => x.name === 'Clave o consulta de la intranet')).toMatchObject({ autoReply: true, autoClose: true });
+  });
+  it('quien carga el catálogo queda como supervisor de la cola', async () => {
+    const sup = await prisma.ticketAgent.findMany({ where: { queueId, role: 'SUPERVISOR' } });
+    expect(sup.map((s) => s.userId)).toContain(ID[ADMIN]);
+    expect(sup.find((s) => s.userId === ID[ADMIN])!.scope).toBe('TODOS');
+  });
+  it('"usar los plazos sugeridos" restituye los plazos por prioridad y los propios de cada tipo', async () => {
+    await post(ADMIN, `/ticket-admin/queues/${queueId}/sla`, { policies: [{ priority: 'BAJA', firstResponseMin: 10, resolutionMin: 20 }] });
+    await post(ADMIN, `/ticket-admin/categories/${await cat('Visita técnica a establecimiento')}`, { useOwnSla: false, slaHours: 1 });
+    const r = await post(ADMIN, `/ticket-admin/queues/${queueId}/sla/defaults`);
+    expect(r.status).toBe(200);
+    const baja = (await get(ADMIN, '/ticket-admin/queues')).body[0].sla.find((s: { priority: string }) => s.priority === 'BAJA');
+    expect(baja).toMatchObject({ firstResponseMin: 690, resolutionMin: 3450, isDefault: false });
+    expect(await prisma.ticketCategory.findFirstOrThrow({ where: { queueId, name: 'Visita técnica a establecimiento' } })).toMatchObject({ useOwnSla: true, slaHours: 58 });
+    expect((await post(REQ, `/ticket-admin/queues/${queueId}/sla/defaults`)).status).toBe(403);
   });
 });
 
@@ -282,7 +297,7 @@ describe('plazos en horario hábil', () => {
     const t = await prisma.ticket.findUniqueOrThrow({ where: { id } });
     const cal = { windows: new Map([[3, { startMin: 480, endMin: 540 }]]), holidays: new Set<string>() };
     expect(t.firstResponseDueAt!.getTime()).toBe(addBusinessMinutes(t.createdAt, 240, cal).getTime()); // prioridad media: 4 horas hábiles = 4 miércoles
-    expect(t.slaDueAt.getTime()).toBe(addBusinessMinutes(t.createdAt, 1440, cal).getTime());
+    expect(t.slaDueAt.getTime()).toBe(addBusinessMinutes(t.createdAt, 1380, cal).getTime());
     expect((await get(ADMIN, '/ticket-admin/queues')).body[0].hoursIsDefault).toBe(false);
     expect((await post(ADMIN, `/ticket-admin/queues/${queueId}/hours`, { days: [{ weekday: 1, startMin: 600, endMin: 500 }] })).status).toBe(400);
     expect((await post(ADMIN, `/ticket-admin/queues/${queueId}/hours`, { days: [{ weekday: 1, startMin: 0, endMin: 60 }, { weekday: 1, startMin: 60, endMin: 120 }] })).status).toBe(400);
@@ -351,7 +366,7 @@ describe('avisos al equipo y a quien solicita', () => {
   it('una solicitud nueva avisa a todo el equipo que escribe (no al lector ni a quien la crea) y se puede apagar', async () => {
     let since = new Date();
     await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' });
-    expect((await marks('ticket_nuevo', since)).sort()).toEqual([ID[AG1], ID[AG_GRUPO], ID[AG_PROPIOS], ID[SUP]].sort());
+    expect((await marks('ticket_nuevo', since)).sort()).toEqual([ID[ADMIN], ID[AG1], ID[AG_GRUPO], ID[AG_PROPIOS], ID[SUP]].sort());
     expect((await post(ADMIN, `/ticket-admin/queues/${queueId}`, { copyTeam: false })).status).toBe(200);
     since = new Date();
     await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Otra consulta', description: 'Otra consulta cualquiera de TI.' });

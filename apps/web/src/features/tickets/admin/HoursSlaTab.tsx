@@ -19,6 +19,10 @@ export function HoursSlaTab({ q, onSaved }: { q: AdminQueue; onSaved: () => void
     mutationFn: () => api(`/ticket-admin/queues/${q.id}/sla`, { method: 'POST', json: { policies: Object.entries(sla).map(([priority, s]) => ({ priority, firstResponseMin: Number(s.first), resolutionMin: Number(s.res) })) } }),
     onSuccess: () => { setMsg({ tone: 'success', text: 'Plazos guardados. Los tickets nuevos usan estos plazos.' }); onSaved(); }, onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
   });
+  const suggested = useMutation({
+    mutationFn: () => api<{ priorities: number; categories: number }>(`/ticket-admin/queues/${q.id}/sla/defaults`, { method: 'POST', json: {} }),
+    onSuccess: (r) => { setMsg({ tone: 'success', text: `Plazos sugeridos aplicados: ${r.priorities} prioridades y ${r.categories} tipos de solicitud.` }); onSaved(); }, onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
+  });
   return (
     <>
       {msg && <Alert tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Alert>}
@@ -59,7 +63,10 @@ export function HoursSlaTab({ q, onSaved }: { q: AdminQueue; onSaved: () => void
             ))}
           </tbody>
         </table>
-        <div className="mt-3"><Button type="button" disabled={saveSla.isPending} onClick={() => saveSla.mutate()}>Guardar plazos</Button></div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button type="button" disabled={saveSla.isPending} onClick={() => saveSla.mutate()}>Guardar plazos</Button>
+          <Button type="button" variant="secondary" disabled={suggested.isPending} onClick={() => { if (window.confirm('Esto reemplaza los plazos por prioridad y los plazos propios de los tipos de solicitud del catálogo de TI. ¿Continuar?')) suggested.mutate(); }}>Usar los plazos sugeridos</Button>
+        </div>
       </Card>
     </>
   );

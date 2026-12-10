@@ -5,7 +5,7 @@ import { AttendanceModule, AttendanceService } from '../attendance/attendance.mo
 import { RecoveryService } from '../assets/recovery.service';
 import { AuthUser, CurrentUser } from '../auth/auth';
 import { ModuleAccessService, RequireModule } from '../catalog/modules.module';
-import { actingFor } from '../org/subrogation';
+import { subrogationState } from '../org/subrogation';
 import { LegalModule } from '../legal/legal.module';
 import { LegalService } from '../legal/legal.service';
 import { PermitsModule } from '../permits/permits.module';
@@ -120,7 +120,7 @@ export class PendingService {
     });
     const out = { people: users.length, withPending: 0, sent: 0, failed: 0, mailConfigured: !!cfg, errors: [] as string[] };
     for (const u of users) {
-      const auth: AuthUser = { id: u.id, run: u.run, fullName: u.fullName, roles: u.roles.map((r) => r.role as RoleName), acting: await actingFor(this.prisma, u.id), authMethod: 'claveunica' };
+      const auth: AuthUser = { id: u.id, run: u.run, fullName: u.fullName, roles: u.roles.map((r) => r.role as RoleName), ...(await subrogationState(this.prisma, u.id)), authMethod: 'claveunica' };
       const p = await this.forUser(auth);
       if (!p.total) continue;
       out.withPending++;

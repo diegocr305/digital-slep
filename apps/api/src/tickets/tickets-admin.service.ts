@@ -206,13 +206,13 @@ export class TicketAdminService {
 
   /** Crea lo que falte de la mesa de TI: cola, categorías con su formulario, horario, plazos provisorios y respuestas. No pisa lo que ya se editó. */
   async defaults(u: AuthUser) {
-    const out = { queue: 0, categories: 0, hours: 0, sla: 0, replies: 0 };
+    const out = { queue: 0, categories: 0, hours: 0, sla: 0, replies: 0, supervisor: 0 };
     let q = await this.prisma.ticketQueue.findUnique({ where: { code: TI_QUEUE.code } });
     if (!q) { q = await this.prisma.ticketQueue.create({ data: TI_QUEUE }); out.queue = 1; }
     for (const c of DEFAULT_CATEGORIES) {
       if (await this.prisma.ticketCategory.findUnique({ where: { queueId_name: { queueId: q.id, name: c.name } } })) continue;
       await this.prisma.ticketCategory.create({
-        data: { queueId: q.id, name: c.name, priority: c.priority, slaHours: c.slaHours, description: c.description ?? null, fields: (c.fields ?? []) as unknown as Prisma.InputJsonValue, autoReply: c.autoReply ?? null, autoClose: c.autoClose ?? false, audience: c.audience ?? 'INTERNO' },
+        data: { queueId: q.id, name: c.name, priority: c.priority, slaHours: c.slaHours, useOwnSla: c.useOwnSla ?? false, description: c.description ?? null, fields: (c.fields ?? []) as unknown as Prisma.InputJsonValue, autoReply: c.autoReply ?? null, autoClose: c.autoClose ?? false, audience: c.audience ?? 'INTERNO' },
       });
       out.categories++;
     }
@@ -227,7 +227,28 @@ export class TicketAdminService {
       await this.prisma.ticketReply.create({ data: { queueId: q.id, title: r.title, folder: r.folder, body: r.body, action: r.action } });
       out.replies++;
     }
+    if (!(await this.prisma.ticketAgent.count({ where: { queueId: q.id, role: 'SUPERVISOR' } }))) {
+      await this.prisma.ticketAgent.upsert({ where: { queueId_userId: { queueId: q.id, userId: u.id } }, create: { queueId: q.id, userId: u.id, role: 'SUPERVISOR', scope: 'TODOS' }, update: { role: 'SUPERVISOR', scope: 'TODOS' } });
+      out.supervisor = 1;
+    }
     await this.audit.record({ actorId: u.id, action: 'ticket.defaults', entity: 'TicketQueue', entityId: q.id, diff: out });
     return out;
+  }
+
+  /** Aplica los plazos sugeridos (por prioridad y por tipo) sobre lo que ya existe. Pisa los plazos de la cola; las categorías se emparejan por nombre. */
+  async applySuggestedSla(u: AuthUser, queueId: string) {
+    if (!(await this.prisma.ticketQueue.findUnique({ where: { id: queueId } }))) throw new NotFoundException();
+    let categories = 0;
+    await this.prisma.$transaction(async (tx) => {
+      for (const s of DEFAULT_SLA) {
+        await tx.ticketSla.upsert({ where: { queueId_priority: { queueId, priority: s.priority } }, create: { queueId, ...s }, update: { firstResponseMin: s.firstResponseMin, resolutionMin: s.resolutionMin } });
+      }
+      for (const c of DEFAULT_CATEGORIES) {
+        const r = await tx.ticketCategory.updateMany({ where: { queueId, name: c.name }, data: { useOwnSla: c.useOwnSla ?? false, slaHours: c.slaHours } });
+        categories += r.count;
+      }
+      await this.audit.record({ actorId: u.id, action: 'ticket.sla.defaults', entity: 'TicketQueue', entityId: queueId, diff: { priorities: DEFAULT_SLA.length, categories } }, tx);
+    });
+    return { priorities: DEFAULT_SLA.length, categories };
   }
 }

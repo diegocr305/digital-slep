@@ -71,7 +71,7 @@ describe('Solicitar y seguir', () => {
     // Prioridad alta: 8 horas hábiles (480 min) según la política provisoria, contadas en horario de atención de TI.
   const cal = { windows: new Map(DEFAULT_WINDOWS), holidays: new Set<string>() };
   expect(t.slaDueAt.getTime()).toBe(addBusinessMinutes(t.createdAt, 480, cal).getTime());
-  expect(t.firstResponseDueAt!.getTime()).toBe(addBusinessMinutes(t.createdAt, 120, cal).getTime());
+  expect(t.firstResponseDueAt!.getTime()).toBe(addBusinessMinutes(t.createdAt, 60, cal).getTime());
   });
   it('valida categoría y datos mínimos', async () => {
     expect((await create(FUNC, { categoryId: '00000000-0000-4000-8000-000000000000' })).status).toBe(400);

@@ -16,6 +16,7 @@ import { appendSignatureRecord } from '../documents/signature-record.pdf';
 import { buildVerification, formatVerificationCode, generateVerificationCode } from '../documents/verification';
 import { Notice, NotifyService } from '../notifications/notify.service';
 import { HierarchyService, personLabel } from '../org/hierarchy';
+import { SubrogationLookup, actIds, mineIds } from '../org/subrogation';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { CDP_TEMPLATE, renderCdp } from './cdp.pdf';
@@ -31,8 +32,6 @@ const requestInclude = {
 } satisfies Prisma.CdpRequestInclude;
 type Full = Prisma.CdpRequestGetPayload<{ include: typeof requestInclude }>;
 type CdpFull = Full['cdps'][number];
-/** Personas por las que quien actúa puede resolver: ella misma y a quienes reemplaza hoy por una subrogancia. */
-const mineIds = (u: AuthUser) => [u.id, ...(u.acting ?? []).map((a) => a.userId)];
 /** Nombre con que queda en el registro: indica si actuó en lugar de otra persona. */
 const actorName = (u: AuthUser, approverId: string) => (approverId === u.id ? u.fullName : `${u.fullName} (S)`);
 interface RouteItem { stage: 'JEFATURA' | 'SUBDIRECCION'; approverId: string; approverName: string; label: string }
@@ -55,7 +54,7 @@ const fieldsSchema = z.object({
 @Injectable()
 export class CdpService {
   constructor(
-    private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly hierarchy: HierarchyService,
+    private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly hierarchy: HierarchyService, private readonly subs: SubrogationLookup,
     private readonly notify: NotifyService, @Inject(DOCUMENT_STORAGE) private readonly storage: DocumentStorage,
   ) {}
 
@@ -307,11 +306,12 @@ export class CdpService {
     return this.detail(id, u);
   }
   /** Avisa a quien le toca (aprobador o Presupuesto) y, si corresponde, al requirente. */
-  private announceNext(r: Full, why: 'enviada' | 'visada') {
+  private async announceNext(r: Full, why: 'enviada' | 'visada') {
     const route = this.route(r);
     if (r.status === 'JEFATURA' || r.status === 'SUBDIRECCION') {
       const who = route[r.status === 'JEFATURA' ? 0 : route.length > 1 ? 1 : 0];
-      this.notify.toUser(who.approverId, 'cdp_por_visar', () => this.notice(r, 'espera tu visación', 'Solicitud de CDP por visar', [`${r.requesterName} envió una solicitud de compra que necesita tu visación como ${who.label.toLowerCase()}.`], {
+      const to = (await this.subs.holders([who.approverId]).catch(() => new Map<string, { id: string } | null>())).get(who.approverId)?.id ?? who.approverId;
+      this.notify.toUser(to, 'cdp_por_visar', () => this.notice(r, 'espera tu visación', 'Solicitud de CDP por visar', [`${r.requesterName} envió una solicitud de compra que necesita tu visación como ${who.label.toLowerCase()}.`], {
         steps: ['Ingresa a SLEP Digital.', 'Abre la solicitud y revisa el detalle y los adjuntos.', 'Visa si corresponde, o devuélvela con la observación para que la corrijan.'],
       }));
     } else if (r.status === 'PRESUPUESTO') {
@@ -323,7 +323,7 @@ export class CdpService {
     if (r.status === 'JEFATURA' || r.status === 'SUBDIRECCION') {
       const idx = this.pendingStage(r, await this.currentHash(r));
       const item = this.route(r)[idx];
-      if (idx >= 0 && item && mineIds(u).includes(item.approverId)) return { kind: 'approver', index: idx, item };
+      if (idx >= 0 && item && actIds(u).includes(item.approverId)) return { kind: 'approver', index: idx, item };
     }
     if (r.status === 'PRESUPUESTO' && isPresupuesto(u) && r.requesterId !== u.id) return { kind: 'presupuesto' };
     return null;
@@ -755,7 +755,7 @@ export class CdpService {
     for (const r of rows) {
       const full = await this.load(r.id);
       const i = this.pendingStage(full, await this.currentHash(full));
-      if (i >= 0 && mineIds(u).includes(this.route(full)[i]?.approverId)) out.push(this.summary(r));
+      if (i >= 0 && actIds(u).includes(this.route(full)[i]?.approverId)) out.push(this.summary(r));
     }
     return out;
   }
@@ -849,8 +849,9 @@ export class CdpService {
     const hash = await this.currentHash(r);
     const route = this.route(r);
     const pending = ['JEFATURA', 'SUBDIRECCION'].includes(r.status) ? this.pendingStage(r, hash) : -1;
+    const held = await this.subs.holders(route.map((x) => x.approverId));
     const routeView = route.map((x, i) => ({
-      ...x, state: hash && r.approvals.some((ap) => ap.stage === x.stage && ap.approverId === x.approverId && ap.decision === 'VISADO' && ap.substantiveHash === hash) ? 'VISADO' : i === pending ? 'PENDIENTE' : 'ESPERA',
+      ...x, approverName: held.get(x.approverId) ? `${held.get(x.approverId)!.fullName} (S)` : x.approverName, state: hash && r.approvals.some((ap) => ap.stage === x.stage && ap.approverId === x.approverId && ap.decision === 'VISADO' && ap.substantiveHash === hash) ? 'VISADO' : i === pending ? 'PENDIENTE' : 'ESPERA',
     }));
     const st = a.presupuesto || a.signer || a.auditor || a.requester || a.routeMember ? await this.signingState(r) : null;
     const cdp = this.lastCdp(r);
