@@ -145,10 +145,10 @@ describe('alta del personal de establecimientos', () => {
 });
 
 describe('acceso acotado', () => {
-  it('el personal de establecimientos solo ve Inicio, Mesa de ayuda y Mi establecimiento', async () => {
+  it('el personal de establecimientos solo ve Inicio, Mesa de ayuda, Solicitudes y Mi establecimiento', async () => {
     await enroll();
     const mods = (await get(DIR, '/me/modules')).body.map((m: { code: string }) => m.code).sort();
-    expect(mods).toEqual(['establecimiento', 'inicio', 'mesa_ayuda']);
+    expect(mods).toEqual(['establecimiento', 'inicio', 'mesa_ayuda', 'solicitudes']);
     const func = (await get(FUNC, '/me/modules')).body.map((m: { code: string }) => m.code);
     expect(func).not.toContain('establecimiento');
     expect(func).toContain('mesa_ayuda');

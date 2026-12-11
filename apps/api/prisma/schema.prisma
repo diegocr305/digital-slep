@@ -24,9 +24,10 @@ model User {
   managerId    String?   @db.Uuid
 
   // Ficha laboral (cargada por GDP; datos sensibles: solo GestiÃ³n de Personas)
-  extraPositions   String[]  @default([])
+  extraPositions   String[]         @default([])
   /// Cargos asignados en la plataforma (por ejemplo, encargado de presupuesto). La carga de Gestión de Personas no los pisa.
-  localPositions   String[]  @default([])
+  localPositions   String[]         @default([])
+  serviceRequests  ServiceRequest[] @relation("ServiceRequestRequester")
   gender           String?
   initials         String?
   employeeType     String? // E.U.R., PRACTICANTE, ...
@@ -34,15 +35,15 @@ model User {
   legalStatus      String? // PLANTA | CONTRATA | ...
   grade            Int?
   workdayHours     Int?
-  contractStart    DateTime? @db.Date
-  contractEnd      DateTime? @db.Date
+  contractStart    DateTime?        @db.Date
+  contractEnd      DateTime?        @db.Date
   bienniums        Int?
-  bienniumsDate    DateTime? @db.Date
+  bienniumsDate    DateTime?        @db.Date
   hrNotes          String?
   externalRrhhId   Int?
   externalSimpleId Int?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   manager                User?                 @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
   reports                User[]                @relation("Manager")
@@ -510,19 +511,20 @@ model Holiday {
 // ---------- PlanificaciÃ³n y Control de GestiÃ³n ----------
 /// Establecimiento educacional (RBD). Maestro compartido por los mÃ³dulos.
 model School {
-  id            String           @id @default(uuid()) @db.Uuid
-  rbd           String           @unique
-  name          String
-  address       String?
-  active        Boolean          @default(true)
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  directors     SchoolDirector[]
-  agreements    AdpAgreement[]
+  id              String           @id @default(uuid()) @db.Uuid
+  rbd             String           @unique
+  name            String
+  address         String?
+  active          Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  directors       SchoolDirector[]
+  agreements      AdpAgreement[]
   /// Caracterización informática que mantiene el propio establecimiento (ver SchoolTechProfile en la API).
-  techProfile   Json?
-  techUpdatedAt DateTime?
-  staff         SchoolStaff[]
+  techProfile     Json?
+  techUpdatedAt   DateTime?
+  staff           SchoolStaff[]
+  serviceRequests ServiceRequest[]
 }
 
 /// Persona de un establecimiento con acceso a la mesa de ayuda. Una persona pertenece a un solo establecimiento.
@@ -1423,29 +1425,113 @@ model TicketReply {
 
 /// Catálogo de procedimientos administrativos del Servicio (diagnóstico CPAT) con su estado de digitalización en la plataforma.
 model Procedure {
-  id          String   @id @default(uuid()) @db.Uuid
+  id         String   @id @default(uuid()) @db.Uuid
   /// Código del registro en el catálogo CPAT (por ejemplo PA-SER00605-00002).
-  code        String   @unique
-  name        String
+  code       String   @unique
+  name       String
   /// FUNCION_COMUN | FUNCION_ESPECIFICA | OTRA_TRAMITACION
-  kind        String
-  area        String
+  kind       String
+  area       String
   /// Dimensiones del diagnóstico (tipo de inicio, nivel, canales, expediente, autenticación, firma, plataformas, etc.), tal como vienen.
-  dimensions  Json     @default("{}")
+  dimensions Json     @default("{}")
   /// Transacciones del año de referencia.
-  volume      Int      @default(0)
+  volume     Int      @default(0)
   /// Patrón de flujo: SOLICITUD_APROBACION | SOLICITUD_ESTABLECIMIENTO | TICKETS | EXPEDIENTE_JURIDICO | PLANIFICACION | INTERNO | ORGANO_COLEGIADO | CIUDADANIA | EXTERNO
-  pattern     String
+  pattern    String
   /// HECHO | V1 | V2 | V3 | EXTERNO
-  wave        String
+  wave       String
   /// Módulo de la plataforma o sistema externo que lo atiende.
-  system      String?
-  note        String?
+  system     String?
+  note       String?
   /// PENDIENTE | EN_CURSO | LISTO (solo tiene sentido fuera de EXTERNO).
-  status      String   @default("PENDIENTE")
-  updatedAt   DateTime @updatedAt
-  createdAt   DateTime @default(now())
+  status     String   @default("PENDIENTE")
+  updatedAt  DateTime @updatedAt
+  createdAt  DateTime @default(now())
 
   @@index([wave])
   @@index([area])
+}
+
+// ---------- Solicitudes con aprobación (motor genérico de procedimientos) ----------
+/// Tipo de solicitud: qué pide el formulario, quién revisa y en qué períodos se puede pedir. Cada procedimiento digitalizado es un tipo.
+model ServiceType {
+  id            String           @id @default(uuid()) @db.Uuid
+  /// Clave estable, por ejemplo SALIDA_PEDAGOGICA.
+  code          String           @unique
+  /// Prefijo del código de cada solicitud (SP-2026-0001).
+  prefix        String
+  name          String
+  description   String?
+  /// Código del procedimiento en el catálogo CPAT (Procedure.code), solo como referencia.
+  procedureCode String?
+  /// INTERNO | ESTABLECIMIENTO | AMBOS
+  audience      String           @default("ESTABLECIMIENTO")
+  /// Campos del formulario (mismo formato que las categorías de la mesa de ayuda).
+  fields        Json             @default("[]")
+  /// Pasos de revisión en orden: [{ label, userIds[] }]. Resuelve cualquiera de las personas del paso (o quien la subroga).
+  steps         Json             @default("[]")
+  /// Períodos en que se puede pedir: [{ from, to }] (YYYY-MM-DD). Vacío: siempre.
+  windows       Json             @default("[]")
+  /// Días hábiles para responder.
+  responseDays  Int              @default(5)
+  /// Destinatario y texto de la carta de término (con {{variables}}). Sin texto, la solicitud se cierra al aprobarse.
+  letterTo      String?
+  letterBody    String?
+  active        Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  requests      ServiceRequest[]
+}
+
+model ServiceRequest {
+  id            String                @id @default(uuid()) @db.Uuid
+  /// SP-2026-0001
+  code          String                @unique
+  typeId        String                @db.Uuid
+  year          Int
+  seq           Int
+  requesterId   String                @db.Uuid
+  schoolId      String?               @db.Uuid
+  /// Lo respondido en el formulario, ya validado.
+  data          Json
+  /// EN_REVISION | OBSERVADA | APROBADA | RECHAZADA | CERRADA | ANULADA
+  status        String                @default("EN_REVISION")
+  /// Paso de revisión en curso (0 = primero).
+  step          Int                   @default(0)
+  dueAt         DateTime?             @db.Date
+  letterNumber  Int?
+  letterAt      DateTime?
+  /// Número del envío en DocDigital.
+  docDigitalRef String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  closedAt      DateTime?
+  type          ServiceType           @relation(fields: [typeId], references: [id])
+  requester     User                  @relation("ServiceRequestRequester", fields: [requesterId], references: [id])
+  school        School?               @relation(fields: [schoolId], references: [id])
+  events        ServiceRequestEvent[]
+
+  @@unique([typeId, year, seq])
+  @@index([requesterId])
+  @@index([schoolId])
+  @@index([status])
+}
+
+/// Historial del expediente: cada acto con quién, cuándo y, en las decisiones, la evidencia de la firma electrónica simple.
+model ServiceRequestEvent {
+  id         String         @id @default(uuid()) @db.Uuid
+  requestId  String         @db.Uuid
+  at         DateTime       @default(now())
+  actorId    String?        @db.Uuid
+  actorName  String
+  /// CREADA | OBSERVADA | RESPONDIDA | APROBADA_PASO | APROBADA | RECHAZADA | ANULADA | CARTA | ENVIADA_DOCDIGITAL | CERRADA
+  kind       String
+  note       String?
+  stepLabel  String?
+  authMethod String?
+  /// SHA-256 de lo que se firmó (solicitud, decisión, persona y momento).
+  digest     String?
+  request    ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, at])
 }

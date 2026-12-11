@@ -2,14 +2,21 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useEffect, useState } from 'react';
 import { Alert, Breadcrumb, Button, Card, Chip, DataTable, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
+import { downloadTextFile, readTextFile } from '../../lib/csvTemplate';
 
 interface Signer { id: string; slot: string; slotLabel: string; userId: string; name: string; userActive: boolean; capacity: string; active: boolean; validFrom: string | null; validTo: string | null }
 interface Person { id: string; name: string; position: string | null; unit: string | null }
 interface CatalogItem { id: string; code: string; label: string; active: boolean }
-const KINDS: Record<string, { label: string; hint: string }> = {
-  PAC: { label: 'Plan Anual de Compras', hint: 'Una línea por código: «1132470-5-PC25;Insumos y equipos tecnológicos»' },
-  IMPUTACION: { label: 'Imputaciones presupuestarias', hint: 'Una línea por imputación: «22 04 002;Gastos en recursos de aprendizaje» (subtítulo, ítem, asignación y glosa)' },
-  LEY: { label: 'Ley de presupuestos', hint: 'Una línea por año: «2026;Ley N°21.796»' },
+const KINDS: Record<string, { label: string; hint: string; sample: string[] }> = {
+  PAC: {
+    label: 'Plan Anual de Compras', hint: 'Una línea por código: «1132470-5-PC25;Insumos y equipos tecnológicos»',
+    sample: ['# Ejemplo de planilla. Una línea por código: código;nombre. Las líneas que empiezan con # se ignoran.', '1132470-5-PC25;Insumos y equipos tecnológicos', '1132471-1-PC25;Materiales de enseñanza y recursos de aprendizaje'],
+  },
+  IMPUTACION: {
+    label: 'Imputaciones presupuestarias', hint: 'Una línea por imputación: «22 04 002;Gastos en recursos de aprendizaje» (subtítulo, ítem, asignación y glosa)',
+    sample: ['# Ejemplo de planilla. Una línea por imputación: subtítulo ítem asignación;glosa. Las líneas que empiezan con # se ignoran.', '22 04 002;Gastos en recursos de aprendizaje', '29 07 001;Programas computacionales'],
+  },
+  LEY: { label: 'Ley de presupuestos', hint: 'Una línea por año: «2026;Ley N°21.796»', sample: ['# Ejemplo de planilla. Una línea por año: año;nombre de la ley. Las líneas que empiezan con # se ignoran.', '2026;Ley N°21.796'] },
 };
 
 function useDebounced<T>(value: T, ms = 300) {
@@ -107,6 +114,13 @@ function Catalogs() {
         <SelectField label="Catálogo" value={kind} onChange={(e) => { setKind(e.target.value); setPreview(null); }}>
           {Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </SelectField>
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <Button type="button" variant="secondary" onClick={() => downloadTextFile(`ejemplo-catalogo-${kind.toLowerCase()}.csv`, `${KINDS[kind].sample.join('\r\n')}\r\n`)}>Descargar planilla de ejemplo</Button>
+          <div>
+            <label htmlFor="catalog-file" className="block text-sm font-semibold">Cargar desde archivo (.csv o .txt)</label>
+            <input id="catalog-file" type="file" accept=".csv,.txt,text/csv,text/plain" onChange={(e) => { const f = e.target.files?.[0]; if (f) readTextFile(f).then((t) => { setText(t); setPreview(null); setError(null); }).catch(() => setError('No se pudo leer el archivo.')); e.target.value = ''; }} />
+          </div>
+        </div>
         <TextAreaField label="Datos" value={text} onChange={(e) => { setText(e.target.value); setPreview(null); }} hint={KINDS[kind].hint} rows={6} />
         <label className="mb-3 flex items-center gap-2"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Desactivar lo que no venga en este texto</label>
         <div className="flex gap-2">

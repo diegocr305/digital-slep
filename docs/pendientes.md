@@ -59,6 +59,7 @@ Ver `docs/juridica-checklist.md`. Sin respuesta todavía:
 ### 2.5 Digitalización de procedimientos (Ley 21.180)
 
 - **Normas técnicas y guías de la wiki de Gobierno Digital:** dejar los PDF en sources/normas/ (la wiki no se puede leer desde la herramienta). Ver docs/normativa-transformacion-digital.md.
+- **Motor de solicitudes ya construido** (docs/solicitudes.md). Falta que el área defina, por trámite, los campos, el plazo, quién revisa y los períodos; con eso se enciende cada tipo en «Administrar solicitudes».
 - **Salidas pedagógicas:** el área debe confirmar los requisitos, el formulario actual, quién revisa y cómo se envía la carta al DEPROV (docs/salidas-pedagogicas.md, sección 4).
 - **Permiso sin goce de remuneraciones:** esperando los datos de Gestión de Personas.
 - **DocDigital:** definir si el envío entre órganos se registra a mano o por integración.
@@ -74,10 +75,11 @@ Sin decisiones pendientes. El viernes cierra a las 18:00 y el respaldo es opcion
 | Jurídica | Firma de actas con ClaveÚnica (fiscal y actuario) y mecanismo para el declarante; portal aislado para declarantes; entrega del expediente con acuse y exportación autorizada; alertas por correo de los plazos; foliación definitiva. | ClaveÚnica, decisiones de 2.3 |
 | Mesa de ayuda | Importación desde Freshdesk (V3); correo entrante como ticket; que el personal de un establecimiento vea las solicitudes de su colegio; avisos por correo. | Buzón SMTP, exportación de Freshdesk |
 | Subrogancias | Los firmantes del CDP (Presupuesto y Subdirección) se cambian aparte: integrarlos; aviso a quien reemplaza cuando llegan justificaciones nuevas. | Presupuesto |
-| Presupuesto | Etapas posteriores a la emisión del CDP; numeración definitiva. | 2.2 |
+| Presupuesto | Etapas posteriores a la emisión del CDP; numeración definitiva. Opcional, a definir con el área: llevar en la plataforma el presupuesto asignado por establecimiento y subvención, con saldo calculado con cada CDP emitido y carga masiva desde Excel (hoy el saldo se acredita con la consulta de SIGFE y se adjunta). Ver docs/demo-presupuesto.md. | 2.2 |
 | Planificación | Pantallas y cargadores de PMG, CGE y CDC. | 2.1 |
 | Organigrama | Exportación a PDF o impresión. | Nada |
-| Plataforma | Catálogo de procedimientos y priorización de la digitalización (sección 5). | Confirmación de la propuesta |
+| Solicitudes con aprobación | Adjuntos y foliación del expediente; verificación pública de la carta; exportar el expediente en PDF; alertas de plazos; integración con DocDigital; firma avanzada si la norma la exige. Lista completa en docs/solicitudes.md. | Normas técnicas, buzón SMTP, Gobierno Digital |
+| Plataforma | Que el estado del procedimiento en el catálogo se actualice solo desde el trámite configurado. | Nada |
 
 ## 4. Por probar y asegurar (no existe hoy)
 
@@ -93,6 +95,6 @@ Sin decisiones pendientes. El viernes cierra a las 18:00 y el respaldo es opcion
 
 Análisis y propuesta en `docs/cpat-digitalizacion.md`. La tabla procedimiento por procedimiento está fuera del repositorio.
 
-Oleadas aprobadas. El catálogo de procedimientos ya está en la plataforma (hay que cargarlo en QA con el archivo que genera 	ools/etl/cpat-catalogo.cjs). Falta diseñar con el área el motor de solicitudes con aprobación; primer caso: permiso sin goce.
+Oleadas aprobadas. El catálogo de procedimientos y el motor de solicitudes con aprobación ya están en la plataforma. El catálogo hay que cargarlo en QA con el archivo que genera 	ools/etl/cpat-catalogo.cjs. El primer caso es salidas pedagógicas; el permiso sin goce espera los datos de Gestión de Personas.
 
 Pendiente de confirmar con Gobierno Digital: el significado de la escala «Nivel de digitalización» 0 a 5 (el archivo no la define).

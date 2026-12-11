@@ -30,9 +30,9 @@ describe('acceso del personal de establecimientos', () => {
     expect(isSchoolOnly(['FUNCIONARIO'])).toBe(false);
     expect(isSchoolOnly([])).toBe(false);
   });
-  it('abre solo Inicio, Mesa de ayuda y Mi establecimiento, y respeta los módulos apagados', () => {
-    expect(open(['ESTABLECIMIENTO'])).toEqual(['establecimiento', 'inicio', 'mesa_ayuda']);
-    expect(open(['ESTABLECIMIENTO'], ['mesa_ayuda'])).toEqual(['establecimiento', 'inicio']);
+  it('abre solo Inicio, Mesa de ayuda, Solicitudes y Mi establecimiento, y respeta los módulos apagados', () => {
+    expect(open(['ESTABLECIMIENTO'])).toEqual(['establecimiento', 'inicio', 'mesa_ayuda', 'solicitudes']);
+    expect(open(['ESTABLECIMIENTO'], ['mesa_ayuda'])).toEqual(['establecimiento', 'inicio', 'solicitudes']);
   });
   it('un funcionario no ve Mi establecimiento', () => {
     expect(open(['FUNCIONARIO'])).not.toContain('establecimiento');

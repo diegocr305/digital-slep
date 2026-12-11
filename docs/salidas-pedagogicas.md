@@ -1,6 +1,6 @@
 # Salidas pedagógicas: diseño propuesto
 
-Estado: borrador para confirmar con el área. Es el primer procedimiento sobre el motor de solicitudes con aprobación. Cumple los criterios de `docs/normativa-transformacion-digital.md`.
+Estado: el motor está construido (docs/solicitudes.md) y el trámite quedó cargado como borrador apagado, con campos y carta de ejemplo. Falta que el área confirme lo de la sección 4 para encenderlo. Es el primer procedimiento sobre el motor de solicitudes con aprobación. Cumple los criterios de `docs/normativa-transformacion-digital.md`.
 
 ## 1. Cómo funciona hoy (CPAT)
 

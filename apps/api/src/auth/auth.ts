@@ -62,7 +62,7 @@ export { Public } from './auth.tokens';
 export const CurrentUser = createParamDecorator((_d, ctx: ExecutionContext): AuthUser => ctx.switchToHttp().getRequest().user);
 
 /** Rutas que puede llamar el personal de establecimientos. Todo lo demás se les niega, aunque el endpoint no pida un perfil. */
-export const SCHOOL_ALLOWED_PATHS = ['/api/v1/tickets', '/api/v1/school-portal', '/api/v1/me', '/api/v1/config'];
+export const SCHOOL_ALLOWED_PATHS = ['/api/v1/tickets', '/api/v1/school-portal', '/api/v1/solicitudes', '/api/v1/me', '/api/v1/config'];
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(

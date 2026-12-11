@@ -29,6 +29,10 @@ import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/plan
 import { SchoolHome, SchoolPortalPage } from '../features/tickets/SchoolPortalPage';
 import { SubrogationPage } from '../features/subrogation/SubrogationPage';
 import { ProceduresPage } from '../features/procedures/ProceduresPage';
+import { SolicitudesPage } from '../features/solicitudes/SolicitudesPage';
+import { NewSolicitudPage } from '../features/solicitudes/NewSolicitudPage';
+import { SolicitudDetailPage } from '../features/solicitudes/SolicitudDetailPage';
+import { SolicitudesAdminPage } from '../features/solicitudes/SolicitudesAdminPage';
 import { LegalAdminPage } from '../features/legal/LegalAdminPage';
 import { LegalCasePage } from '../features/legal/LegalCasePage';
 import { LegalListPage } from '../features/legal/LegalListPage';
@@ -129,6 +133,10 @@ export function App() {
               <Route path="/inicio" element={<Home />} />
               <Route path="/subrogancias" element={<SubrogationPage />} />
           <Route path="/procedimientos" element={<ProceduresPage />} />
+          <Route path="/solicitudes" element={<SolicitudesPage />} />
+          <Route path="/solicitudes/nueva" element={<NewSolicitudPage />} />
+          <Route path="/solicitudes/administrar" element={<SolicitudesAdminPage />} />
+          <Route path="/solicitudes/:id" element={<SolicitudDetailPage />} />
               <Route path="/juridica/sumarios" element={<LegalListPage module="juridica_sumarios" />} />
               <Route path="/juridica/recursos" element={<LegalListPage module="juridica_recursos" />} />
               <Route path="/juridica/judicial" element={<LegalListPage module="juridica_judicial" />} />

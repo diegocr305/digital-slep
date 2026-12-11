@@ -206,4 +206,18 @@ describe('Administrar Presupuesto', () => {
     expect(JSON.parse(String(calls.filter((c) => c.method === 'POST')[1].init!.body))).toMatchObject({ kind: 'LEY', dryRun: false });
     void within;
   });
+  it('un catálogo se carga desde un archivo (con BOM y tildes en Windows-1252) y hay planilla de ejemplo', async () => {
+    mockApi({ '/api/v1/me': ME_PRES, '/api/v1/presupuesto/admin/signers': [], '/api/v1/presupuesto/admin/catalog/LEY': [], '/api/v1/presupuesto/admin/catalog/IMPUTACION': [] });
+    renderApp(<PresupuestoAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Catálogos' }));
+    expect(await screen.findByRole('button', { name: 'Descargar planilla de ejemplo' })).toBeInTheDocument();
+    const file = (bytes: number[]) => Object.assign(new File([new Uint8Array(bytes)], 'cat.csv', { type: 'text/csv' }), { arrayBuffer: async () => new Uint8Array(bytes).buffer });
+    const input = screen.getByLabelText('Cargar desde archivo (.csv o .txt)');
+    const utf8 = [...new TextEncoder().encode('\uFEFF2026;Ley N°21.796\r\n')];
+    fireEvent.change(input, { target: { files: [file(utf8)] } });
+    await waitFor(() => expect((screen.getByLabelText('Datos') as HTMLTextAreaElement).value).toBe('2026;Ley N°21.796\n'));
+    const win1252 = [...'2026;Ley '].map((c) => c.charCodeAt(0)).concat([0x4e, 0xb0, 0x31]); // «N°1» con ° en Windows-1252
+    fireEvent.change(input, { target: { files: [file(win1252)] } });
+    await waitFor(() => expect((screen.getByLabelText('Datos') as HTMLTextAreaElement).value).toBe('2026;Ley N°1'));
+  });
 });

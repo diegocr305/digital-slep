@@ -47,6 +47,7 @@ Resultados y plan en `docs/organigrama.md`.
 | `apps/api/src/scripts/login-check.ts [RUN\|correo]` | Diagnostica por qué una persona no puede ingresar (estado, correo, perfiles) |
 | `apps/api/src/scripts/grant-role.ts <PERFIL> "nombre"... [--aplicar]` | Asigna un perfil a personas buscadas por nombre; sin `--aplicar` solo muestra a quién encontró |
 | `apps/api/src/scripts/send-digest.ts [--prueba] [--solo correo]` | Resumen diario de pendientes por correo (asistencia, permisos, actas, monitoreo) |
+| `apps/api/src/scripts/presupuesto-demo.ts <carpeta>` | Genera archivos de EJEMPLO para probar el CDP de punta a punta: catálogos (ley, imputaciones, PAC), marco presupuestario simulado en Excel y respaldo de saldo en PDF. Ver `docs/demo-presupuesto.md` |
 | `apps/api/src/scripts/org-ajustes.ts <json> --por <RUN> [--aplicar]` | Cargos vacantes con subrogante, cargos locales, perfiles y firmantes del CDP que la carga de GDP no deshace. Ver `docs/organigrama.md` |
 | `apps/api/src/scripts/planificacion-carga.ts <carpeta> <RUN> [--aplicar]` | Carga masiva de Planificación: directorio (`*Directorio*.csv`), convenios ADP EE (`*Base_Convenios_ADP_EE*.xlsx`) y el catálogo más reciente (`Recursos_Monitoreo_*.json`). Sin `--aplicar` es vista previa |
 | `apps/api/src/scripts/asistencia-cruce.ts` | Cruce del libro de asistencia con el organigrama (personas ausentes o inactivas), sin escribir en la base |
