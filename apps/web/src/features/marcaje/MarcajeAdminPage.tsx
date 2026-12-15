@@ -78,21 +78,27 @@ function DevicesTab() {
   const [name, setName] = useState('');
   const [siteId, setSiteId] = useState('');
   const [secret, setSecret] = useState<{ name: string; token: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { if (!siteId && sites.data?.[0]) setSiteId(sites.data[0].id); }, [sites.data, siteId]);
   const refresh = () => qc.invalidateQueries({ queryKey: ['marcaje-admin', 'devices'] });
   const create = useMutation({
     mutationFn: () => api<{ id: string; token: string }>(`${BASE}/devices`, { method: 'POST', json: { siteId, name } }),
-    onSuccess: (r) => { setSecret({ name, token: r.token }); setName(''); setError(''); refresh(); }, onError: (e) => setError(errorMessage(e)),
+    onSuccess: (r) => { setCopied(false); setSecret({ name, token: r.token }); setName(''); setError(''); refresh(); }, onError: (e) => setError(errorMessage(e)),
   });
-  const rotate = useMutation({ mutationFn: (d: Device) => api<{ token: string }>(`${BASE}/devices/${d.id}/rotate`, { method: 'POST', json: {} }).then((r) => ({ name: d.name, token: r.token })), onSuccess: (r) => { setSecret(r); refresh(); }, onError: (e) => setError(errorMessage(e)) });
+  const rotate = useMutation({ mutationFn: (d: Device) => api<{ token: string }>(`${BASE}/devices/${d.id}/rotate`, { method: 'POST', json: {} }).then((r) => ({ name: d.name, token: r.token })), onSuccess: (r) => { setCopied(false); setSecret(r); refresh(); }, onError: (e) => setError(errorMessage(e)) });
   const toggle = useMutation({ mutationFn: (d: Device) => api(`${BASE}/devices/${d.id}/active`, { method: 'POST', json: { active: !d.active } }), onSuccess: refresh, onError: (e) => setError(errorMessage(e)) });
   return (
     <div className="grid gap-4">
       {secret && (
         <Alert tone="warning" title={`Código de «${secret.name}»`} onClose={() => setSecret(null)}>
           Cópielo ahora: no se vuelve a mostrar. En la tableta, abra <strong>/tableta</strong> y péguelo en «Inscribir esta tableta».
-          <code className="my-2 block break-all rounded bg-white p-2 font-mono text-sm" data-testid="device-token">{secret.token}</code>
+          <code className="my-2 block select-all break-all rounded bg-white p-3 font-mono text-lg tracking-wider" data-testid="device-token">{secret.token}</code>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="secondary" onClick={() => { navigator.clipboard?.writeText(secret.token).then(() => setCopied(true), () => setCopied(false)); }}>Copiar código</Button>
+          {copied && <span role="status" className="text-sm">Código copiado.</span>}
+          <span className="text-sm">Se puede escribir con o sin guiones, en mayúsculas o minúsculas.</span>
+        </div>
         </Alert>
       )}
       {error && <Alert tone="danger" onClose={() => setError('')}>{error}</Alert>}

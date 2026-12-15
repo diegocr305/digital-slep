@@ -159,6 +159,11 @@ describe('Administrar marcaje', () => {
     await waitFor(() => expect(screen.getByLabelText('Sede')).toHaveValue('s1'));
     fireEvent.click(screen.getByRole('button', { name: 'Crear tableta y código' }));
     expect(await screen.findByTestId('device-token')).toHaveTextContent(TOKEN);
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar código' }));
+    expect(await screen.findByText('Código copiado.')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(TOKEN);
     expect(body(calls.find((c) => c.url.endsWith('/devices') && c.method === 'POST')!)).toEqual({ siteId: 's1', name: 'Recepción' });
   });
   it('registra una marca de contingencia con motivo y restablece un PIN', async () => {

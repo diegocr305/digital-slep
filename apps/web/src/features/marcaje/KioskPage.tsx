@@ -32,7 +32,7 @@ function Enroll({ onDone }: { onDone: (token: string) => void }) {
   return (
     <form onSubmit={submit} aria-label="Inscribir la tableta" className="mx-auto mt-16 max-w-md rounded border border-[var(--color-border)] bg-white p-6">
       <h1 className="mb-2 text-2xl font-bold">Inscribir esta tableta</h1>
-      <p className="mb-4 text-sm text-[var(--color-muted)]">Pida a Gestión de Personas el código de la tableta (Administrar marcaje, pestaña Tabletas) y escríbalo aquí una sola vez.</p>
+      <p className="mb-4 text-sm text-[var(--color-muted)]">Pida a Gestión de Personas el código de la tableta (Administrar marcaje, pestaña Tabletas) y escríbalo o péguelo aquí una sola vez. Puede ir con o sin guiones, en mayúsculas o minúsculas.</p>
       <FormField label="Código de la tableta" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
       {error && <Alert tone="danger">{error}</Alert>}
       <Button type="submit" disabled={busy || code.trim().length < 20}>Inscribir tableta</Button>

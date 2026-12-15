@@ -1,4 +1,4 @@
-import { QR_TTL_MS, checkPin, checkSequence, clientKey, csvCell, distanceMeters, evaluateGeofence, hashPin, markHash, nextKind, pinProblem, santiagoDay, signQr, verifyQr } from './marcaje.rules';
+import { QR_TTL_MS, checkPin, checkSequence, clientKey, csvCell, distanceMeters, evaluateGeofence, formatDeviceCode, hashPin, markHash, newDeviceToken, nextKind, normalizeDeviceCode, pinProblem, santiagoDay, signQr, verifyQr } from './marcaje.rules';
 
 const SITE = { lat: -33.040410790736296, lng: -71.62572358824164, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150 };
 /** Punto a `m` metros al norte del centro. */
@@ -115,5 +115,19 @@ describe('huella y utilidades', () => {
     expect(csvCell('=SUMA(A1)')).toBe("'=SUMA(A1)");
     expect(csvCell('a;b')).toBe('"a;b"');
     expect(csvCell('di "hola"')).toBe('"di ""hola"""');
+  });
+});
+
+describe('código de la tableta', () => {
+  it('son 32 letras y números sin caracteres que se confunden, distintos cada vez', () => {
+    const codes = Array.from({ length: 200 }, () => newDeviceToken());
+    expect(codes.every((c) => /^[A-HJKMNP-Z2-9]{32}$/.test(c))).toBe(true);
+    expect(new Set(codes).size).toBe(200);
+    expect(codes.join('')).not.toMatch(/[ILO01]/);
+  });
+  it('se muestra con guiones y se acepta escrito a mano', () => {
+    const c = 'ABCDEFGHJKMNPQRSTUVWXYZ234567892'.slice(0, 32);
+    expect(formatDeviceCode(c)).toBe('ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-7892');
+    expect(normalizeDeviceCode(' abcd-efgh jkmn-pqrs-tuvw-xyz2-3456-7892 ')).toBe(c);
   });
 });

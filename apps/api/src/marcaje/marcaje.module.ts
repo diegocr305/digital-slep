@@ -19,7 +19,7 @@ import { loadEnv } from '../config/env';
 import { maskRun } from '../documents/signature-common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
-  Kind, PIN_LOCK_MINUTES, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, hashDeviceToken, hashPin, markHash, newDeviceToken, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
+  Kind, PIN_LOCK_MINUTES, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, formatDeviceCode, hashDeviceToken, hashPin, markHash, newDeviceToken, normalizeDeviceCode, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
 } from './marcaje.rules';
 
 /** Sede inicial: Blanco 937, Valparaíso. La administración puede ajustar el punto central y los radios. */
@@ -79,7 +79,9 @@ export class MarcajeService {
   // ---------- Tableta ----------
   private async deviceOf(token: string | undefined) {
     if (!token) throw fail(401, 'TABLETA_NO_AUTORIZADA', 'Esta tableta no está inscrita.');
-    const d = await this.prisma.attendanceDevice.findUnique({ where: { tokenHash: hashDeviceToken(token) }, include: { site: true } });
+    const find = (t: string) => this.prisma.attendanceDevice.findUnique({ where: { tokenHash: hashDeviceToken(t) }, include: { site: true } });
+    // Primero tal cual (códigos antiguos); si no, como se escribe a mano: sin guiones ni espacios y en mayúsculas.
+    const d = (await find(token.trim())) ?? (await find(normalizeDeviceCode(token)));
     if (!d || !d.active || !d.site.active) throw fail(401, 'TABLETA_NO_AUTORIZADA', 'Esta tableta no está inscrita o fue desactivada.');
     if (!d.lastSeenAt || Date.now() - d.lastSeenAt.getTime() > 60_000) await this.prisma.attendanceDevice.update({ where: { id: d.id }, data: { lastSeenAt: new Date() } });
     return d;
@@ -203,14 +205,14 @@ export class MarcajeService {
     const token = newDeviceToken();
     const d = await this.prisma.attendanceDevice.create({ data: { siteId: b.siteId, name: b.name, tokenHash: hashDeviceToken(token) } });
     await this.audit.record({ actorId: u.id, action: 'marcaje.device.create', entity: 'AttendanceDevice', entityId: d.id, diff: { name: b.name } });
-    return { id: d.id, token };
+    return { id: d.id, token: formatDeviceCode(token) };
   }
   async rotateDevice(u: AuthUser, id: string) {
     if (!(await this.prisma.attendanceDevice.findUnique({ where: { id } }))) throw new NotFoundException();
     const token = newDeviceToken();
     await this.prisma.attendanceDevice.update({ where: { id }, data: { tokenHash: hashDeviceToken(token) } });
     await this.audit.record({ actorId: u.id, action: 'marcaje.device.rotate', entity: 'AttendanceDevice', entityId: id });
-    return { id, token };
+    return { id, token: formatDeviceCode(token) };
   }
   async setDeviceActive(u: AuthUser, id: string, raw: unknown) {
     const b = parse(z.object({ active: z.boolean() }), raw);

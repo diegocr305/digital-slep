@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { InstallApp } from '../../components/InstallApp';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { CHANNEL_LABEL, KIND_LABEL, MonthDays, Today, fmtDay } from './types';
@@ -56,6 +57,7 @@ export function MarcajePage() {
           </form>
         </Card>
       </div>
+      <div className="mt-4"><InstallApp /></div>
       <div className="mt-4">
         <Card title="Mis marcas">
           <FormField label="Mes" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />

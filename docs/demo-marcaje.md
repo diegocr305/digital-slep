@@ -17,6 +17,13 @@ Para presentar la versión 1 en QA (https://digital-qa.slepvalparaiso.gob.cl). D
 
 **Dónde presentas importa.** El QR solo marca dentro del área de Blanco 937 (punto -33.040410, -71.625723; 100 m más hasta 50 m de tolerancia por imprecisión del GPS). Si presentas en otro lugar o por videollamada desde fuera, el celular será rechazado. Solución: antes de la demo, mover el punto central de la sede a donde estés (latitud y longitud en «Sede y geocerca») y **devolverlo después**.
 
+## Si la tableta dice «Esta tableta no está inscrita o fue desactivada»
+El servidor compara el código exacto que recibe. Casi siempre es un carácter mal copiado, un código que ya se reemplazó, o un código guardado de antes en esa pantalla.
+1. En Administrar marcaje > Tabletas, pulsar **Código nuevo** (el anterior queda inválido). Pulsar **Copiar código** y pegarlo en `/tableta`; no escribirlo a mano. Los códigos nuevos usan letras sin confusiones (sin I, L, O, 0 ni 1), se muestran con guiones y se aceptan con o sin ellos, en mayúsculas o minúsculas.
+2. Si `/tableta` ya muestra el terminal con el aviso, pulsar **Volver a inscribir** (hay un código viejo guardado en el navegador).
+3. Confirmar que se usa la dirección de QA (`digital-qa…`): producción no tiene el marcaje.
+4. Comprobar el código sin la pantalla, desde cualquier equipo: `curl.exe -i -H "x-device-token: CODIGO" -H "x-requested-with: slep-digital" https://digital-qa.slepvalparaiso.gob.cl/api/v1/marcaje/kiosk/qr`. Si responde 200, el código sirve y el problema es el navegador; si responde 401, el código no coincide.
+5. Un código mostrado en pantalla o en un mensaje queda expuesto: pulsar **Código nuevo** antes de dejar la tableta en uso.
 ## Demo desde fuera de la oficina (por ejemplo, desde la casa)
 Cambiar en **Administrar marcaje > Sede y geocerca** el punto central de la sede (anota antes los valores originales):
 | Campo | Para la demo en casa | Valor original (Blanco 937) |
@@ -27,6 +34,17 @@ Cambiar en **Administrar marcaje > Sede y geocerca** el punto central de la sede
 - La «tableta» puede ser el computador (`…/tableta` con el código de la tableta) y el celular escanea el QR de la pantalla. La ubicación que importa es la del celular: debe estar a menos de unos 100 m de ese punto (más hasta 50 m de tolerancia por el GPS).
 - Para mostrar el rechazo fuera del área, vuelve a poner el punto de Blanco 937 con el celular en casa: debe rechazar. Luego vuelve a poner el de la demo.
 - **Al terminar, devolver los valores originales.** Los cambios de la sede quedan en la auditoría.
+## Cómo marca un funcionario (los dos caminos)
+| | Tableta de la oficina | Celular propio (app SLEP Digital) |
+|---|---|---|
+| Qué es | Un equipo inscrito por Gestión de Personas (por ejemplo «Recepción»), fijo en la entrada, que solo muestra la pantalla de marcaje | El teléfono de cada persona. **No se inscribe**: la identifica su sesión |
+| Cómo se identifica | RUN + PIN de 6 dígitos (se crea una vez en «Marcar asistencia»). Cuando ClaveÚnica esté certificada, se reemplaza por ClaveÚnica | Su cuenta (ClaveÚnica; en pruebas, correo institucional), con la sesión abierta en la app |
+| Qué prueba que está presente | Que está parado frente a la tableta | El **QR de la tableta** (cambia cada 25 s, vale 45 s) y que el GPS lo ubica en Blanco 937 |
+| Pasos | 1) Se acerca. 2) Digita RUN y PIN. 3) Toca «Marcar entrada» o «Marcar salida» | 1) Abre la app. 2) Escanea con la cámara el QR de la tableta. 3) Si no tiene sesión, inicia sesión y vuelve solo a la marca. 4) Toca «Registrar mi entrada». 5) Acepta la ubicación |
+| Para quién | Quien no tiene celular, datos o la app; respaldo si falla el GPS | Quien quiere evitar la fila |
+La app es la misma página instalada en la pantalla de inicio (PWA): se instala desde «Marcar asistencia > Tenga la app en su celular» (Android: botón «Instalar la app»; iPhone: Safari > Compartir > «Agregar a la pantalla de inicio»). No guarda copias de datos en el equipo: todo se consulta al servidor y sin conexión solo muestra un aviso.
+**La sesión dura 8 horas.** Quien marca la entrada a las 8:30 y sale a las 17:30 deberá iniciar sesión de nuevo al marcar la salida. Se puede ampliar con `SESSION_MAX_AGE_MINUTES` (por ejemplo 720), pero es una decisión de seguridad para toda la plataforma.
+**Por qué no ClaveÚnica ni correo directamente en la tableta (todavía):** es un equipo compartido. Si queda una cuenta abierta en el navegador (Google o ClaveÚnica), la siguiente persona podría marcar como ella. Para hacerlo bien hay que obligar a ingresar la clave cada vez y cerrar la sesión apenas se marca; eso se resuelve con la certificación de ClaveÚnica. Mientras tanto, el PIN es el mecanismo de la tableta.
 ## 2. Guion de la demo
 1. **El problema (1 min).** Hoy el libro de asistencia es manual y se importa en un archivo. La Contraloría (Oficio E123145, 22-07-2025) pide un mecanismo electrónico, verificable, fijado por acto administrativo de la jefatura superior.
 2. **La tableta (2 min).** En la pantalla de reposo se ve el QR que cambia cada 25 segundos. Una persona digita su RUN y su PIN y marca **entrada**. Muestra el aviso en pantalla y que la hora la pone el servidor, no la tableta.

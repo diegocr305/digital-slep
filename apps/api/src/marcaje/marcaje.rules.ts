@@ -83,7 +83,20 @@ export async function checkPin(pin: string, stored: string | null): Promise<bool
   return !!stored && got.length === want.length && timingSafeEqual(got, want);
 }
 export const hashDeviceToken = (token: string) => createHash('sha256').update(token).digest('hex');
-export const newDeviceToken = () => randomBytes(32).toString('base64url');
+/**
+ * Código de la tableta: 32 caracteres sin letras que se confunden (sin I, L, O, 0 ni 1), unos 158 bits al azar. Se muestra en grupos de 4
+ * con guiones para copiarlo o escribirlo sin errores. Los códigos antiguos (43 caracteres en base64) siguen funcionando.
+ */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const newDeviceToken = () => {
+  let out = '';
+  while (out.length < 32) for (const b of randomBytes(48)) if (b < 248 && out.length < 32) out += CODE_ALPHABET[b % CODE_ALPHABET.length];
+  return out;
+};
+/** Quita espacios y guiones y pasa a mayúsculas, como se escribe a mano. */
+export const normalizeDeviceCode = (code: string) => code.trim().toUpperCase().replace(/[\s-]/g, '');
+/** ABCD-EFGH-... para mostrarlo. */
+export const formatDeviceCode = (code: string) => code.match(/.{1,4}/g)?.join('-') ?? code;
 
 // ---------- Secuencia del día ----------
 export type Kind = 'ENTRADA' | 'SALIDA';

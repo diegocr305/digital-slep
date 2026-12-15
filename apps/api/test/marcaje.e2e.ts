@@ -6,7 +6,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
-import { signQr } from '../src/marcaje/marcaje.rules';
+import { hashDeviceToken, signQr } from '../src/marcaje/marcaje.rules';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const [ADMIN, GDP, EMP1, EMP2, EMP3, EMP4, ESC] = [10, 11, 12, 13, 14, 15, 16].map((i) => run(57000000 + i));
@@ -97,6 +97,14 @@ describe('Sede, tabletas y acceso', () => {
     expect((await kioskGet(rotated.body.token, '/qr')).status).toBe(200);
     expect((await get(GDP, '/marcaje/admin/devices')).body[0]).toMatchObject({ name: 'Tableta recepción', active: true });
     expect(JSON.stringify((await get(GDP, '/marcaje/admin/devices')).body)).not.toContain(rotated.body.token); // el código no se vuelve a mostrar
+    // El código se escribe a mano: sin guiones y en minúsculas también sirve; uno antiguo (base64) sigue valiendo.
+    expect(rotated.body.token).toMatch(/^([A-Z2-9]{4}-){7}[A-Z2-9]{4}$/);
+    expect((await kioskGet(rotated.body.token.replace(/-/g, '').toLowerCase(), '/qr')).status).toBe(200);
+    expect((await kioskGet('  ' + rotated.body.token + ' ', '/qr')).status).toBe(200);
+    const legacy = 'q3Zr-9aF_x2LmN0pT8vYbWcD7eHkJ4gUs1oIiAu5RtE';
+    await prisma.attendanceDevice.create({ data: { siteId: (await prisma.attendanceSite.findFirstOrThrow()).id, name: 'Tableta antigua', tokenHash: hashDeviceToken(legacy) } });
+    expect((await kioskGet(legacy, '/qr')).status).toBe(200);
+    expect((await kioskGet(legacy.toLowerCase(), '/qr')).status).toBe(401);
   });
 
   it('el personal de establecimientos no accede al marcaje', async () => {
