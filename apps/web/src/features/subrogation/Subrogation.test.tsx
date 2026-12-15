@@ -43,7 +43,7 @@ describe('Subrogancias', () => {
     expect(register).toBeDisabled();
     fireEvent.click(await screen.findByRole('button', { name: /Soy yo: Jefe Unidad/ }));
     fireEvent.change(screen.getByLabelText('Subrogante'), { target: { value: 'Cole' } });
-    fireEvent.change(await screen.findByLabelText(/Resultados para/), { target: { value: 'u-c' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Colega Jefatura/ }));
     fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-10' } });
     fireEvent.click(screen.getByLabelText('Hasta nuevo aviso'));
     expect(register).toBeEnabled();

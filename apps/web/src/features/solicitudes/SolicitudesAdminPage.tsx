@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, Chip, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { EditField, FieldsEditor, fromEditFields, toEditFields } from './FormFields';
@@ -12,21 +13,13 @@ const VARIABLES = '{{solicitud}} {{establecimiento}} {{rbd}} {{fecha}} {{datos.c
 
 /** Busca personas del Servicio y las agrega a un paso de revisión. */
 function ReviewerPicker({ label, onPick }: { label: string; onPick: (p: Person) => void }) {
-  const [q, setQ] = useState('');
-  const found = useQuery({ queryKey: ['solicitudes-admin', 'people', q], queryFn: () => api<Person[]>(`/solicitudes-admin/people?query=${encodeURIComponent(q)}`), enabled: q.trim().length >= 2, retry: false });
   return (
-    <div className="grid gap-1">
-      <FormField label={label} value={q} onChange={(e) => setQ(e.target.value)} hint="Escriba al menos 2 letras del nombre o el RUN." />
-      {!!found.data?.length && (
-        <SelectField label={`Resultados para «${q}»`} value="" onChange={(e) => { const p = found.data!.find((x) => x.id === e.target.value); if (p) { onPick(p); setQ(''); } }}>
-          <option value="">Seleccione</option>
-          {found.data.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.position ? ` · ${p.position}` : ''}</option>)}
-        </SelectField>
-      )}
-    </div>
+    <PersonSearch<Person>
+      label={label} scope="solicitudes-admin" search={(q) => api<Person[]>(`/solicitudes-admin/people?query=${encodeURIComponent(q)}`)}
+      toHit={(p) => ({ id: p.id, name: p.fullName, detail: p.position ?? undefined })} onPick={onPick} clearOnPick
+    />
   );
 }
-
 function TypeEditor({ t, onClose, onSaved }: { t: AdminType; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(t.name);
   const [description, setDescription] = useState(t.description ?? '');

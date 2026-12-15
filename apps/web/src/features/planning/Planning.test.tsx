@@ -117,9 +117,9 @@ describe('Cargar convenios y accesos', () => {
     expect(await screen.findByText('Coordinadora UATP')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar acceso' }));
     expect(await screen.findByText('Busque y elija a la persona.')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Buscar persona/), { target: { value: 'gandara' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Elegir a Martín Gándara' }));
-    expect(screen.getByRole('button', { name: 'Cambiar persona Martín Gándara' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Persona \(nombre, RUN o correo\)/), { target: { value: 'gandara' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Martín Gándara/ }));
+    expect(screen.getByRole('button', { name: 'Cambiar Martín Gándara' })).toBeInTheDocument();
     fireEvent.click(await screen.findByLabelText(/Todos los establecimientos con convenio/));
     fireEvent.click(await screen.findByLabelText(/Escuela Pacífico/));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar acceso' }));

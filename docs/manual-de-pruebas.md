@@ -78,6 +78,8 @@ Para quienes prueban la plataforma en el ambiente de pruebas (QA). Cada guion di
 1. «Cargar organigrama»: use «Descargar planilla de ejemplo» y la vista previa antes de aplicar.
 2. «Organigrama»: expanda, abra una persona y revise su ruta de aprobación y los avisos.
 
+**Marcaje de asistencia (administración central):** tiene su propio manual, con los guiones para funcionarios, Gestión de Personas y TI: `docs/manual-marcaje.md`. Hoy la tableta usa PIN; cuando ClaveÚnica esté certificada la reemplazará.
+
 ## 6. TI
 
 **Mesa de ayuda**

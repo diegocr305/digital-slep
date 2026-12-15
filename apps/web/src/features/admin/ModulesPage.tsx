@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLE_LABEL } from '@slep/shared';
 import { useState } from 'react';
+import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField } from '../../components/ui';
 import { api, downloadFile, errorMessage } from '../../lib/api';
 
@@ -18,21 +19,17 @@ function AudienceEditor({ mod, options, onChanged }: { mod: Mod; options?: Optio
   const [kind, setKind] = useState<'ROLE' | 'UNIT' | 'USER'>('ROLE');
   const [ref, setRef] = useState('');
   const [children, setChildren] = useState(true);
-  const [search, setSearch] = useState('');
-  const [people, setPeople] = useState<Person[]>([]);
+  const [picked, setPicked] = useState<Person | null>(null);
   const [error, setError] = useState<string | null>(null);
   const add = useMutation({
     mutationFn: () => api(`/admin/modules/${mod.code}/grants`, { method: 'POST', json: { kind, ref, includeChildren: children } }),
-    onSuccess: () => { setError(null); setRef(''); onChanged(); },
+    onSuccess: () => { setError(null); setRef(''); setPicked(null); onChanged(); },
     onError: (e) => setError(errorMessage(e)),
   });
   const remove = useMutation({
     mutationFn: (id: string) => api(`/admin/modules/grants/${id}`, { method: 'DELETE' }),
     onSuccess: onChanged, onError: (e) => setError(errorMessage(e)),
   });
-  const find = async () => {
-    try { setPeople(await api<Person[]>(`/users?query=${encodeURIComponent(search)}`)); setError(null); } catch (e) { setError(errorMessage(e)); }
-  };
   return (
     <div className="mt-3 border-t border-[var(--color-border)] pt-3">
       <h4 className="font-semibold">Audiencia ampliada</h4>
@@ -49,7 +46,7 @@ function AudienceEditor({ mod, options, onChanged }: { mod: Mod; options?: Optio
       ) : <p className="my-2 text-sm">Nadie más por ahora.</p>}
       {mod.editable && (
         <form className="grid gap-2 md:grid-cols-4" onSubmit={(e) => { e.preventDefault(); add.mutate(); }} aria-label={`Ampliar audiencia de ${mod.name}`}>
-          <SelectField label="Ampliar a" value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setRef(''); }}>
+          <SelectField label="Ampliar a" value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setRef(''); setPicked(null); }}>
             <option value="ROLE">Un perfil</option><option value="UNIT">Una unidad o área</option><option value="USER">Una persona</option>
           </SelectField>
           {kind === 'ROLE' && (
@@ -67,12 +64,13 @@ function AudienceEditor({ mod, options, onChanged }: { mod: Mod; options?: Optio
           )}
           {kind === 'USER' && (
             <>
-              <FormField label="Buscar por nombre o RUN" value={search} onChange={(e) => setSearch(e.target.value)} />
-              <div className="self-end"><Button type="button" variant="secondary" onClick={find}>Buscar</Button></div>
-              <SelectField label="Persona" value={ref} onChange={(e) => setRef(e.target.value)}>
-                <option value="">Seleccione</option>{people.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.position ? ` · ${p.position}` : ''}</option>)}
-              </SelectField>
-            </>
+              <div className="md:col-span-2">
+                <PersonSearch<Person>
+                  label="Persona" scope="modules" search={(q) => api<Person[]>(`/users?query=${encodeURIComponent(q)}`)}
+                  toHit={(p) => ({ id: p.id, name: p.fullName, detail: p.position ?? undefined })}
+                  onPick={(p) => { setPicked(p); setRef(p.id); }} selected={picked ? { name: picked.fullName, detail: picked.position ?? undefined } : null} onClear={() => { setPicked(null); setRef(''); }}
+                />
+              </div>            </>
           )}
           <div className="self-end"><Button type="submit" disabled={!ref || add.isPending}>Agregar</Button></div>
         </form>

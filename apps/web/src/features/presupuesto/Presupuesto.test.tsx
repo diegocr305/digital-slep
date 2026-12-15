@@ -177,8 +177,8 @@ describe('Administrar Presupuesto', () => {
     });
     renderApp(<PresupuestoAdminPage />);
     expect(await screen.findByText('Encargada de Presupuesto', { selector: 'td' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Buscar persona/), { target: { value: 'subdir' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Elegir a Persona Subdirección' }));
+    fireEvent.change(screen.getByLabelText(/Persona \(nombre o correo\)/), { target: { value: 'subdir' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Persona Subdirección/ }));
     fireEvent.change(screen.getByLabelText('Firma de'), { target: { value: 'SUBDIRECCION' } });
     fireEvent.change(screen.getByLabelText('Calidad con que firma'), { target: { value: 'Subdirectora de PyCG (s)' } });
     fireEvent.click(screen.getByRole('button', { name: 'Agregar firmante' }));

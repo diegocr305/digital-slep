@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useMe } from '../auth/auth';
@@ -18,30 +19,13 @@ const fmt = (iso: string) => iso.split('-').reverse().join('-');
 
 /** Busca a una persona por nombre o RUN y la deja elegida. */
 function PersonPicker({ label, value, onPick, hint }: { label: string; value: { id: string; fullName: string } | null; onPick: (p: Person | null) => void; hint?: string }) {
-  const [query, setQuery] = useState('');
-  const found = useQuery({ queryKey: ['subrogations', 'people', query], queryFn: () => api<Person[]>(`/subrogations/people?query=${encodeURIComponent(query)}`), enabled: query.trim().length >= 2, retry: false });
-  if (value) {
-    return (
-      <div>
-        <span className="block text-sm font-semibold">{label}</span>
-        <p className="mt-1">{value.fullName} <Button type="button" variant="secondary" onClick={() => { onPick(null); setQuery(''); }}>Cambiar</Button></p>
-      </div>
-    );
-  }
   return (
-    <div className="grid gap-2">
-      <FormField label={label} hint={hint ?? 'Escriba al menos 2 letras del nombre, o el RUN.'} value={query} onChange={(e) => setQuery(e.target.value)} />
-      {found.data && !found.data.length && <p className="text-sm text-[var(--color-muted)]">Sin resultados.</p>}
-      {!!found.data?.length && (
-        <SelectField label={`Resultados para «${query}»`} value="" onChange={(e) => { const p = found.data!.find((x) => x.id === e.target.value); if (p) onPick(p); }}>
-          <option value="">Seleccione</option>
-          {found.data.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.position ? ` · ${p.position}` : ''}</option>)}
-        </SelectField>
-      )}
-    </div>
+    <PersonSearch<Person>
+      label={label} hint={hint} scope="subrogations" search={(q) => api<Person[]>(`/subrogations/people?query=${encodeURIComponent(q)}`)}
+      toHit={(p) => ({ id: p.id, name: p.fullName, detail: p.position ?? undefined })} onPick={onPick} selected={value ? { name: value.fullName } : null} onClear={() => onPick(null)}
+    />
   );
 }
-
 function NewForm({ canManageAll, today, onDone }: { canManageAll: boolean; today: string; onDone: (c: Created, absentName: string) => void }) {
   const { me } = useMe();
   const [absent, setAbsent] = useState<{ id: string; fullName: string } | null>(null);

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
 import { api, downloadFile, errorMessage } from '../../lib/api';
 import { CHANNEL_LABEL, Device, Site, Summary, SummaryRow, fmtMinutes } from './types';
@@ -144,17 +145,13 @@ function ExportTab() {
 
 interface Person { id: string; fullName: string; position: string | null }
 function PersonPick({ label, value, onPick }: { label: string; value: Person | null; onPick: (p: Person | null) => void }) {
-  const [q, setQ] = useState('');
-  const found = useQuery({ queryKey: ['marcaje-admin', 'people', q], queryFn: () => api<Person[]>(`${BASE}/people?query=${encodeURIComponent(q)}`), enabled: q.trim().length >= 2 && !value, retry: false });
-  if (value) return <div><span className="block text-sm font-semibold">{label}</span><p className="mt-1">{value.fullName} <Button type="button" variant="secondary" onClick={() => { onPick(null); setQ(''); }}>Cambiar</Button></p></div>;
   return (
-    <div>
-      <FormField label={label} value={q} onChange={(e) => setQ(e.target.value)} hint="Escriba al menos 2 letras del nombre o el RUN." />
-      {!!found.data?.length && <SelectField label={`Resultados para «${q}»`} value="" onChange={(e) => { const p = found.data!.find((x) => x.id === e.target.value); if (p) onPick(p); }}><option value="">Seleccione</option>{found.data.map((p) => <option key={p.id} value={p.id}>{p.fullName}{p.position ? ` · ${p.position}` : ''}</option>)}</SelectField>}
-    </div>
+    <PersonSearch<Person>
+      label={label} scope="marcaje-admin" search={(q) => api<Person[]>(`${BASE}/people?query=${encodeURIComponent(q)}`)}
+      toHit={(p) => ({ id: p.id, name: p.fullName, detail: p.position ?? undefined })} onPick={onPick} selected={value ? { name: value.fullName } : null} onClear={() => onPick(null)}
+    />
   );
 }
-
 function ContingencyTab() {
   const [person, setPerson] = useState<Person | null>(null);
   const [kind, setKind] = useState('ENTRADA');

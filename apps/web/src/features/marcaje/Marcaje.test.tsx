@@ -176,7 +176,7 @@ describe('Administrar marcaje', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Contingencia y PIN' }));
     const form = await screen.findByRole('form', { name: 'Marca de contingencia' });
     fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'Dos' } });
-    fireEvent.change(await within(form).findByLabelText(/Resultados para/), { target: { value: 'u2' } });
+    fireEvent.click(await within(form).findByRole('option', { name: /Funcionario Dos/ }));
     const submit = within(form).getByRole('button', { name: 'Registrar la marca' });
     expect(submit).toBeDisabled();
     fireEvent.change(within(form).getByLabelText('Motivo (mínimo 10 caracteres)'), { target: { value: 'Se cayó internet en la tableta' } });

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useEffect, useState } from 'react';
+import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, Chip, DataTable, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { downloadTextFile, readTextFile } from '../../lib/csvTemplate';
@@ -19,24 +20,16 @@ const KINDS: Record<string, { label: string; hint: string; sample: string[] }> =
   LEY: { label: 'Ley de presupuestos', hint: 'Una línea por año: «2026;Ley N°21.796»', sample: ['# Ejemplo de planilla. Una línea por año: año;nombre de la ley. Las líneas que empiezan con # se ignoran.', '2026;Ley N°21.796'] },
 };
 
-function useDebounced<T>(value: T, ms = 300) {
-  const [v, setV] = useState(value);
-  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
-  return v;
-}
 
 function Signers() {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['cdp', 'admin', 'signers'], queryFn: () => api<Signer[]>('/presupuesto/admin/signers') });
   const [person, setPerson] = useState<Person | null>(null);
-  const [query, setQuery] = useState('');
-  const q = useDebounced(query.trim());
-  const found = useQuery({ queryKey: ['cdp', 'admin', 'people', q], enabled: !person && q.length >= 2, queryFn: () => api<Person[]>(`/presupuesto/admin/people?query=${encodeURIComponent(q)}`) });
   const [f, setF] = useState({ slot: 'PRESUPUESTO', capacity: '', validFrom: '', validTo: '' });
   const [error, setError] = useState<string | null>(null);
   const add = useMutation({
     mutationFn: () => api('/presupuesto/admin/signers', { method: 'POST', json: { userId: person!.id, slot: f.slot, capacity: f.capacity, validFrom: f.validFrom, validTo: f.validTo } }),
-    onSuccess: () => { setError(null); setPerson(null); setQuery(''); setF({ ...f, capacity: '', validFrom: '', validTo: '' }); qc.invalidateQueries({ queryKey: ['cdp'] }); }, onError: (e) => setError(errorMessage(e)),
+    onSuccess: () => { setError(null); setPerson(null); setF({ ...f, capacity: '', validFrom: '', validTo: '' }); qc.invalidateQueries({ queryKey: ['cdp'] }); }, onError: (e) => setError(errorMessage(e)),
   });
   const toggle = useMutation({
     mutationFn: ({ id, active }: { id: string; active: boolean }) => api(`/presupuesto/admin/signers/${id}/active`, { method: 'POST', json: { active } }),
@@ -61,23 +54,14 @@ function Signers() {
       </Card>
       <Card title="Agregar firmante">
         <form onSubmit={submit} className="grid gap-3 md:grid-cols-2" aria-label="Agregar firmante">
-          {person ? (
-            <div className="md:col-span-2"><p className="mb-1 font-semibold">Persona</p><Chip label={`Cambiar persona ${person.name}`} onRemove={() => setPerson(null)}>{person.name}{person.unit ? ` · ${person.unit}` : ''}</Chip></div>
-          ) : (
-            <div className="md:col-span-2">
-              <FormField label="Buscar persona (nombre o correo)" value={query} onChange={(e) => setQuery(e.target.value)} hint="Escriba al menos 2 letras. Solo aparecen personas activas." />
-              {found.data && found.data.length > 0 && (
-                <ul className="mt-2 divide-y rounded border" aria-label="Resultados de la búsqueda">
-                  {found.data.map((p) => (
-                    <li key={p.id} className="flex items-center justify-between gap-3 p-2">
-                      <span>{p.name}<span className="block text-sm text-[var(--color-muted)]">{[p.position, p.unit].filter(Boolean).join(' · ')}</span></span>
-                      <Button type="button" variant="secondary" aria-label={`Elegir a ${p.name}`} onClick={() => setPerson(p)}>Elegir</Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+          <div className="md:col-span-2">
+            <PersonSearch<Person>
+              label="Persona (nombre o correo)" hint="Escriba al menos 2 letras: los resultados aparecen abajo y usted elige. Solo aparecen personas activas."
+              scope="presupuesto-admin" search={(q) => api<Person[]>(`/presupuesto/admin/people?query=${encodeURIComponent(q)}`)}
+              toHit={(p) => ({ id: p.id, name: p.name, detail: [p.position, p.unit].filter(Boolean).join(' · ') || undefined })}
+              onPick={setPerson} selected={person ? { name: person.name, detail: person.unit ?? undefined } : null} onClear={() => setPerson(null)}
+            />
+          </div>
           <SelectField label="Firma de" value={f.slot} onChange={(e) => setF({ ...f, slot: e.target.value })}>
             <option value="PRESUPUESTO">Presupuesto</option><option value="SUBDIRECCION">Subdirección de Planificación y Control de Gestión</option>
           </SelectField>

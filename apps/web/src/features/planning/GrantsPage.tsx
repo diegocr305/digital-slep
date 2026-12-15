@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useEffect, useState } from 'react';
+import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, Chip, DataTable, FormField, PageTitle, SelectField } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 
@@ -16,38 +17,16 @@ const INSTRUMENT: Record<string, string> = {
 const ROLE: Record<string, string> = { administrador: 'Administrador/a', coordinacion: 'Coordinación UATP', comision: 'Comisión evaluadora', reporta: 'Reporta', revisa: 'Revisa' };
 
 /** Espera a que el usuario deje de escribir antes de consultar. */
-function useDebounced<T>(value: T, ms = 300) {
-  const [v, setV] = useState(value);
-  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
-  return v;
-}
 
 function PersonPicker({ value, onChange }: { value: Person | null; onChange: (p: Person | null) => void }) {
-  const [query, setQuery] = useState('');
-  const q = useDebounced(query.trim());
-  const found = useQuery({ queryKey: ['planning', 'people', q], queryFn: () => api<Person[]>(`/planning/people?query=${encodeURIComponent(q)}`), enabled: !value && q.length >= 2 });
-  if (value) {
-    return (
-      <div className="md:col-span-2">
-        <p className="mb-1 font-semibold">Persona</p>
-        <Chip label={`Cambiar persona ${value.name}`} onRemove={() => onChange(null)}>{value.name}{value.unit ? ` · ${value.unit}` : ''}</Chip>
-      </div>
-    );
-  }
   return (
     <div className="md:col-span-2">
-      <FormField label="Buscar persona (nombre, RUN o correo)" value={query} onChange={(e) => setQuery(e.target.value)} hint="Escriba al menos 2 letras y elija a la persona de la lista. Solo aparecen personas activas en la plataforma." />
-      {found.data && found.data.length === 0 && <p className="text-sm text-[var(--color-muted)]">No hay personas activas que coincidan.</p>}
-      {found.data && found.data.length > 0 && (
-        <ul className="mt-2 divide-y rounded border" aria-label="Resultados de la búsqueda">
-          {found.data.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-3 p-2">
-              <span>{p.name}<span className="block text-sm text-[var(--color-muted)]">{[p.position, p.unit, p.run].filter(Boolean).join(' · ')}</span></span>
-              <Button type="button" variant="secondary" onClick={() => { onChange(p); setQuery(''); }} aria-label={`Elegir a ${p.name}`}>Elegir</Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <PersonSearch<Person>
+        label="Persona (nombre, RUN o correo)" hint="Escriba al menos 2 letras: los resultados aparecen abajo y usted elige. Solo aparecen personas activas en la plataforma."
+        scope="planning" search={(q) => api<Person[]>(`/planning/people?query=${encodeURIComponent(q)}`)}
+        toHit={(p) => ({ id: p.id, name: p.name, detail: [p.position, p.unit, p.run].filter(Boolean).join(' · ') || undefined })}
+        onPick={onChange} selected={value ? { name: value.name, detail: value.unit ?? undefined } : null} onClear={() => onChange(null)}
+      />
     </div>
   );
 }
