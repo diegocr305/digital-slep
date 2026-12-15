@@ -8,3 +8,7 @@ storage-dev
 *.log
 .tools
 storage-test
+*.pem
+*.key
+*.pfx
+infra/scripts/publicar.config.json

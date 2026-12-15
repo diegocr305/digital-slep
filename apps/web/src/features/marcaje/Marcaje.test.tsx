@@ -1,0 +1,208 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, vi } from 'vitest';
+import { AuthProvider, LoginPage, RequireAuth } from '../auth/auth';
+import { mockApi, renderApp } from '../../test-utils';
+import { KioskPage } from './KioskPage';
+import { MarcarQrPage } from './MarcarQrPage';
+import { MarcajeAdminPage } from './MarcajeAdminPage';
+import { MarcajePage } from './MarcajePage';
+
+const ME = { id: 'u-1', run: '12345678-5', fullName: 'Funcionaria Uno', roles: ['FUNCIONARIO'], authMethod: 'claveunica' };
+const GDP = { ...ME, roles: ['GESTION_PERSONAS', 'FUNCIONARIO'] };
+const today = (over: object = {}) => ({ day: '2026-12-14', serverNow: '2026-12-14T11:00:00Z', marks: [], next: 'ENTRADA', hasPin: false, pinUpdatedAt: null, ...over });
+const body = (c: { init?: RequestInit }) => JSON.parse(String(c.init!.body));
+const header = (c: { init?: RequestInit }, k: string) => new Headers(c.init!.headers).get(k);
+const TOKEN = 'T'.repeat(43);
+afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+
+describe('Marcar asistencia (celular y computador)', () => {
+  it('muestra el estado de hoy y guarda el PIN solo si son 6 dígitos y coinciden', async () => {
+    const calls = mockApi({
+      '/api/v1/me': ME, '/api/v1/marcaje/me/today': today({ marks: [{ kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'VALIDA' }], next: 'SALIDA' }),
+      '/api/v1/marcaje/me/marks': { month: '2026-12', days: [{ day: '2026-12-14', entry: { kind: 'ENTRADA', at: '', time: '08:30', channel: 'QR', status: 'VALIDA' } }] },
+      'POST /api/v1/marcaje/me/pin': () => ({ body: { ok: true } }),
+    });
+    renderApp(<MarcajePage />);
+    expect(await screen.findByText('08:30')).toBeInTheDocument();
+    expect(screen.getByText(/Para registrar su/)).toHaveTextContent('salida');
+    expect(screen.getByText(/Todavía no tiene PIN/)).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Guardar PIN' });
+    fireEvent.change(screen.getByLabelText('Nuevo PIN de 6 dígitos'), { target: { value: '48392' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Nuevo PIN de 6 dígitos'), { target: { value: '483920' } });
+    fireEvent.change(screen.getByLabelText('Repita el PIN'), { target: { value: '483921' } });
+    expect(screen.getByText('Los PIN no coinciden')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Repita el PIN'), { target: { value: '483920' } });
+    fireEvent.click(save);
+    expect(await screen.findByText(/PIN guardado/)).toBeInTheDocument();
+    expect(body(calls.find((c) => c.method === 'POST')!)).toEqual({ pin: '483920' });
+    expect(screen.getByRole('table', { name: 'Mis marcas del mes' })).toBeInTheDocument();
+  });
+});
+
+describe('Marca por QR', () => {
+  const geo = (impl: (ok: PositionCallback, err: PositionErrorCallback) => void) => Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: impl } });
+  const open = (route = '/marcar?t=v1.abc.def') => renderApp(<MarcarQrPage />, { path: '/marcar', route });
+  it('pide la ubicación solo al marcar y registra la marca con el tipo que corresponde', async () => {
+    geo((ok) => ok({ coords: { latitude: -33.0404, longitude: -71.6257, accuracy: 18 } } as GeolocationPosition));
+    const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ body: { kind: 'ENTRADA', at: '', time: '08:31', message: 'Entrada registrada a las 08:31.' } }) });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    expect(await screen.findByText(/Entrada registrada a las 08:31/)).toBeInTheDocument();
+    expect(body(calls.find((c) => c.method === 'POST')!)).toEqual({ token: 'v1.abc.def', kind: 'ENTRADA', lat: -33.0404, lng: -71.6257, accuracy: 18 });
+  });
+  it('fuera del área muestra el motivo y la distancia, sin registrar', async () => {
+    geo((ok) => ok({ coords: { latitude: -33.02, longitude: -71.55, accuracy: 20 } } as GeolocationPosition));
+    mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ status: 422, body: { code: 'FUERA_DEL_AREA', message: 'Está fuera del área del Servicio: no se puede registrar la marca desde el celular.', distanceM: 8123 } }) });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    expect(await screen.findByText(/Está fuera del área del Servicio.*8123 metros/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Registrar mi entrada' })).toBeInTheDocument(); // puede reintentar
+  });
+  it('si no da permiso de ubicación, explica qué hacer y no llama al servidor', async () => {
+    geo((_ok, err) => err({ code: 1, message: 'denied' } as GeolocationPositionError));
+    const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today() });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    expect(await screen.findByText(/no dio permiso/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+  it('sin código QR avisa que hay que escanear el de la tableta; con la jornada completa no ofrece marcar', async () => {
+    mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today({ next: null }) });
+    open('/marcar');
+    expect(await screen.findByText(/Escanee con la cámara del celular/)).toBeInTheDocument();
+  });
+});
+
+describe('Tableta de la oficina', () => {
+  const qr = { url: 'https://x/marcar?t=1', image: 'data:image/png;base64,AAAA', rotateSeconds: 25, serverNow: '2026-12-14T11:00:00Z', siteName: 'Blanco 937, Valparaíso', deviceName: 'Recepción' };
+  it('se inscribe con el código de la tableta, una sola vez', async () => {
+    const calls = mockApi({ '/api/v1/marcaje/kiosk/qr': qr });
+    render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
+    const button = screen.getByRole('button', { name: 'Inscribir tableta' });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Código de la tableta'), { target: { value: TOKEN } });
+    fireEvent.click(button);
+    expect(await screen.findByAltText('Código QR para marcar desde el celular')).toBeInTheDocument();
+    expect(localStorage.getItem('slep-tableta')).toBe(TOKEN);
+    expect(header(calls[0], 'x-device-token')).toBe(TOKEN);
+  });
+  it('muestra reloj y QR, y marca con RUN y PIN enviando el código de la tableta', async () => {
+    localStorage.setItem('slep-tableta', TOKEN);
+    const calls = mockApi({ '/api/v1/marcaje/kiosk/qr': qr, 'POST /api/v1/marcaje/kiosk/mark': () => ({ body: { name: 'Funcionaria Uno', kind: 'ENTRADA', at: '', time: '08:31', message: 'Entrada registrada a las 08:31.' } }) });
+    render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
+    expect(await screen.findByText('Blanco 937, Valparaíso')).toBeInTheDocument();
+    const entrada = screen.getByRole('button', { name: 'Marcar entrada' });
+    expect(entrada).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('RUN'), { target: { value: '12.345.678-5' } });
+    fireEvent.change(screen.getByLabelText('PIN de 6 dígitos'), { target: { value: '48a392b0' } }); // solo dígitos
+    expect(screen.getByLabelText('PIN de 6 dígitos')).toHaveValue('483920');
+    fireEvent.click(entrada);
+    const status = await screen.findByRole('status');
+    expect(within(status).getByText('Funcionaria Uno')).toBeInTheDocument();
+    expect(within(status).getByText('Entrada registrada a las 08:31.')).toBeInTheDocument();
+    const post = calls.find((c) => c.method === 'POST')!;
+    expect(body(post)).toEqual({ run: '12.345.678-5', pin: '483920', kind: 'ENTRADA' });
+    expect(header(post, 'x-device-token')).toBe(TOKEN);
+    expect(header(post, 'x-requested-with')).toBe('slep-digital');
+  });
+  it('un PIN incorrecto muestra el mensaje, limpia el PIN y no cierra nada', async () => {
+    localStorage.setItem('slep-tableta', TOKEN);
+    mockApi({ '/api/v1/marcaje/kiosk/qr': qr, 'POST /api/v1/marcaje/kiosk/mark': () => ({ status: 401, body: { code: 'CREDENCIALES', message: 'RUN o PIN incorrectos.' } }) });
+    render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
+    await screen.findByText('Blanco 937, Valparaíso');
+    fireEvent.change(screen.getByLabelText('RUN'), { target: { value: '12.345.678-5' } });
+    fireEvent.change(screen.getByLabelText('PIN de 6 dígitos'), { target: { value: '000001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar entrada' }));
+    expect(await screen.findByText('RUN o PIN incorrectos.')).toBeInTheDocument();
+    expect(screen.getByLabelText('PIN de 6 dígitos')).toHaveValue('');
+    expect(localStorage.getItem('slep-tableta')).toBe(TOKEN);
+  });
+  it('si la tableta fue desactivada, ofrece inscribirla de nuevo', async () => {
+    localStorage.setItem('slep-tableta', TOKEN);
+    mockApi({ '/api/v1/marcaje/kiosk/qr': () => ({ status: 401, body: { code: 'TABLETA_NO_AUTORIZADA', message: 'Esta tableta no está inscrita o fue desactivada.' } }) });
+    render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Volver a inscribir' }));
+    expect(await screen.findByRole('button', { name: 'Inscribir tableta' })).toBeInTheDocument();
+    expect(localStorage.getItem('slep-tableta')).toBeNull();
+  });
+});
+
+describe('Administrar marcaje', () => {
+  const summary = { date: '2026-12-14', rows: [{ userId: 'u1', name: 'Funcionaria Uno', run: '***678-5', entry: { kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'VALIDA' }, exit: undefined, minutes: null, flags: ['Mismo celular que otra persona'] }], withoutEntry: [{ userId: 'u2', name: 'Funcionario Dos' }], totals: { people: 1, marks: 1 } };
+  it('muestra las marcas del día con sus avisos y quién no ha marcado', async () => {
+    mockApi({ '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary });
+    renderApp(<MarcajeAdminPage />);
+    const table = await screen.findByRole('table', { name: 'Marcas del día' });
+    expect(within(table).getByText('Funcionaria Uno')).toBeInTheDocument();
+    expect(within(table).getByText('08:30 · Celular (QR)')).toBeInTheDocument();
+    expect(within(table).getByText('Mismo celular que otra persona')).toBeInTheDocument();
+    expect(document.body).toHaveTextContent(/Sin entrada este día.*Funcionario Dos/);
+  });
+  it('crea la sede inicial, inscribe una tableta y muestra su código una sola vez', async () => {
+    const site = { id: 's1', name: 'Blanco 937, Valparaíso', lat: -33.0404, lng: -71.6257, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, active: true };
+    let sites: object[] = [];
+    const calls = mockApi({
+      '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary, '/api/v1/marcaje/admin/sites': () => ({ body: sites }), '/api/v1/marcaje/admin/devices': [],
+      'POST /api/v1/marcaje/admin/defaults': () => { sites = [site]; return { body: { created: 1 } }; },
+      'POST /api/v1/marcaje/admin/devices': () => ({ body: { id: 'd1', token: TOKEN } }),
+    });
+    renderApp(<MarcajeAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sede y geocerca' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear la sede inicial' }));
+    expect(await screen.findByLabelText('Radio de la geocerca (metros)')).toHaveValue(100);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tabletas' }));
+    fireEvent.change(await screen.findByLabelText('Nombre de la tableta'), { target: { value: 'Recepción' } });
+    await waitFor(() => expect(screen.getByLabelText('Sede')).toHaveValue('s1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear tableta y código' }));
+    expect(await screen.findByTestId('device-token')).toHaveTextContent(TOKEN);
+    expect(body(calls.find((c) => c.url.endsWith('/devices') && c.method === 'POST')!)).toEqual({ siteId: 's1', name: 'Recepción' });
+  });
+  it('registra una marca de contingencia con motivo y restablece un PIN', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const calls = mockApi({
+      '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary, '/api/v1/marcaje/admin/people': [{ id: 'u2', fullName: 'Funcionario Dos', position: 'Analista' }],
+      'POST /api/v1/marcaje/admin/manual': () => ({ body: { id: 'm1' } }), 'POST /api/v1/marcaje/admin/users/u2/pin/reset': () => ({ body: { ok: true } }),
+    });
+    renderApp(<MarcajeAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Contingencia y PIN' }));
+    const form = await screen.findByRole('form', { name: 'Marca de contingencia' });
+    fireEvent.change(within(form).getByLabelText('Persona'), { target: { value: 'Dos' } });
+    fireEvent.change(await within(form).findByLabelText(/Resultados para/), { target: { value: 'u2' } });
+    const submit = within(form).getByRole('button', { name: 'Registrar la marca' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(within(form).getByLabelText('Motivo (mínimo 10 caracteres)'), { target: { value: 'Se cayó internet en la tableta' } });
+    fireEvent.click(submit);
+    expect(await screen.findByText(/Marca de contingencia registrada/)).toBeInTheDocument();
+    expect(body(calls.find((c) => c.url.endsWith('/manual'))!)).toMatchObject({ userId: 'u2', kind: 'ENTRADA', time: '08:30', reason: 'Se cayó internet en la tableta' });
+  });
+});
+
+describe('Ingreso por el QR', () => {
+  const Probe = () => { const l = useLocation(); return <p data-testid="where">{l.pathname}{l.search}</p>; };
+  const shell = (route: string, el: React.ReactNode) => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[route]}><AuthProvider><Routes><Route path="/marcar" element={<RequireAuth><p>privado</p></RequireAuth>} /><Route path="/login" element={el} /><Route path="/otra" element={<RequireAuth><p>otra</p></RequireAuth>} /></Routes></AuthProvider></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  it('quien llega sin sesión al enlace del QR pasa por el ingreso y vuelve a ese mismo enlace', async () => {
+    mockApi({ '/api/v1/me': () => ({ status: 401, body: {} }), '/auth/config': { identityProvider: 'session', loginMethods: ['claveunica', 'google'], claveunicaEnv: 'qa' }, '/auth/notice': { notice: null } });
+    shell('/marcar?t=v1.abc.def', <><Probe /><LoginPage /></>);
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/login?returnTo=%2Fmarcar%3Ft%3Dv1.abc.def'));
+  });
+  it('los botones de ingreso conservan el destino', async () => {
+    mockApi({ '/api/v1/me': () => ({ status: 401, body: {} }), '/auth/config': { identityProvider: 'session', loginMethods: ['claveunica', 'google'], claveunicaEnv: 'qa' }, '/auth/notice': { notice: null } });
+    renderApp(<LoginPage />, { path: '/login', route: '/login?returnTo=%2Fmarcar%3Ft%3Dv1.abc.def' });
+    expect(await screen.findByRole('link', { name: 'Continuar con ClaveÚnica' })).toHaveAttribute('href', '/auth/claveunica/login?returnTo=%2Fmarcar%3Ft%3Dv1.abc.def');
+    expect(screen.getByRole('link', { name: 'Sign in with Google' })).toHaveAttribute('href', '/auth/google/login?returnTo=%2Fmarcar%3Ft%3Dv1.abc.def');
+  });
+  it('un destino que no es interno se ignora', async () => {
+    mockApi({ '/api/v1/me': () => ({ status: 401, body: {} }), '/auth/config': { identityProvider: 'session', loginMethods: ['claveunica'], claveunicaEnv: 'qa' }, '/auth/notice': { notice: null } });
+    renderApp(<LoginPage />, { path: '/login', route: '/login?returnTo=https%3A%2F%2Fmalo.example%2F' });
+    expect(await screen.findByRole('link', { name: 'Iniciar sesión con ClaveÚnica' })).toHaveAttribute('href', '/auth/claveunica/login');
+  });
+});
+beforeEach(() => localStorage.clear());

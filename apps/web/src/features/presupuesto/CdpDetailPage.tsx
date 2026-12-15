@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, Fields, LinkButton, PageTitle, SelectField, Stepper, TextAreaField } from '../../components/ui';
 import { api, downloadFile, errorMessage } from '../../lib/api';
+import { PdfPreviewButton } from '../../components/PdfPreviewButton';
 import { AttachmentList } from './Attachments';
 import { CdpChip } from './Common';
 import { CertificateLines, PresupuestoPanel } from './PresupuestoPanel';
@@ -63,7 +64,7 @@ export function CdpDetailPage() {
   return (
     <>
       <Breadcrumb items={[{ label: 'Presupuesto' }, { label: 'Solicitudes de CDP', to: '/presupuesto' }, { label: d.code }]} />
-      <PageTitle actions={<CdpChip status={d.status} label={d.statusLabel} />}>{d.code} · {d.title}</PageTitle>
+      <PageTitle actions={<div className="flex flex-wrap items-center gap-2"><PdfPreviewButton label="Ver solicitud" title={`Solicitud ${d.code}`} url={`/api/v1/presupuesto/requests/${d.id}/preview`} filename={`solicitud-${d.code}-vista-previa.pdf`} /><CdpChip status={d.status} label={d.statusLabel} /></div>}>{d.code} · {d.title}</PageTitle>
       {msg && <Alert tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Alert>}
       {d.returned && (
         <Alert tone="warning" title={`Devuelta por ${d.returned.by ?? 'Presupuesto'}`}>
@@ -129,7 +130,9 @@ export function CdpDetailPage() {
           ]} />
           <div className="mt-3"><CertificateLines lines={cert.lines} /></div>
           <div className="mt-3 flex flex-wrap gap-2">
+            {a.downloadSigned && <PdfPreviewButton variant="primary" label="Ver CDP firmado" title={`CDP firmado ${d.code}`} url={`/api/v1/presupuesto/requests/${d.id}/certificates/${cert!.id}/pdf?which=signed`} filename={`cdp-${cert!.number}-firmado.pdf`} />}
             {a.downloadSigned && <Button type="button" onClick={() => dl('signed')}>Descargar CDP firmado (PDF)</Button>}
+            {a.downloadOriginal && <PdfPreviewButton label="Ver versión sin constancia" title={`CDP ${d.code}`} url={`/api/v1/presupuesto/requests/${d.id}/certificates/${cert!.id}/pdf?which=original`} filename={`cdp-${cert!.number ?? 'borrador'}.pdf`} />}
             {a.downloadOriginal && <Button type="button" variant="secondary" onClick={() => dl('original')}>Descargar versión sin constancia</Button>}
             {d.signing?.verificationCode && <Link className="self-center underline" to={`/verificar/${d.signing.verificationCode}`}>Verificar autenticidad ({d.signing.verificationCode})</Link>}
           </div>

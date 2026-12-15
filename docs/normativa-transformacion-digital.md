@@ -47,3 +47,18 @@ La Ley 21.180 (publicada el 11-11-2019) modifica la Ley 19.880: todo procedimien
 - Dejar en `sources/normas/` las normas técnicas y guías de la wiki para revisar requisitos exactos (metadatos del expediente, formato de documentos, tiempos de conservación, firma).
 - Confirmar si algún acto exige firma electrónica avanzada.
 - Definir con Gobierno Digital cómo se registra el envío a DocDigital (manual o integración).
+
+## 5. Cuándo un procedimiento se considera digitalizado
+
+Según la guía de Gobierno Digital («¿Cuándo se considerará digitalizado un procedimiento administrativo?», [soporte de la Secretaría](https://gobdigitalcl.freshdesk.com/support/solutions/articles/72000637654--cu%C3%A1ndo-se-considerar%C3%A1-digitalizado-un-procedimiento-administrativo-)), debe cumplir seis condiciones. Es el criterio con que se revisa cada trámite de la plataforma.
+
+| Condición | Qué cumple SLEP Digital hoy |
+|---|---|
+| Comunicaciones oficiales por DocDigital | La carta sale con folio; el número del envío se anota a mano en el expediente |
+| Autenticación oficial (ClaveÚnica o Clave Tributaria) | Ingreso con ClaveÚnica, en certificación |
+| Expediente electrónico con acceso permanente de los interesados, que guarda documentos, actuaciones, resoluciones y notificaciones | Historial por solicitud y acceso del establecimiento; faltan los adjuntos del formulario |
+| Interoperabilidad: obtener datos por la Red de interoperabilidad, sin pedirlos a las personas | Datos del directorio; sin integración con la Red todavía |
+| Notificaciones por la plataforma de notificaciones | Avisos propios; la integración depende de la norma técnica |
+| Plataformas electrónicas para llevar expedientes y recibir solicitudes | Portal y formularios configurables |
+
+Los metadatos mínimos de expedientes y documentos que se transfieren al Archivo Nacional están en el documento «Metadatos mínimos» del [Archivo Nacional](https://www.archivonacional.gob.cl/sites/www.archivonacional.gob.cl/files/2023-03/Documento%20Metadatos%202022.pdf). Falta revisar si el expediente de la plataforma los cubre.

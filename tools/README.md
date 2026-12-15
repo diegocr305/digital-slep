@@ -19,6 +19,15 @@ Instalar una vez: `cd tools/documentos && npm install`.
 | `favicon.cjs` | Íconos del sitio (favicon.ico, PNG de Apple y de la app, imagen para compartir) desde el isotipo en vector `apps/web/public/favicon.svg` | `node favicon.cjs ../../apps/web/public/favicon.svg ../../apps/web/public ../../apps/web/public/logos/slep-valparaiso.png` |
 | `resize.cjs` | Redimensiona logos manteniendo la proporción | `node resize.cjs logo.png logo-400.png 400` |
 
+## `tools/freshdesk` (importación de tickets antiguos; ver `docs/freshdesk-importacion.md`)
+| Script | Para qué | Uso |
+|---|---|---|
+| `descargar.cjs` | Baja de Freshdesk (API, solo lectura) los tickets con conversaciones y notas, en el formato del importador. Usa la clave en `FRESHDESK_API_KEY` | `node descargar.cjs <subdominio> ..\..\..\sources\freshdesk\tickets.json` |
+| `convertir-csv.cjs` | Convierte el CSV exportado de Freshdesk al mismo formato (sin conversaciones) y resume estados, tipos y prioridades | `node convertir-csv.cjs export.csv tickets.json` |
+| `apps/api/src/scripts/freshdesk-import.ts` | Importa el archivo a la Mesa de ayuda (simula por defecto; `--aplicar` guarda) | `node dist/scripts/freshdesk-import.js tickets.json mapeo.json --por <RUN>` |
+## ADP II: matriz de monitoreo
+Se carga desde la plataforma (Planificación > ADP II > Documentos y medios). Alternativa por consola: `apps/api/src/scripts/adp-matriz.ts` (`node dist/scripts/adp-matriz.js matriz.xlsx --por <RUN> [--aplicar]`). Ver `docs/adp-ii-matriz.md`.
+
 ## `tools/etl` (análisis de archivos de GDP, sin imprimir datos personales)
 
 | Script | Para qué | Uso |

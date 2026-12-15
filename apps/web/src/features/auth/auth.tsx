@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, createContext, useContext, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, AppFooter, BrandLogo, Button, FormField, TopStripe } from '../../components/ui';
 import { AuthConfig, Me, api, authApi, devSession } from '../../lib/api';
 import { usePageMeta } from '../../lib/seo';
@@ -28,8 +28,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { me, loading } = useMe();
+  const here = useLocation();
   if (loading) return <p role="status" className="p-6">Cargando…</p>;
-  return me ? <>{children}</> : <Navigate to="/login" replace />;
+  // Quien llega por un enlace profundo (por ejemplo, el QR de marcaje) vuelve ahí después de ingresar.
+  const back = here.pathname !== '/' && here.pathname !== '/inicio' ? `${here.pathname}${here.search}` : '';
+  return me ? <>{children}</> : <Navigate to={back ? `/login?returnTo=${encodeURIComponent(back)}` : '/login'} replace />;
 }
 
 const NOTICES: Record<string, string> = {
@@ -50,9 +53,9 @@ const NOTICES: Record<string, string> = {
  * - Hay más métodos de ingreso: texto "ClaveÚnica", aria-label "Continuar con ClaveÚnica".
  * Enlace de navegación a pantalla completa: sin iframe ni popup (requisito de certificación).
  */
-export function ClaveUnicaButton({ only = true }: { only?: boolean }) {
+export function ClaveUnicaButton({ only = true, returnTo }: { only?: boolean; returnTo?: string }) {
   return (
-    <a className="btn-cu btn-m btn-color-estandar rounded-middle" href="/auth/claveunica/login" aria-label={only ? 'Iniciar sesión con ClaveÚnica' : 'Continuar con ClaveÚnica'}>
+    <a className="btn-cu btn-m btn-color-estandar rounded-middle" href={withReturn('/auth/claveunica/login', returnTo)} aria-label={only ? 'Iniciar sesión con ClaveÚnica' : 'Continuar con ClaveÚnica'}>
       <span className="cl-claveunica" aria-hidden="true"></span>
       <span className="text" aria-hidden="true">{only ? 'Iniciar sesión' : 'ClaveÚnica'}</span>
     </a>
@@ -63,14 +66,18 @@ export function ClaveUnicaButton({ only = true }: { only?: boolean }) {
  * Botón OFICIAL "Sign in with Google" (recurso pre-aprobado de Google, sin modificar; tema claro, rectangular).
  * Escalado al alto del botón ClaveÚnica (48 px) conservando la proporción: misma prominencia que el otro método.
  */
-export function GoogleButton() {
+export function GoogleButton({ returnTo }: { returnTo?: string }) {
   return (
-    <a href="/auth/google/login" className="inline-block rounded-[4px] focus-visible:outline-4" aria-label="Sign in with Google" lang="en">
+    <a href={withReturn('/auth/google/login', returnTo)} className="inline-block rounded-[4px] focus-visible:outline-4" aria-label="Sign in with Google" lang="en">
       <img src="/google/signin-light.svg" alt="" width={216} height={48} className="block h-12 w-auto" />
     </a>
   );
 }
+/** Solo rutas internas: evita enviar a otro sitio después de ingresar. */
+const safeBack = (v: string | null) => (v && /^\/(?![\/\\])[\w\-\/.?=&%]{0,400}$/.test(v) ? v : undefined);
+const withReturn = (base: string, returnTo?: string) => (returnTo ? `${base}?returnTo=${encodeURIComponent(returnTo)}` : base);
 export function LoginPage() {
+  const returnTo = safeBack(useSearchParams()[0].get('returnTo'));
   usePageMeta('Ingresar', '/login', 'Ingreso a SLEP Digital, la plataforma institucional del Servicio Local de Educación Pública Valparaíso, con ClaveÚnica o cuenta institucional.');
   const [run, setRun] = useState('');
   const cfg = useQuery({ queryKey: ['auth-config'], queryFn: () => authApi<AuthConfig>('/config'), retry: false });
@@ -95,8 +102,8 @@ export function LoginPage() {
             <p className="mb-5 mt-1 text-center text-sm text-[var(--color-muted)]">El sistema reconoce su perfil automáticamente según su identidad.</p>
             {methods.length > 0 && (
               <div className="flex flex-col items-center gap-3">
-                {methods.includes('claveunica') && <ClaveUnicaButton only={methods.length === 1} />}
-                {methods.includes('google') && <GoogleButton />}
+                {methods.includes('claveunica') && <ClaveUnicaButton only={methods.length === 1} returnTo={returnTo} />}
+                {methods.includes('google') && <GoogleButton returnTo={returnTo} />}
                 {methods.includes('google') && <p className="text-center text-sm text-[var(--color-muted)]">Con Google, use su cuenta institucional @slepvalparaiso.cl.</p>}
                 {cfg.data?.claveunicaEnv && cfg.data.claveunicaEnv !== 'production' && (
                   <p className="text-center text-sm text-[var(--color-muted)]">Ambiente de pruebas de ClaveÚnica ({cfg.data.claveunicaEnv}).</p>

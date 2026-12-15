@@ -1,0 +1,113 @@
+import { useQuery } from '@tanstack/react-query';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { Alert, Button, FormField } from '../../components/ui';
+import { CSRF_HEADERS } from '../../lib/api';
+import { KioskQr, MarkResult } from './types';
+
+const KEY = 'slep-tableta';
+class KioskError extends Error { constructor(message: string, public status: number, public code?: string) { super(message); } }
+
+/** La tableta no usa la sesión de una persona: se identifica con su código de equipo. Una respuesta 401 no cierra sesión, solo muestra el mensaje. */
+async function kfetch<T>(path: string, token: string, init: { method?: string; json?: unknown } = {}): Promise<T> {
+  const res = await fetch(`/api/v1/marcaje/kiosk${path}`, {
+    method: init.method ?? 'GET', cache: 'no-store', credentials: 'omit',
+    headers: { ...CSRF_HEADERS, 'x-device-token': token, ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}) },
+    body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new KioskError(Array.isArray(body.message) ? body.message.join('; ') : body.message ?? 'No se pudo completar la operación.', res.status, body.code);
+  return body as T;
+}
+
+function Enroll({ onDone }: { onDone: (token: string) => void }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try { await kfetch('/qr', code.trim()); localStorage.setItem(KEY, code.trim()); onDone(code.trim()); } catch (er) { setError((er as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} aria-label="Inscribir la tableta" className="mx-auto mt-16 max-w-md rounded border border-[var(--color-border)] bg-white p-6">
+      <h1 className="mb-2 text-2xl font-bold">Inscribir esta tableta</h1>
+      <p className="mb-4 text-sm text-[var(--color-muted)]">Pida a Gestión de Personas el código de la tableta (Administrar marcaje, pestaña Tabletas) y escríbalo aquí una sola vez.</p>
+      <FormField label="Código de la tableta" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
+      {error && <Alert tone="danger">{error}</Alert>}
+      <Button type="submit" disabled={busy || code.trim().length < 20}>Inscribir tableta</Button>
+    </form>
+  );
+}
+
+function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
+  const qr = useQuery({ queryKey: ['kiosk', 'qr'], queryFn: () => kfetch<KioskQr>('/qr', token), refetchInterval: 20_000, retry: false });
+  const offset = useRef(0);
+  const [, tick] = useState(0);
+  const [run, setRun] = useState('');
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<MarkResult | null>(null);
+  const [error, setError] = useState<{ text: string; unauthorized?: boolean } | null>(null);
+  const runRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (qr.data) offset.current = Date.parse(qr.data.serverNow) - Date.now(); }, [qr.data]);
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, []);
+  useEffect(() => { if (!result) return; const id = setTimeout(() => setResult(null), 6000); return () => clearTimeout(id); }, [result]);
+  const now = new Date(Date.now() + offset.current);
+  const mark = async (kind: 'ENTRADA' | 'SALIDA') => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await kfetch<MarkResult>('/mark', token, { method: 'POST', json: { run, pin, kind } });
+      setResult(r);
+      setRun('');
+      setPin('');
+      runRef.current?.focus();
+    } catch (e) {
+      const err = e as KioskError;
+      setPin('');
+      setError({ text: err.message, unauthorized: err.code === 'TABLETA_NO_AUTORIZADA' });
+    } finally { setBusy(false); }
+  };
+  const unauthorized = error?.unauthorized || (qr.error as KioskError | null)?.code === 'TABLETA_NO_AUTORIZADA';
+  return (
+    <main className="mx-auto grid max-w-5xl gap-6 p-6 md:grid-cols-2">
+      <section aria-label="Reloj y código QR" className="text-center">
+        <p className="text-sm text-[var(--color-muted)]">{qr.data?.siteName ?? 'Servicio Local de Educación Pública Valparaíso'}</p>
+        <p className="text-6xl font-bold tabular-nums" aria-live="off">{now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>
+        <p className="mb-4">{now.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+        {qr.data && <img src={qr.data.image} alt="Código QR para marcar desde el celular" width={300} height={300} className="mx-auto" />}
+        <p className="mt-2 text-sm">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
+      </section>
+      <section aria-label="Marcar con RUN y PIN">
+        {result ? (
+          <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] bg-white p-6 text-center">
+            <p className="text-2xl font-bold">{result.name}</p>
+            <p className="text-xl">{result.message}</p>
+          </div>
+        ) : (
+          <form onSubmit={(e) => e.preventDefault()} aria-label="Marcar asistencia" className="rounded border border-[var(--color-border)] bg-white p-6">
+            <h1 className="mb-3 text-2xl font-bold">Marcar asistencia</h1>
+            <FormField ref={runRef} label="RUN" value={run} onChange={(e) => setRun(e.target.value)} autoComplete="off" autoFocus placeholder="12.345.678-5" />
+            <FormField label="PIN de 6 dígitos" type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+            {error && <Alert tone="danger">{error.text}</Alert>}
+            <div className="mt-2 grid grid-cols-2 gap-3">
+              <Button type="button" className="py-4 text-lg" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('ENTRADA')}>Marcar entrada</Button>
+              <Button type="button" className="py-4 text-lg" variant="secondary" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('SALIDA')}>Marcar salida</Button>
+            </div>
+            <p className="mt-3 text-sm text-[var(--color-muted)]">¿Aún no tiene PIN? Créelo en «Marcar asistencia» desde su computador o celular.</p>
+          </form>
+        )}
+        {unauthorized && <div className="mt-3"><Alert tone="warning">Esta tableta no está inscrita o fue desactivada.</Alert><Button type="button" variant="secondary" onClick={onReset}>Volver a inscribir</Button></div>}
+        {qr.isError && !unauthorized && <Alert tone="warning">Sin conexión con el servidor. Si el problema continúa, avise a Gestión de Personas: se usa el procedimiento de contingencia.</Alert>}
+      </section>
+    </main>
+  );
+}
+
+/** Pantalla de la tableta de la oficina (sin sesión de persona). */
+export function KioskPage() {
+  const [token, setToken] = useState(() => localStorage.getItem(KEY) ?? '');
+  const reset = () => { localStorage.removeItem(KEY); setToken(''); };
+  return token ? <Terminal token={token} onReset={reset} /> : <Enroll onDone={setToken} />;
+}

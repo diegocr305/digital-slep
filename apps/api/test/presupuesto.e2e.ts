@@ -426,3 +426,36 @@ describe('emisión del CDP', () => {
     expect((await http().get(`/api/v1/public/verify/${fin.body.signing.verificationCode}`)).body.document.cdpStatus).toBe('Anulado');
   });
 });
+
+describe('vista previa de los documentos', () => {
+  const pdfOf = (r: { status: number; headers: Record<string, string>; body: Buffer }) => { expect(r.status).toBe(200); expect(r.headers['content-type']).toMatch(/application\/pdf/); expect(r.headers['content-disposition']).toMatch(/^inline/); expect(r.body.subarray(0, 5).toString()).toBe('%PDF-'); return r.body; };
+  const binary = (req: request.Test) => req.buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); });
+  it('el requirente ve la solicitud aunque el formulario esté a medias y sin guardar', async () => {
+    const empty = pdfOf(await binary(http().post(`${API}/requests/preview`).set(as(SOL)).send({})));
+    expect(empty.length).toBeGreaterThan(1500);
+    const half = pdfOf(await binary(http().post(`${API}/requests/preview`).set(as(SOL)).send({ title: 'Compra de licencias', items: [{ quantity: 2, detail: 'Licencia', unitPrice: 1000 }, { quantity: 'mala' }] })));
+    expect(half.length).toBeGreaterThan(empty.length);
+    expect((await http().post(`${API}/requests/preview`).send({})).status).toBeGreaterThanOrEqual(401);
+  });
+  it('la solicitud guardada se ve en cualquier estado, solo por quien puede verla', async () => {
+    const id = await submitted();
+    pdfOf(await binary(http().get(`${API}/requests/${id}/preview`).set(as(SOL))));
+    pdfOf(await binary(http().get(`${API}/requests/${id}/preview`).set(as(ANALISTA))));
+    expect((await http().get(`${API}/requests/${id}/preview`).set(as(OTRO))).status).toBe(404);
+    const draft = (await http().post(`${API}/requests`).set(as(SOL)).send(formBody())).body.id as string;
+    pdfOf(await binary(http().get(`${API}/requests/${draft}/preview`).set(as(SOL))));
+  });
+  it('Presupuesto ve el certificado con lo que lleva el formulario, completo o no, y con el borrador guardado', async () => {
+    await configure();
+    const id = await inPresupuesto();
+    expect((await post(ANALISTA, `/tray/requests/${id}/take`)).status).toBe(200);
+    expect((await http().get(`${API}/requests/${id}/cdp/preview`).set(as(ANALISTA))).body.code).toBe('SIN_CDP');
+    pdfOf(await binary(http().post(`${API}/requests/${id}/cdp/preview`).set(as(ANALISTA)).send({})));
+    pdfOf(await binary(http().post(`${API}/requests/${id}/cdp/preview`).set(as(ANALISTA)).send({ activity: 'Licencias', actAmount: 'x', lines: [{ rbd: '1517', amount: 100 }] })));
+    expect((await attach(ANALISTA, id, 'SALDO')).status).toBe(200);
+    expect((await http().put(`${API}/tray/requests/${id}/cdp`).set(as(ANALISTA)).send(cdpJson())).status).toBe(200);
+    pdfOf(await binary(http().get(`${API}/requests/${id}/cdp/preview`).set(as(ANALISTA))));
+    expect((await http().post(`${API}/requests/${id}/cdp/preview`).set(as(SOL)).send({})).status).toBe(403);
+    expect((await http().get(`${API}/requests/${id}/cdp/preview`).set(as(OTRO))).status).toBe(404);
+  });
+});

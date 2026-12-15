@@ -1,0 +1,137 @@
+/**
+ * Reglas del marcaje de asistencia, sin acceso a la base: geocerca, código QR firmado de vigencia corta, política del PIN,
+ * secuencia de entrada y salida, y huella encadenada de las marcas. Ver docs/marcaje-asistencia.md.
+ */
+import { createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+
+const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
+
+// ---------- Geocerca ----------
+export interface SiteGeo { lat: number; lng: number; radiusM: number; accuracyTolM: number; maxAccuracyM: number }
+export interface GeoPoint { lat: number; lng: number; accuracy: number | null | undefined }
+export type GeoResult = { result: 'DENTRO' | 'FUERA' | 'SIN_PRECISION'; distanceM: number | null; accuracyM: number | null };
+const rad = (d: number) => (d * Math.PI) / 180;
+/** Distancia en metros entre dos puntos (fórmula de haversine). */
+export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6_371_000;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+/**
+ * Decide si un punto está dentro de la sede. Al radio se le suma la imprecisión que informa el GPS, con un tope, para no rechazar
+ * a quien sí está dentro por un GPS poco preciso. Si el error informado supera el máximo, no se decide: se pide reintentar o usar la tableta.
+ */
+export function evaluateGeofence(site: SiteGeo, p: GeoPoint): GeoResult {
+  if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || p.lat < -90 || p.lat > 90 || p.lng < -180 || p.lng > 180) return { result: 'SIN_PRECISION', distanceM: null, accuracyM: null };
+  if (p.accuracy == null || !Number.isFinite(p.accuracy) || p.accuracy < 0 || p.accuracy > site.maxAccuracyM) return { result: 'SIN_PRECISION', distanceM: null, accuracyM: p.accuracy != null && Number.isFinite(p.accuracy) ? Math.round(p.accuracy) : null };
+  const d = distanceMeters(site, p);
+  const allowed = site.radiusM + Math.min(p.accuracy, site.accuracyTolM);
+  return { result: d <= allowed ? 'DENTRO' : 'FUERA', distanceM: Math.round(d), accuracyM: Math.round(p.accuracy) };
+}
+
+// ---------- Código QR de vigencia corta ----------
+export interface QrPayload { d: string; i: number; n: string }
+const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url');
+const key = (secret: string) => createHash('sha256').update(`marcaje|${secret}`).digest();
+export const QR_TTL_MS = 45_000;
+export const QR_ROTATE_SECONDS = 25;
+/** Firma un código para una tableta. El servidor lo reconoce sin guardarlo. */
+export function signQr(secret: string, deviceId: string, now = Date.now()): string {
+  const body = b64(JSON.stringify({ d: deviceId, i: now, n: randomBytes(6).toString('hex') } satisfies QrPayload));
+  const sig = createHmac('sha256', key(secret)).update(`v1.${body}`).digest('base64url');
+  return `v1.${body}.${sig}`;
+}
+export type QrCheck = { ok: true; payload: QrPayload } | { ok: false; code: 'QR_INVALIDO' | 'QR_VENCIDO' };
+export function verifyQr(secret: string, token: string, now = Date.now()): QrCheck {
+  const parts = typeof token === 'string' ? token.split('.') : [];
+  if (parts.length !== 3 || parts[0] !== 'v1') return { ok: false, code: 'QR_INVALIDO' };
+  const expected = createHmac('sha256', key(secret)).update(`v1.${parts[1]}`).digest();
+  const given = Buffer.from(parts[2], 'base64url');
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, code: 'QR_INVALIDO' };
+  let payload: QrPayload;
+  try { payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as QrPayload; } catch { return { ok: false, code: 'QR_INVALIDO' }; }
+  if (typeof payload.d !== 'string' || typeof payload.i !== 'number') return { ok: false, code: 'QR_INVALIDO' };
+  if (now - payload.i > QR_TTL_MS || payload.i - now > 5_000) return { ok: false, code: 'QR_VENCIDO' };
+  return { ok: true, payload };
+}
+
+// ---------- PIN ----------
+export const PIN_MAX_FAILS = 5;
+export const PIN_LOCK_MINUTES = 10;
+/** Un PIN de 6 dígitos que no sea repetido, una secuencia ni parte del RUN. Devuelve el motivo del rechazo o null. */
+export function pinProblem(pin: string, run?: string): string | null {
+  if (!/^\d{6}$/.test(pin)) return 'El PIN son 6 dígitos';
+  if (/^(\d)\1{5}$/.test(pin)) return 'El PIN no puede repetir el mismo dígito';
+  if ('0123456789'.includes(pin) || '9876543210'.includes(pin)) return 'El PIN no puede ser una secuencia';
+  const body = (run ?? '').replace(/[^0-9kK]/g, '').slice(0, -1);
+  if (body && (body.startsWith(pin) || body.endsWith(pin))) return 'El PIN no puede ser parte de su RUN';
+  return null;
+}
+export async function hashPin(pin: string): Promise<string> {
+  const salt = randomBytes(16);
+  return `s1$${salt.toString('hex')}$${(await scrypt(pin, salt, 32)).toString('hex')}`;
+}
+export async function checkPin(pin: string, stored: string | null): Promise<boolean> {
+  // Con PIN inexistente igual se hace el cálculo, para que no se distinga por el tiempo si la persona existe.
+  const [v, saltHex, hashHex] = (stored ?? 's1$00000000000000000000000000000000$0000000000000000000000000000000000000000000000000000000000000000').split('$');
+  if (v !== 's1') return false;
+  const got = await scrypt(pin, Buffer.from(saltHex, 'hex'), 32);
+  const want = Buffer.from(hashHex, 'hex');
+  return !!stored && got.length === want.length && timingSafeEqual(got, want);
+}
+export const hashDeviceToken = (token: string) => createHash('sha256').update(token).digest('hex');
+export const newDeviceToken = () => randomBytes(32).toString('base64url');
+
+// ---------- Secuencia del día ----------
+export type Kind = 'ENTRADA' | 'SALIDA';
+export interface DayMark { kind: string; at: Date }
+export type Sequence = { ok: true; kind: Kind } | { ok: false; code: 'YA_TIENE_ENTRADA' | 'YA_TIENE_SALIDA' | 'SALIDA_SIN_ENTRADA' | 'INTERVALO_MINIMO'; minutesLeft?: number };
+/** Qué marca corresponde registrar hoy según lo ya registrado: una entrada y una salida por día, en ese orden. */
+export function checkSequence(requested: Kind, marks: DayMark[], now: Date, minIntervalMin: number): Sequence {
+  const entry = marks.find((m) => m.kind === 'ENTRADA');
+  const exit = marks.find((m) => m.kind === 'SALIDA');
+  if (requested === 'ENTRADA') return entry ? { ok: false, code: 'YA_TIENE_ENTRADA' } : { ok: true, kind: 'ENTRADA' };
+  if (exit) return { ok: false, code: 'YA_TIENE_SALIDA' };
+  if (!entry) return { ok: false, code: 'SALIDA_SIN_ENTRADA' };
+  const left = Math.ceil(minIntervalMin - (now.getTime() - entry.at.getTime()) / 60_000);
+  if (left > 0) return { ok: false, code: 'INTERVALO_MINIMO', minutesLeft: left };
+  return { ok: true, kind: 'SALIDA' };
+}
+/** Marca que le toca a la persona hoy, o null si ya tiene entrada y salida. */
+export function nextKind(marks: DayMark[]): Kind | null {
+  if (!marks.some((m) => m.kind === 'ENTRADA')) return 'ENTRADA';
+  if (!marks.some((m) => m.kind === 'SALIDA')) return 'SALIDA';
+  return null;
+}
+
+// ---------- Huella encadenada ----------
+export interface HashInput { prevHash: string | null; userId: string; kind: string; at: Date; channel: string; deviceId: string | null; siteId: string | null; authMethod: string; status: string }
+export const markHash = (i: HashInput) => createHash('sha256').update([i.prevHash ?? '', i.userId, i.kind, i.at.toISOString(), i.channel, i.deviceId ?? '', i.siteId ?? '', i.authMethod, i.status].join('|')).digest('hex');
+
+/** Día (AAAA-MM-DD) en hora de Santiago. */
+export const santiagoDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+/** Huella del equipo del celular, solo para detectar un mismo equipo que marca por varias personas. */
+export const clientKey = (ip: string | undefined, userAgent: string | undefined) => createHash('sha256').update(`${ip ?? ''}|${userAgent ?? ''}`).digest('hex').slice(0, 16);
+/** Celda de CSV segura frente a fórmulas de Excel. */
+export const csvCell = (v: unknown, sep = ';') => {
+  const s = String(v ?? '').replace(/\r?\n/g, ' ');
+  const safe = /^[=+\-@\t]/.test(s) ? `'${s}` : s;
+  return /["\r\n]/.test(safe) || safe.includes(sep) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+/** Convierte fecha (AAAA-MM-DD) y hora (HH:mm) de Chile a un instante. Devuelve null si esa hora no existe. */
+export function santiagoToDate(date: string, time: string): Date | null {
+  for (const off of ['-03:00', '-04:00']) {
+    const d = new Date(`${date}T${time}:00${off}`);
+    if (Number.isNaN(d.getTime())) continue;
+    const day = d.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    const hm = d.toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false });
+    if (day === date && hm === time) return d;
+  }
+  return null;
+}
+/** Hora HH:mm en Santiago. */
+export const santiagoTime = (d: Date) => d.toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false });

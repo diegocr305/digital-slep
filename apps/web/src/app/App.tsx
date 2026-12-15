@@ -33,6 +33,10 @@ import { SolicitudesPage } from '../features/solicitudes/SolicitudesPage';
 import { NewSolicitudPage } from '../features/solicitudes/NewSolicitudPage';
 import { SolicitudDetailPage } from '../features/solicitudes/SolicitudDetailPage';
 import { SolicitudesAdminPage } from '../features/solicitudes/SolicitudesAdminPage';
+import { KioskPage } from '../features/marcaje/KioskPage';
+import { MarcajePage } from '../features/marcaje/MarcajePage';
+import { MarcarQrPage } from '../features/marcaje/MarcarQrPage';
+import { MarcajeAdminPage } from '../features/marcaje/MarcajeAdminPage';
 import { LegalAdminPage } from '../features/legal/LegalAdminPage';
 import { LegalCasePage } from '../features/legal/LegalCasePage';
 import { LegalListPage } from '../features/legal/LegalListPage';
@@ -126,6 +130,7 @@ export function App() {
             <Route path="/login" element={<LoginPage />} />
             {/* Pública: la abre el QR de las actas, sin iniciar sesión. */}
             <Route path="/verificar" element={<VerifyPage />} />
+        <Route path="/tableta" element={<KioskPage />} />
             <Route path="/verificar/:code" element={<VerifyPage />} />
             <Route path="/guia-de-estilo" element={<StyleGuidePage />} />
             <Route element={<RequireAuth><Shell /></RequireAuth>}>
@@ -133,6 +138,9 @@ export function App() {
               <Route path="/inicio" element={<Home />} />
               <Route path="/subrogancias" element={<SubrogationPage />} />
           <Route path="/procedimientos" element={<ProceduresPage />} />
+          <Route path="/marcaje" element={<MarcajePage />} />
+          <Route path="/marcar" element={<MarcarQrPage />} />
+          <Route path="/marcaje/administrar" element={<MarcajeAdminPage />} />
           <Route path="/solicitudes" element={<SolicitudesPage />} />
           <Route path="/solicitudes/nueva" element={<NewSolicitudPage />} />
           <Route path="/solicitudes/administrar" element={<SolicitudesAdminPage />} />

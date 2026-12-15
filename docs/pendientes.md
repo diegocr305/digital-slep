@@ -14,12 +14,14 @@ Estado al 9 de diciembre de 2026. Cada punto indica quién lo resuelve: **SLEP**
 | 1.6 | Certificación de ClaveÚnica (en proceso). Después, probar el ingreso real con funcionarios y con personal de escuelas. | Externo | `docs/claveunica-certificacion.md` |
 | 1.7 | Probar el ambiente de pruebas de FirmaGob y decidir si se usa para actos que exijan firma avanzada. | SLEP | `docs/firmagob.md` |
 | 1.8 | Entregar la nómina de personal de los establecimientos (formato del directorio). La carga masiva ya existe, con planilla de ejemplo. | SLEP (escuelas) | Pestaña «Establecimientos» de la mesa. |
-| 1.9 | Exportar de Freshdesk tickets, conversaciones, adjuntos y respuestas frecuentes. | SLEP (TI) | Necesario para la importación (V3 de la mesa). |
+| 1.9 | Exportar de Freshdesk tickets, conversaciones, adjuntos y respuestas frecuentes. | SLEP (TI) | El importador ya existe (`docs/freshdesk-importacion.md`): falta el CSV o la clave de API para ejecutarlo. |
 
 ## 2. Decisiones que bloquean desarrollo, por área
 
 ### 2.1 Planificación (Claudia Oyarzún y equipo)
 
+- **Ajustes de ADP II pedidos por Planificación (10-12-2026):** carátula con año e hito separados, carga por medio de verificación, revisión de Planificación, propuesta de calificación y vista preliminar con firma del Director Ejecutivo. Etapas A, B y C construidas (sección 7 de docs/adp-ii-ajustes.md). Esperan a Planificación: lista literal de medios, versión del convenio, asignación de quién informa y revisa, reglas de cumplimiento y respuesta de los indicadores cualitativos. La firma del Director Ejecutivo será simple.
+- **ADP II, respuestas de Planificación (14-12-2026):** respondió medios, versión del convenio (rige el firmado, REX 04510/2026; la corrección queda identificada), responsables (solo el directivo titular reporta; Planificación revisa; la jefatura evaluadora evalúa) y que no hay indicadores cualitativos. Entregó la matriz de monitoreo (un convenio, 5 indicadores, 21 medios). **Hecho:** carga de la matriz desde la plataforma (subir el Excel, revisar y aplicar), aviso de la corrección en la ficha, carga restringida al titular y núcleo de cálculo parametrizable. **Por ejecutar:** subir el Excel en QA (Planificación > ADP II > Documentos y medios; `docs/adp-ii-matriz.md`, sección 3) y asignar «Reporta» al directivo titular. **Pendiente con Planificación para la etapa D:** confirmar la regla de cumplimiento (hoy provisoria: proporcional con tope de 100 %, ponderada), quién es la jefatura evaluadora, cómo evalúa las condiciones adicionales de las notas técnicas, fechas oficiales de los hitos y las matrices de los demás convenios.
 - **Matriz de PMG** (Programa de Mejoramiento de la Gestión, anual). Hoy el instrumento aparece como «En construcción». Hace falta el Excel con: objetivos o etapas, indicadores, fórmulas, metas, ponderaciones, cortes, medios de verificación, quién reporta y quién revisa.
 - **Matriz de CGE** (Convenio de Gestión Educacional, convenios directivos). Misma estructura. Aclarar si reemplaza o convive con ADP EE y a qué establecimientos aplica.
 - **Matriz de CDC 2027** en Excel. Hoy solo existe en el código del prototipo anterior (9 indicadores, meta 98 %).
@@ -32,6 +34,11 @@ Estado al 9 de diciembre de 2026. Cada punto indica quién lo resuelve: **SLEP**
 
 Se le pregunta a ella. La lista completa está en `docs/presupuesto-checklist-area.md`. Lo principal:
 
+**Para la próxima reunión con Jocelyn** (respondió que el correlativo es anual y que los números no se guardan: se asignan a medida que caen las solicitudes):
+- **¿P01 y P02 comparten una sola secuencia por año** (1, 2, 3… sin importar el programa)? Hoy el sistema numera por año y programa. Si comparten, se cambia la unicidad a año y número (cambio chico, no hecho hasta que lo confirme).
+- **¿«A medida que caen las solicitudes» significa que el número se asigna cuando la solicitud llega a Presupuesto?** Hoy se asigna al enviar el CDP a firma (sin reservar números; propone el máximo + 1; si un firmante lo devuelve, conserva el mismo; los anulados no se reutilizan).
+- **Imputación presupuestaria:** qué le pareció interesante exactamente. Opciones: (1) que quien solicita no elija la imputación y la defina solo Presupuesto; (2) que al elegir el folio se complete la imputación y el «comprometido a la fecha» sumando los CDP anteriores del mismo folio (hoy se escriben a mano).
+- **Documentos que sube Compras a Mercado Público:** confirmar que es el CDP firmado y si piden además el formulario con otro formato (la vista previa de la solicitud no es documento oficial).
 - Numeración del CDP: correlativo por año o por año y programa, cuándo se asigna, reutilización de anulados y formato (`292`, `0292`, `01`).
 - N.º de formulario y folio presupuestario: quién los asigna y con qué criterio.
 - Firmantes y calidades; si una misma persona firma dos veces en distinta calidad; si alcanza la firma electrónica simple.
@@ -64,7 +71,17 @@ Ver `docs/juridica-checklist.md`. Sin respuesta todavía:
 - **Permiso sin goce de remuneraciones:** esperando los datos de Gestión de Personas.
 - **DocDigital:** definir si el envío entre órganos se registra a mano o por integración.
 
-### 2.6 Subrogancias
+### 2.6 Marcaje de asistencia (administración central)
+
+Diseño, lista de verificación y estado en `docs/marcaje-asistencia.md`. La versión 1 está construida para QA; falta lo siguiente antes de usarla con el personal:
+
+- **Dirección:** decidir cómo se relaciona con la licitación del sistema de marcaje y de remuneraciones (piloto, transitorio o complemento) y firmar el acto administrativo que adopta el sistema.
+- **Gestión de Personas:** confirmar el formato de salida de las marcas (adaptable al sistema que se contrate), jornada y tolerancia.
+- **Jurídica:** régimen de cada calidad jurídica de P01, textos del dictamen D242N26 de Contraloría y de la Ley 21.719, aviso de privacidad y retención de datos.
+- **TI:** coordenadas de Blanco 937, medición del GPS y de la cobertura de Wi-Fi, modelo y ubicación de las dos tabletas.
+- **Contraloría:** confirmar si el Servicio informó por SIAD sus sistemas de control de asistencia y su cronograma.
+
+### 2.7 Subrogancias
 
 Sin decisiones pendientes. El viernes cierra a las 18:00 y el respaldo es opcional.
 

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Card, EmptyState, LinkButton, PageTitle } from '../../components/ui';
 import { MONITORED_ROUTES, MonitoringPage } from './MonitoringPage';
 import { api } from '../../lib/api';
+import { AdpIiPage } from './adp2/AdpIiPage';
 
 export interface PlanningMe { admin: boolean; instruments: { code: string; label: string; loaded?: boolean }[] }
 export const usePlanningMe = (enabled = true) => useQuery({ queryKey: ['planning', 'me'], queryFn: () => api<PlanningMe>('/planning/me'), retry: false, enabled });
@@ -74,6 +75,7 @@ export function PlanningHome() {
 export function InstrumentPending() {
   const { code = '' } = useParams();
   const instrument = MONITORED_ROUTES[code];
+  if (code === 'adp_ii') return <AdpIiPage />;
   if (instrument) return <MonitoringPage instrument={instrument} />;
   const label = GROUPS.flatMap((g) => g.items).find((i) => i.code.toLowerCase() === code)?.short ?? 'Instrumento';
   return (

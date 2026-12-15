@@ -8,7 +8,7 @@ Cómo usarlo: imprimir o abrir en pantalla, marcar `[x]` lo que el área confirm
 
 | # | Pregunta | Qué hace el sistema hoy | Respuesta del área |
 |---|---|---|---|
-| 1.1 | **N.º del CDP**: ¿es un correlativo por año, o uno por año y programa (P01 y P02 separados)? ¿Reinicia cada año? | Correlativo por **año y programa**. Propone el siguiente (máximo + 1) y Presupuesto lo puede cambiar. No se repite dentro de año y programa. | |
+| 1.1 | **N.º del CDP**: ¿es un correlativo por año, o uno por año y programa (P01 y P02 separados)? ¿Reinicia cada año? | Correlativo por **año y programa**. Propone el siguiente (máximo + 1) y Presupuesto lo puede cambiar. No se repite dentro de año y programa. | Respuesta parcial: es correlativo **anual** y los números no se guardan (se asignan a medida que caen las solicitudes). **Pendiente:** ¿P01 y P02 comparten secuencia? ¿se asigna al llegar a Presupuesto? |
 | 1.2 | ¿En qué momento se asigna el número: al preparar el borrador o al enviarlo a firma? | Al **enviarlo a firma**. Si un firmante lo devuelve, conserva el mismo número. | |
 | 1.3 | Un CDP anulado o reemplazado: ¿el número se reutiliza o queda en el libro como anulado? | **No se reutiliza.** Queda en el libro con su estado. | |
 | 1.4 | ¿Cómo se escribe el número: `292`, `0292` o `01`? (la planilla usa `01`; los certificados, `292`). | Número entero, sin ceros a la izquierda. | |

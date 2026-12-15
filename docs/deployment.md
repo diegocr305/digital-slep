@@ -235,3 +235,17 @@ Para que Google lo encuentre (una vez, después de desplegar en producción):
 3. En **Sitemaps**, enviar `https://digital.slepvalparaiso.gob.cl/sitemap.xml`.
 4. En **Inspección de URLs**, revisar `https://digital.slepvalparaiso.gob.cl/login` y pulsar «Solicitar indexación».
 Google tarda de días a algunas semanas en mostrarlo. Ayuda mucho un enlace a la plataforma desde el sitio web institucional del SLEP.
+
+## Publicar y desplegar con un solo comando (`infra/scripts/publicar.ps1`)
+Desde la raíz del repositorio, en PowerShell (en el equipo de desarrollo):
+```powershell
+.\infra\scripts\publicar.ps1 -SoloRevisar        # solo busca secretos y archivos prohibidos; no guarda ni sube nada
+.\infra\scripts\publicar.ps1 -Mensaje "Marcaje: demo"   # commit (autor Diego Cabrera) + push a GitHub
+.\infra\scripts\publicar.ps1 -Desplegar          # lo anterior + pull y deploy en QA
+.\infra\scripts\publicar.ps1 -SoloDesplegar      # solo pull y deploy en QA (ya está en GitHub)
+.\infra\scripts\publicar.ps1 -Desplegar -Ambiente prod   # PRODUCCIÓN: pide escribir PRODUCCION
+```
+- **Una vez:** copiar `infra\scripts\publicar.config.ejemplo.json` a `infra\scripts\publicar.config.json` y completar el servidor (`ssh`, por ejemplo `ubuntu@IP`) y la ruta de la llave (`llave`). Ese archivo no va a Git.
+- Publica solo desde `main`. Se detiene si GitHub tiene commits que no tienes, o si hay `.env`, llaves, la carpeta `sources` o textos que parecen claves.
+- El despliegue en el servidor es `sudo git -C /opt/slep-digital/app pull --ff-only` y `sudo bash /opt/slep-digital/app/infra/scripts/deploy.sh qa` (o `prod`). Primero QA, después producción.
+- Si prefieres hacerlo a mano: `git add -A`, `git -c user.name="Diego Cabrera" -c user.email=diego.cabrera@slepvalparaiso.cl commit -m "mensaje"`, `git push origin main`, y en el servidor los dos comandos de arriba.

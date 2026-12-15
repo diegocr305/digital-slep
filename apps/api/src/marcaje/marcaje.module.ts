@@ -1,0 +1,351 @@
+/**
+ * Marcaje de asistencia de la administración central: una entrada y una salida por día, desde las tabletas de la oficina
+ * (RUN y PIN) o desde el celular (QR dinámico de la tableta, sesión iniciada y geocerca de la sede).
+ * Las marcas no se editan ni se borran; se encadenan con una huella. Ver docs/marcaje-asistencia.md.
+ */
+import {
+  BadRequestException, Body, Controller, Get, Headers, HttpCode, HttpException, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { isSchoolOnly, isValidRun, normalizeRun } from '@slep/shared';
+import type { Request, Response } from 'express';
+import QRCode from 'qrcode';
+import { z } from 'zod';
+import { AuditService } from '../audit/audit.service';
+import { AuthUser, CurrentUser, Public } from '../auth/auth';
+import { RequireModule } from '../catalog/modules.module';
+import { parse } from '../common/zod';
+import { loadEnv } from '../config/env';
+import { maskRun } from '../documents/signature-common';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  Kind, PIN_LOCK_MINUTES, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, hashDeviceToken, hashPin, markHash, newDeviceToken, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
+} from './marcaje.rules';
+
+/** Sede inicial: Blanco 937, Valparaíso. La administración puede ajustar el punto central y los radios. */
+export const DEFAULT_SITE = { name: 'Blanco 937, Valparaíso', lat: -33.040410790736296, lng: -71.62572358824164, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5 };
+const dateOnly = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+const kindEnum = z.enum(['ENTRADA', 'SALIDA']);
+const MESSAGES: Record<string, string> = {
+  YA_TIENE_ENTRADA: 'Ya registró su entrada de hoy.', YA_TIENE_SALIDA: 'Ya registró su entrada y su salida de hoy.', SALIDA_SIN_ENTRADA: 'Primero debe registrar su entrada.',
+  INTERVALO_MINIMO: 'Es muy pronto para registrar la salida.', QR_INVALIDO: 'El código QR no es válido. Escanee el que muestra la tableta.', QR_VENCIDO: 'El código QR venció. Escanee de nuevo el que muestra la tableta.',
+  FUERA_DEL_AREA: 'Está fuera del área del Servicio: no se puede registrar la marca desde el celular.', PRECISION_INSUFICIENTE: 'El celular no logra ubicarlo con suficiente precisión. Intente de nuevo, salga a un lugar abierto o use la tableta.',
+};
+const fail = (status: number, code: string, message?: string, extra: object = {}) => new HttpException({ code, message: message ?? MESSAGES[code] ?? code, ...extra }, status);
+
+const pinBody = z.object({ pin: z.string() });
+const kioskMark = z.object({ run: z.string().trim().min(3).max(14), pin: z.string().regex(/^\d{6}$/, 'El PIN son 6 dígitos'), kind: kindEnum });
+const qrMark = z.object({ token: z.string().min(10).max(600), kind: kindEnum.optional(), lat: z.number(), lng: z.number(), accuracy: z.number().nullable().optional() });
+const siteBody = z.object({
+  name: z.string().trim().min(3).max(120), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radiusM: z.number().int().min(20).max(1000), accuracyTolM: z.number().int().min(0).max(200),
+  maxAccuracyM: z.number().int().min(20).max(1000), minIntervalMin: z.number().int().min(0).max(240), active: z.boolean(),
+});
+const deviceBody = z.object({ siteId: z.string().uuid(), name: z.string().trim().min(3).max(80) });
+const manualBody = z.object({ userId: z.string().uuid(), kind: kindEnum, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^\d{2}:\d{2}$/), reason: z.string().trim().min(10, 'Explique el motivo (mínimo 10 caracteres)').max(500) });
+export const EXPORT_COLUMNS = ['run', 'nombre', 'fecha', 'entrada', 'salida', 'minutos', 'estado', 'via_entrada', 'via_salida'] as const;
+const EXPORT_LABEL: Record<(typeof EXPORT_COLUMNS)[number], string> = { run: 'RUN', nombre: 'Nombre', fecha: 'Fecha', entrada: 'Entrada', salida: 'Salida', minutos: 'Minutos', estado: 'Estado', via_entrada: 'Vía de entrada', via_salida: 'Vía de salida' };
+
+interface Ctx { ip?: string; userAgent?: string }
+
+@Injectable()
+export class MarcajeService {
+  private readonly failures = new Map<string, { n: number; reset: number }>();
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  private isAdmin(u: AuthUser) { return u.roles.includes('GESTION_PERSONAS') || u.roles.includes('ADMIN_PLATAFORMA'); }
+  private secret() { return loadEnv().SESSION_SECRET; }
+
+  // ---------- Registro de una marca ----------
+  /** Aplica la secuencia del día, encadena la huella y guarda. Nada se edita después. */
+  private async register(p: { userId: string; kind: Kind; channel: 'TABLETA' | 'QR' | 'MANUAL'; deviceId?: string; siteId?: string; authMethod: string; status?: string; geo?: string; distanceM?: number | null; accuracyM?: number | null; clientKey?: string; note?: string; at?: Date; minIntervalMin: number }) {
+    const at = p.at ?? new Date();
+    const day = santiagoDay(at);
+    const marks = await this.prisma.attendanceMark.findMany({ where: { userId: p.userId, day: dateOnly(day) }, select: { kind: true, at: true } });
+    const seq = checkSequence(p.kind, marks, at, p.minIntervalMin);
+    if (!seq.ok) throw fail(409, seq.code, seq.code === 'INTERVALO_MINIMO' ? `Es muy pronto para registrar la salida: faltan ${seq.minutesLeft} minuto(s) desde su entrada.` : undefined);
+    const last = await this.prisma.attendanceMark.findFirst({ where: { userId: p.userId }, orderBy: { at: 'desc' }, select: { hash: true } });
+    const status = p.status ?? 'VALIDA';
+    const hash = markHash({ prevHash: last?.hash ?? null, userId: p.userId, kind: p.kind, at, channel: p.channel, deviceId: p.deviceId ?? null, siteId: p.siteId ?? null, authMethod: p.authMethod, status });
+    try {
+      return await this.prisma.attendanceMark.create({
+        data: { userId: p.userId, kind: p.kind, at, day: dateOnly(day), channel: p.channel, deviceId: p.deviceId, siteId: p.siteId, authMethod: p.authMethod, status, geo: p.geo, distanceM: p.distanceM ?? null, accuracyM: p.accuracyM ?? null, clientKey: p.clientKey, note: p.note, prevHash: last?.hash ?? null, hash },
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw fail(409, p.kind === 'ENTRADA' ? 'YA_TIENE_ENTRADA' : 'YA_TIENE_SALIDA');
+      throw e;
+    }
+  }
+  private markView(m: { kind: string; at: Date; channel: string; status: string }) { return { kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), channel: m.channel, status: m.status }; }
+
+  // ---------- Tableta ----------
+  private async deviceOf(token: string | undefined) {
+    if (!token) throw fail(401, 'TABLETA_NO_AUTORIZADA', 'Esta tableta no está inscrita.');
+    const d = await this.prisma.attendanceDevice.findUnique({ where: { tokenHash: hashDeviceToken(token) }, include: { site: true } });
+    if (!d || !d.active || !d.site.active) throw fail(401, 'TABLETA_NO_AUTORIZADA', 'Esta tableta no está inscrita o fue desactivada.');
+    if (!d.lastSeenAt || Date.now() - d.lastSeenAt.getTime() > 60_000) await this.prisma.attendanceDevice.update({ where: { id: d.id }, data: { lastSeenAt: new Date() } });
+    return d;
+  }
+  async kioskQr(token: string | undefined) {
+    const d = await this.deviceOf(token);
+    const url = `${loadEnv().APP_BASE_URL.replace(/\/$/, '')}/marcar?t=${encodeURIComponent(signQr(this.secret(), d.id))}`;
+    return { url, image: await QRCode.toDataURL(url, { margin: 1, width: 420, errorCorrectionLevel: 'M' }), rotateSeconds: QR_ROTATE_SECONDS, serverNow: new Date().toISOString(), siteName: d.site.name, deviceName: d.name };
+  }
+  private throttle(deviceId: string) {
+    const now = Date.now();
+    const f = this.failures.get(deviceId);
+    if (f && f.reset > now && f.n >= 20) throw fail(429, 'DEMASIADOS_INTENTOS', 'Demasiados intentos fallidos en esta tableta. Espere un minuto.');
+  }
+  private noteFailure(deviceId: string) {
+    const now = Date.now();
+    const f = this.failures.get(deviceId);
+    this.failures.set(deviceId, f && f.reset > now ? { n: f.n + 1, reset: f.reset } : { n: 1, reset: now + 60_000 });
+  }
+  async kioskMark(token: string | undefined, raw: unknown) {
+    const d = await this.deviceOf(token);
+    this.throttle(d.id);
+    const b = parse(kioskMark, raw);
+    const generic = () => fail(401, 'CREDENCIALES', 'RUN o PIN incorrectos. Si aún no creó su PIN, créelo en «Marcar asistencia» desde su computador o celular.');
+    const run = isValidRun(b.run) ? normalizeRun(b.run) : null;
+    const user = run ? await this.prisma.user.findUnique({ where: { run }, include: { attendancePin: true, roles: true } }) : null;
+    const pin = user?.attendancePin ?? null;
+    if (pin?.lockedUntil && pin.lockedUntil > new Date()) throw fail(429, 'PIN_BLOQUEADO', `Su PIN está bloqueado por intentos fallidos. Intente de nuevo en unos minutos o pida a Gestión de Personas que lo restablezca.`);
+    const ok = await checkPin(b.pin, pin?.pinHash ?? null);
+    const allowed = !!user && user.active && !isSchoolOnly(user.roles.map((r) => r.role));
+    if (!ok || !user || !allowed) {
+      this.noteFailure(d.id);
+      if (user && pin) {
+        const fails = pin.failedCount + 1;
+        await this.prisma.attendancePin.update({ where: { id: pin.id }, data: fails >= PIN_MAX_FAILS ? { failedCount: 0, lockedUntil: new Date(Date.now() + PIN_LOCK_MINUTES * 60_000) } : { failedCount: fails } });
+        if (fails >= PIN_MAX_FAILS) await this.audit.record({ actorId: user.id, action: 'marcaje.pin.locked', entity: 'AttendancePin', entityId: pin.id, diff: { deviceId: d.id } });
+      }
+      throw generic();
+    }
+    if (pin!.failedCount || pin!.lockedUntil) await this.prisma.attendancePin.update({ where: { id: pin!.id }, data: { failedCount: 0, lockedUntil: null } });
+    const m = await this.register({ userId: user.id, kind: b.kind, channel: 'TABLETA', deviceId: d.id, siteId: d.siteId, authMethod: 'pin', geo: 'NA', minIntervalMin: d.site.minIntervalMin });
+    return { name: user.fullName, kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.` };
+  }
+
+  // ---------- Celular ----------
+  private authLabel(u: AuthUser) { return u.authMethod === 'claveunica' ? `claveunica:${loadEnv().CLAVEUNICA_ENV}` : u.authMethod === 'google' ? 'google:workspace' : 'dev-simulado'; }
+  async markByQr(u: AuthUser, ctx: Ctx, raw: unknown) {
+    const b = parse(qrMark, raw);
+    if (u.authMethod !== 'dev' && !loadEnv().MARCAJE_ALLOWED_METHODS.includes(u.authMethod)) throw fail(403, 'METODO_NO_PERMITIDO', 'Su método de ingreso no está habilitado para marcar. Ingrese con ClaveÚnica.');
+    const reject = async (code: string, extra: object = {}, status = 422) => {
+      await this.audit.record({ actorId: u.id, action: 'marcaje.rejected', entity: 'AttendanceMark', diff: { code, ...extra } });
+      return fail(status, code, undefined, extra);
+    };
+    const q = verifyQr(this.secret(), b.token);
+    if (!q.ok) throw await reject(q.code);
+    const device = await this.prisma.attendanceDevice.findUnique({ where: { id: q.payload.d }, include: { site: true } });
+    if (!device || !device.active || !device.site.active) throw await reject('QR_INVALIDO');
+    const geo = evaluateGeofence(device.site, { lat: b.lat, lng: b.lng, accuracy: b.accuracy ?? null });
+    if (geo.result === 'SIN_PRECISION') throw await reject('PRECISION_INSUFICIENTE', { accuracyM: geo.accuracyM });
+    if (geo.result === 'FUERA') throw await reject('FUERA_DEL_AREA', { distanceM: geo.distanceM, accuracyM: geo.accuracyM });
+    const today = await this.prisma.attendanceMark.findMany({ where: { userId: u.id, day: dateOnly(santiagoDay(new Date())) }, select: { kind: true, at: true } });
+    const kind = b.kind ?? nextKind(today);
+    if (!kind) throw fail(409, 'YA_TIENE_SALIDA');
+    const m = await this.register({ userId: u.id, kind, channel: 'QR', deviceId: device.id, siteId: device.siteId, authMethod: this.authLabel(u), geo: 'DENTRO', distanceM: geo.distanceM, accuracyM: geo.accuracyM, clientKey: clientKey(ctx.ip, ctx.userAgent), minIntervalMin: device.site.minIntervalMin });
+    return { kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.` };
+  }
+  async today(u: AuthUser) {
+    const day = santiagoDay(new Date());
+    const [marks, pin] = await Promise.all([
+      this.prisma.attendanceMark.findMany({ where: { userId: u.id, day: dateOnly(day) }, orderBy: { at: 'asc' } }),
+      this.prisma.attendancePin.findUnique({ where: { userId: u.id }, select: { updatedAt: true } }),
+    ]);
+    return { day, serverNow: new Date().toISOString(), marks: marks.map((m) => this.markView(m)), next: nextKind(marks), hasPin: !!pin, pinUpdatedAt: pin?.updatedAt.toISOString() ?? null };
+  }
+  async myMarks(u: AuthUser, month?: string) {
+    const ym = /^\d{4}-\d{2}$/.test(month ?? '') ? month! : santiagoDay(new Date()).slice(0, 7);
+    const from = dateOnly(`${ym}-01`);
+    const to = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 1));
+    const rows = await this.prisma.attendanceMark.findMany({ where: { userId: u.id, day: { gte: from, lt: to } }, orderBy: { at: 'asc' } });
+    const days = new Map<string, { day: string; entry?: ReturnType<MarcajeService['markView']>; exit?: ReturnType<MarcajeService['markView']> }>();
+    for (const r of rows) {
+      const k = r.day.toISOString().slice(0, 10);
+      const e = days.get(k) ?? { day: k };
+      if (r.kind === 'ENTRADA') e.entry = this.markView(r); else e.exit = this.markView(r);
+      days.set(k, e);
+    }
+    return { month: ym, days: [...days.values()] };
+  }
+  async setPin(u: AuthUser, raw: unknown) {
+    const b = parse(pinBody, raw);
+    const problem = pinProblem(b.pin, u.run);
+    if (problem) throw new BadRequestException(problem);
+    const pinHash = await hashPin(b.pin);
+    await this.prisma.attendancePin.upsert({ where: { userId: u.id }, create: { userId: u.id, pinHash }, update: { pinHash, failedCount: 0, lockedUntil: null } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.pin.set', entity: 'AttendancePin', entityId: u.id });
+    return { ok: true };
+  }
+
+  // ---------- Administración ----------
+  async defaults(u: AuthUser) {
+    if ((await this.prisma.attendanceSite.count()) > 0) return { created: 0 };
+    const s = await this.prisma.attendanceSite.create({ data: DEFAULT_SITE });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.site.create', entity: 'AttendanceSite', entityId: s.id, diff: { name: s.name } });
+    return { created: 1 };
+  }
+  sites() { return this.prisma.attendanceSite.findMany({ orderBy: { name: 'asc' } }); }
+  async updateSite(u: AuthUser, id: string, raw: unknown) {
+    const b = parse(siteBody, raw);
+    if (!(await this.prisma.attendanceSite.findUnique({ where: { id } }))) throw new NotFoundException();
+    await this.prisma.attendanceSite.update({ where: { id }, data: b });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.site.update', entity: 'AttendanceSite', entityId: id, diff: b });
+    return { id };
+  }
+  async devices() {
+    const rows = await this.prisma.attendanceDevice.findMany({ include: { site: { select: { name: true } } }, orderBy: { createdAt: 'asc' } });
+    return rows.map((d) => ({ id: d.id, name: d.name, site: d.site.name, siteId: d.siteId, active: d.active, lastSeenAt: d.lastSeenAt?.toISOString() ?? null }));
+  }
+  async createDevice(u: AuthUser, raw: unknown) {
+    const b = parse(deviceBody, raw);
+    if (!(await this.prisma.attendanceSite.findUnique({ where: { id: b.siteId } }))) throw new BadRequestException('La sede no existe');
+    const token = newDeviceToken();
+    const d = await this.prisma.attendanceDevice.create({ data: { siteId: b.siteId, name: b.name, tokenHash: hashDeviceToken(token) } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.device.create', entity: 'AttendanceDevice', entityId: d.id, diff: { name: b.name } });
+    return { id: d.id, token };
+  }
+  async rotateDevice(u: AuthUser, id: string) {
+    if (!(await this.prisma.attendanceDevice.findUnique({ where: { id } }))) throw new NotFoundException();
+    const token = newDeviceToken();
+    await this.prisma.attendanceDevice.update({ where: { id }, data: { tokenHash: hashDeviceToken(token) } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.device.rotate', entity: 'AttendanceDevice', entityId: id });
+    return { id, token };
+  }
+  async setDeviceActive(u: AuthUser, id: string, raw: unknown) {
+    const b = parse(z.object({ active: z.boolean() }), raw);
+    if (!(await this.prisma.attendanceDevice.findUnique({ where: { id } }))) throw new NotFoundException();
+    await this.prisma.attendanceDevice.update({ where: { id }, data: { active: b.active } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.device.active', entity: 'AttendanceDevice', entityId: id, diff: b });
+    return { id };
+  }
+  async resetPin(u: AuthUser, userId: string) {
+    const pin = await this.prisma.attendancePin.findUnique({ where: { userId } });
+    if (!pin) throw new NotFoundException('La persona no tiene PIN');
+    await this.prisma.attendancePin.delete({ where: { userId } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.pin.reset', entity: 'AttendancePin', entityId: userId });
+    return { ok: true };
+  }
+  /** Marcas de un día por persona, con avisos: marca observada o en contingencia, y equipos de celular que marcaron por más de una persona. */
+  async summary(rawDate?: string) {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate ?? '') ? rawDate! : santiagoDay(new Date());
+    const marks = await this.prisma.attendanceMark.findMany({ where: { day: dateOnly(date) }, include: { user: { select: { fullName: true, run: true } } }, orderBy: { at: 'asc' } });
+    const shared = new Set<string>();
+    const byKey = new Map<string, Set<string>>();
+    for (const m of marks) if (m.clientKey) { const s = byKey.get(m.clientKey) ?? new Set<string>(); s.add(m.userId); byKey.set(m.clientKey, s); }
+    for (const [k, s] of byKey) if (s.size > 1) shared.add(k);
+    const rows = new Map<string, { userId: string; name: string; run: string; entry?: ReturnType<MarcajeService['markView']>; exit?: ReturnType<MarcajeService['markView']>; minutes: number | null; flags: string[] }>();
+    for (const m of marks) {
+      const r = rows.get(m.userId) ?? { userId: m.userId, name: m.user.fullName, run: maskRun(m.user.run), minutes: null, flags: [] };
+      if (m.kind === 'ENTRADA') r.entry = this.markView(m); else r.exit = this.markView(m);
+      if (m.status === 'CONTINGENCIA') r.flags.push('Marca de contingencia');
+      if (m.status === 'OBSERVADA') r.flags.push('Marca observada');
+      if (m.clientKey && shared.has(m.clientKey)) r.flags.push('Mismo celular que otra persona');
+      rows.set(m.userId, r);
+    }
+    for (const r of rows.values()) { r.flags = [...new Set(r.flags)]; if (r.entry && r.exit) r.minutes = Math.round((Date.parse(r.exit.at) - Date.parse(r.entry.at)) / 60_000); }
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const known = await this.prisma.user.findMany({ where: { active: true, OR: [{ attendancePin: { isNot: null } }, { attendanceMarks: { some: { at: { gte: since } } } }] }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } });
+    return { date, rows: [...rows.values()], withoutEntry: known.filter((k) => !rows.get(k.id)?.entry).map((k) => ({ userId: k.id, name: k.fullName })), totals: { people: rows.size, marks: marks.length } };
+  }
+  async exportCsv(u: AuthUser, q: { from?: string; to?: string; columns?: string }) {
+    const re = /^\d{4}-\d{2}-\d{2}$/;
+    if (!re.test(q.from ?? '') || !re.test(q.to ?? '')) throw new BadRequestException('Indique el período (desde y hasta, AAAA-MM-DD)');
+    if (q.from! > q.to!) throw new BadRequestException('La fecha de inicio es posterior a la de término');
+    if ((Date.parse(q.to!) - Date.parse(q.from!)) / 86_400_000 > 92) throw new BadRequestException('El período no puede superar 92 días');
+    const cols = (q.columns ? q.columns.split(',').map((c) => c.trim()) : ['run', 'nombre', 'fecha', 'entrada', 'salida', 'minutos', 'estado']).filter(Boolean) as (typeof EXPORT_COLUMNS)[number][];
+    if (!cols.length || cols.some((c) => !(EXPORT_COLUMNS as readonly string[]).includes(c))) throw new BadRequestException(`Columnas válidas: ${EXPORT_COLUMNS.join(', ')}`);
+    const marks = await this.prisma.attendanceMark.findMany({ where: { day: { gte: dateOnly(q.from!), lte: dateOnly(q.to!) } }, include: { user: { select: { fullName: true, run: true } } }, orderBy: [{ day: 'asc' }, { at: 'asc' }] });
+    const rows = new Map<string, { run: string; nombre: string; fecha: string; entry?: (typeof marks)[number]; exit?: (typeof marks)[number] }>();
+    for (const m of marks) {
+      const day = m.day.toISOString().slice(0, 10);
+      const r = rows.get(`${m.userId}|${day}`) ?? { run: m.user.run, nombre: m.user.fullName, fecha: day };
+      if (m.kind === 'ENTRADA') r.entry = m; else r.exit = m;
+      rows.set(`${m.userId}|${day}`, r);
+    }
+    const estado = (r: { entry?: { status: string }; exit?: { status: string } }) => (!r.entry ? 'Sin entrada' : !r.exit ? 'Sin salida' : [r.entry.status, r.exit.status].includes('CONTINGENCIA') ? 'Con contingencia' : 'Completa');
+    const value = (r: ReturnType<typeof rows.get> & object, c: (typeof EXPORT_COLUMNS)[number]) => {
+      switch (c) {
+        case 'run': return r.run; case 'nombre': return r.nombre; case 'fecha': return r.fecha.split('-').reverse().join('-');
+        case 'entrada': return r.entry ? santiagoTime(r.entry.at) : ''; case 'salida': return r.exit ? santiagoTime(r.exit.at) : '';
+        case 'minutos': return r.entry && r.exit ? Math.round((r.exit.at.getTime() - r.entry.at.getTime()) / 60_000) : '';
+        case 'estado': return estado(r); case 'via_entrada': return r.entry?.channel ?? ''; case 'via_salida': return r.exit?.channel ?? '';
+      }
+    };
+    const lines = [cols.map((c) => csvCell(EXPORT_LABEL[c])).join(';'), ...[...rows.values()].map((r) => cols.map((c) => csvCell(value(r, c))).join(';'))];
+    await this.audit.record({ actorId: u.id, action: 'marcaje.export', entity: 'AttendanceMark', diff: { from: q.from, to: q.to, columns: cols, rows: rows.size } });
+    return { name: `marcas-${q.from}-a-${q.to}.csv`, text: `\uFEFF${lines.join('\r\n')}\r\n` };
+  }
+  /** Marca de contingencia que registra Gestión de Personas (corte de internet, tableta caída). Queda con su motivo y quién la registró. */
+  async manualMark(u: AuthUser, raw: unknown) {
+    const b = parse(manualBody, raw);
+    const at = santiagoToDate(b.date, b.time);
+    if (!at) throw new BadRequestException('La fecha u hora no es válida');
+    if (at.getTime() > Date.now()) throw new BadRequestException('No se puede registrar una marca futura');
+    if (Date.now() - at.getTime() > 60 * 86_400_000) throw new BadRequestException('Solo se registran marcas de los últimos 60 días');
+    const target = await this.prisma.user.findUnique({ where: { id: b.userId }, select: { id: true, active: true } });
+    if (!target || !target.active) throw new BadRequestException('La persona no existe o está inactiva');
+    const site = await this.prisma.attendanceSite.findFirst({ where: { active: true } });
+    const m = await this.register({ userId: b.userId, kind: b.kind, channel: 'MANUAL', siteId: site?.id, authMethod: `gdp:${u.id}`, status: 'CONTINGENCIA', geo: 'NA', note: b.reason, at, minIntervalMin: site?.minIntervalMin ?? 0 });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.manual', entity: 'AttendanceMark', entityId: m.id, diff: { userId: b.userId, kind: b.kind, date: b.date, time: b.time } });
+    return { id: m.id };
+  }
+  async people(query?: string) {
+    const q = query?.trim();
+    if (!q || q.length < 2) return [];
+    return this.prisma.user.findMany({
+      where: { active: true, source: { notIn: ['establecimiento', 'cargo'] }, roles: { none: { role: 'ESTABLECIMIENTO' } }, OR: [{ fullName: { contains: q, mode: 'insensitive' } }, { run: { contains: q.replace(/\./g, '').toUpperCase() } }] },
+      select: { id: true, fullName: true, position: true }, orderBy: { fullName: 'asc' }, take: 20,
+    });
+  }
+}
+
+const ctxOf = (req: Request): Ctx => ({ ip: req.ip, userAgent: req.get('user-agent') ?? undefined });
+
+/** Para quien marca: su estado de hoy, su PIN, sus marcas y la marca por QR. Todo el personal que no sea de establecimientos. */
+@Controller('api/v1/marcaje')
+@RequireModule('marcaje')
+export class MarcajeController {
+  constructor(private readonly svc: MarcajeService) {}
+  @Get('me/today') today(@CurrentUser() u: AuthUser) { return this.svc.today(u); }
+  @Get('me/marks') marks(@CurrentUser() u: AuthUser, @Query('month') month?: string) { return this.svc.myMarks(u, month); }
+  @Post('me/pin') @HttpCode(200) pin(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setPin(u, b); }
+  @Post('mark/qr') @HttpCode(200) qr(@CurrentUser() u: AuthUser, @Req() req: Request, @Body() b: unknown) { return this.svc.markByQr(u, ctxOf(req), b); }
+}
+
+/** La tableta de la oficina. No usa sesión de persona: se identifica con su código de equipo. */
+@Public()
+@Controller('api/v1/marcaje/kiosk')
+export class KioskController {
+  constructor(private readonly svc: MarcajeService) {}
+  @Get('qr') qr(@Headers('x-device-token') token: string | undefined, @Res({ passthrough: true }) res: Response) { res.setHeader('Cache-Control', 'no-store'); return this.svc.kioskQr(token); }
+  @Post('mark') @HttpCode(200) mark(@Headers('x-device-token') token: string | undefined, @Body() b: unknown, @Res({ passthrough: true }) res: Response) { res.setHeader('Cache-Control', 'no-store'); return this.svc.kioskMark(token, b); }
+}
+
+/** Administración del marcaje: Gestión de Personas y la administración de la plataforma. */
+@Controller('api/v1/marcaje/admin')
+@RequireModule('marcaje_admin')
+export class MarcajeAdminController {
+  constructor(private readonly svc: MarcajeService) {}
+  @Get('summary') summary(@Query('date') date?: string) { return this.svc.summary(date); }
+  @Get('people') people(@Query('query') query?: string) { return this.svc.people(query); }
+  @Post('defaults') @HttpCode(200) defaults(@CurrentUser() u: AuthUser) { return this.svc.defaults(u); }
+  @Get('sites') sites() { return this.svc.sites(); }
+  @Post('sites/:id') @HttpCode(200) site(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.updateSite(u, id, b); }
+  @Get('devices') devices() { return this.svc.devices(); }
+  @Post('devices') @HttpCode(200) createDevice(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.createDevice(u, b); }
+  @Post('devices/:id/rotate') @HttpCode(200) rotate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.rotateDevice(u, id); }
+  @Post('devices/:id/active') @HttpCode(200) active(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setDeviceActive(u, id, b); }
+  @Post('users/:id/pin/reset') @HttpCode(200) resetPin(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.resetPin(u, id); }
+  @Post('manual') @HttpCode(200) manual(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.manualMark(u, b); }
+  @Get('export') async export(@CurrentUser() u: AuthUser, @Res() res: Response, @Query('from') from?: string, @Query('to') to?: string, @Query('columns') columns?: string) {
+    const f = await this.svc.exportCsv(u, { from, to, columns });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
+    res.send(f.text);
+  }
+}
+
+@Module({ controllers: [MarcajeController, KioskController, MarcajeAdminController], providers: [MarcajeService] })
+export class MarcajeModule {}

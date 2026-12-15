@@ -103,6 +103,16 @@ El **libro de CDP** lista los certificados numerados con filtros y exporta a Exc
 
 Organigrama y cadena de jefaturas, archivos de respaldo (validados por su firma), auditoría, campanita y correos institucionales, el PDF con constancia de firma de permisos y actas, y la verificación pública de documentos.
 
+### Vista previa en PDF (en cualquier momento)
+Los documentos se pueden ver en pantalla, sin descargar y sin guardar, en cualquier etapa. Siempre llevan la marca «VISTA PREVIA - SIN VALIDEZ» y no tienen código de verificación: el certificado oficial es solo el que se emite y se firma.
+| Dónde | Botón | Qué muestra | Quién |
+|---|---|---|---|
+| Formulario de la solicitud | Vista previa | La solicitud con lo que lleva el formulario en ese momento, aunque esté incompleta o sin guardar | Quien la está haciendo |
+| Solicitud guardada | Ver solicitud | La solicitud en su estado actual, con visaciones y antecedentes adjuntos | Quien puede ver la solicitud |
+| Preparación del CDP (Presupuesto) | Vista previa del CDP | El certificado con lo escrito en el formulario (aunque falten datos), con el número sugerido y los firmantes elegidos («Por designar» si aún no) | Presupuesto |
+| CDP en firma o emitido | Ver CDP firmado / Ver versión sin constancia | El PDF real, en el visor | Quien ya podía descargarlo |
+El visor ofrece «Abrir en otra pestaña» y «Descargar». Para Compras, el documento que se sube a Mercado Público es el CDP firmado (botón «Ver CDP firmado» o «Descargar CDP firmado (PDF)»).
+Detalles técnicos: `POST /api/v1/presupuesto/requests/preview`, `GET /requests/:id/preview`, `POST|GET /requests/:id/cdp/preview` (código en `cdp.preview.ts`). La vista previa del CDP no guarda nada ni cambia el estado.
 ## 6. Qué no está (a propósito)
 
 - **Compras:** el paquete se envía por correo; no hay perfil ni pantallas de Compras, ni registro de OC, REX o compromiso.

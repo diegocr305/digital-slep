@@ -124,6 +124,20 @@ function pdf(): Promise<void> {
   });
 }
 
+/** PDF de una página con título y párrafos: sirve de adjunto de ejemplo. */
+function simplePdf(file: string, title: string, paragraphs: string[]): Promise<void> {
+  return new Promise((done, fail) => {
+    const doc = new PDFDocument({ size: 'A4', margins: { top: 60, bottom: 60, left: 60, right: 60 }, info: { Title: title } });
+    const ws = createWriteStream(join(out, file));
+    ws.on('finish', () => done());
+    ws.on('error', fail);
+    doc.pipe(ws);
+    doc.font('Helvetica-Bold').fontSize(15).text(title).moveDown(0.3);
+    doc.font('Helvetica').fontSize(10).fillColor('#CA3E47').text('DOCUMENTO DE EJEMPLO PARA DEMOSTRACIÓN · datos ficticios').fillColor('black').moveDown(1);
+    for (const p of paragraphs) doc.fontSize(11).text(p, { align: 'justify', lineGap: 2 }).moveDown(0.8);
+    doc.end();
+  });
+}
 const leeme = `# Demostración de Presupuesto (CDP) con datos de ejemplo
 
 Todos los datos son ficticios. Úselos solo en QA o en una demostración, nunca en producción.
@@ -151,6 +165,8 @@ Con esto desaparece el aviso «Falta registrar la ley de presupuestos 2026».
 3. **Respaldo del saldo:** adjunte \`05-respaldo-saldo-rbd-1520-SEP.pdf\` (o la hoja «Saldo RBD 1520 SEP» de \`04-marco-presupuestario-slep-2026.xlsx\`) como «Respaldo del saldo (solo Presupuesto)». El sistema solo acepta PDF, imágenes y Excel o Word, no CSV.
 4. Elija los firmantes, asigne el número y envíe a firma.
 
+Adjuntos de la solicitud (paso 1): \ 6-bases-tecnicas-ejemplo.pdf\ como bases técnicas y \ 7-evidencia-pme-ejemplo.pdf\ como evidencia del PME.
+
 ## 3. Marco presupuestario simulado
 
 \`04-marco-presupuestario-slep-2026.xlsx\` simula el presupuesto 2026 del Servicio asignado a ocho establecimientos por subvención (regular, SEP, PIE, mantenimiento, Pro-retención, JUNJI) y fondos a nivel de Servicio (FAEP, mantenimiento). Para la demostración se muestra como la consulta de saldos que hace Presupuesto antes de emitir un CDP.
@@ -162,6 +178,8 @@ async function main() {
   writeFileSync(join(out, '03-plan-anual-de-compras.csv'), `# Ejemplo. Formato: código PAC;nombre\r\n${PAC.map(([c, n]) => `${c};${n}`).join('\r\n')}\r\n`, 'utf8');
   await workbook();
   await pdf();
+  await simplePdf('06-bases-tecnicas-ejemplo.pdf', 'Bases técnicas: renovación de licencias del simulador', ['Objeto: renovar por un año las licencias del software simulador usado en el taller del establecimiento RBD 1520.', 'Cantidad: 1 licencia institucional con soporte. Vigencia: 12 meses desde la entrega de las claves.', 'Monto referencial: 2.000.000 pesos netos (2.380.000 con IVA). Financiamiento: subvención SEP, programa P02.', 'Condiciones: entrega por medio electrónico, factura a nombre del Servicio y soporte técnico en horario hábil.']);
+  await simplePdf('07-evidencia-pme-ejemplo.pdf', 'Evidencia del Plan de Mejoramiento Educativo (PME)', ['Establecimiento RBD 1520. Año 2026. Dimensión: Gestión pedagógica.', 'Acción del PME: Fortalecer el uso de herramientas digitales en los talleres técnico-profesionales.', 'La compra solicitada, renovación de licencias del simulador, financia esta acción con recursos SEP.']);
   writeFileSync(join(out, 'LEEME-demo-presupuesto.md'), leeme, 'utf8');
   console.log(`Archivos de ejemplo en ${out}`);
 }

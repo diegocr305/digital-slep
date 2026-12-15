@@ -30,6 +30,8 @@ import { CdpModule } from './presupuesto/cdp.module';
 import { SubrogationModule } from './org/subrogation.module';
 import { ProceduresModule } from './procedures/procedures.module';
 import { SolicitudesModule } from './solicitudes/solicitudes.module';
+import { AdpIiModule } from './planning/adp-ii.module';
+import { MarcajeModule } from './marcaje/marcaje.module';
 import { LegalModule } from './legal/legal.module';
 
 @Controller()
@@ -67,7 +69,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, MailModule, AuthModule, CatalogModule, OrgModule, OrgChartModule, SubrogationModule, ProceduresModule, SolicitudesModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, MonitoringModule, CdpModule, TicketsModule, LegalModule, AttendanceModule, NotificationsModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, MailModule, AuthModule, CatalogModule, OrgModule, OrgChartModule, SubrogationModule, ProceduresModule, SolicitudesModule, AdpIiModule, MarcajeModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, MonitoringModule, CdpModule, TicketsModule, LegalModule, AttendanceModule, NotificationsModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

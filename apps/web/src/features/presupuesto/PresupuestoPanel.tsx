@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, DataTable, FormField, SelectField, TextAreaField } from '../../components/ui';
 import { ApiError, api, errorMessage, postForm } from '../../lib/api';
+import { PdfPreviewButton } from '../../components/PdfPreviewButton';
 import { AttachmentList } from './Attachments';
 import { CdpDetail, CdpLine, clp } from './types';
 
@@ -117,7 +118,8 @@ export function PresupuestoPanel({ d, onChange }: { d: CdpDetail; onChange: () =
       )}
       {error && !problems.length && <Alert tone="danger">{error}</Alert>}
       {ok && <Alert tone="success">{ok}</Alert>}
-      <div className="mt-3"><Button type="button" variant="secondary" disabled={save.isPending} onClick={() => { setError(null); save.mutate(); }}>Guardar borrador del CDP</Button></div>
+      <div className="mt-3 flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={save.isPending} onClick={() => { setError(null); save.mutate(); }}>Guardar borrador del CDP</Button>
+        <PdfPreviewButton label="Vista previa del CDP" title={`Vista previa del CDP de ${d.code}`} url={`/api/v1/presupuesto/requests/${d.id}/cdp/preview`} json={() => ({ ...body(), ...(num ? { number: Number(num) } : {}), signers: { ...(pick.PRESUPUESTO ? { PRESUPUESTO: pick.PRESUPUESTO } : {}), ...(pick.SUBDIRECCION ? { SUBDIRECCION: pick.SUBDIRECCION } : {}) } })} filename={`cdp-${d.code}-vista-previa.pdf`} /></div>
 
       <h3 className="mb-1 mt-6 font-bold">Número y firmantes</h3>
       <div className="grid gap-3 md:grid-cols-3">

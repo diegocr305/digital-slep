@@ -20,6 +20,7 @@ import { SubrogationLookup, actIds, mineIds } from '../org/subrogation';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { CDP_TEMPLATE, renderCdp } from './cdp.pdf';
+import { PREVIEW_MARK, cdpPreviewBody, CdpPreviewBody, renderRequestPreview, requestPreviewBody } from './cdp.preview';
 import {
   CdpBody, CdpForm, cdpBody, cdpProblems, checkRequest, computeTotals, csvCell, draftSchema, finalBalance, imputationCode, parseCatalog, submitSchema, substantiveHash,
 } from './cdp.rules';
@@ -736,6 +737,70 @@ export class CdpService {
     return { data, name: `cdp-${cdp.number ?? 'borrador'}-${cdp.year}${which === 'signed' ? '-firmado' : ''}.pdf` };
   }
 
+  // ---------- vista previa (en cualquier momento; no son documentos oficiales) ----------
+  /** Solicitud de CDP de la solicitud guardada, en el estado en que está. La ve quien puede ver la solicitud. */
+  async previewRequest(u: AuthUser, id: string) {
+    const { r } = await this.mustRead(id, u);
+    const d = await this.detail(id, u);
+    const data = await renderRequestPreview({
+      code: d.code, program: d.program, subsidy: d.subsidy, title: d.title, statusLabel: d.statusLabel, requester: d.requester, formNumber: d.formNumber, form: d.form, totals: d.totals,
+      route: d.route.map((x) => ({ label: x.label, approverName: x.approverName, state: x.state })), attachments: d.attachments.map((x) => ({ kindLabel: x.kindLabel, filename: x.filename })),
+      cdpNumber: d.cdp?.number ?? null, createdAt: r.createdAt,
+    });
+    return { data, name: `solicitud-${d.code}-vista-previa.pdf` };
+  }
+  /** Solicitud todavía sin guardar (o con cambios sin guardar): se dibuja con lo que lleva el formulario. */
+  async previewRequestDraft(u: AuthUser, raw: unknown) {
+    const f = requestPreviewBody.parse(raw ?? {});
+    const totals = computeTotals(f.items, f.taxExempt);
+    const me = await this.prisma.user.findUnique({ where: { id: u.id }, select: { fullName: true, memberships: { take: 1, select: { orgUnit: { select: { name: true } } } } } });
+    const data = await renderRequestPreview({
+      code: null, program: f.program, subsidy: f.subsidy, title: f.title, statusLabel: 'Borrador sin guardar', requester: { name: me?.fullName ?? u.fullName, unit: me?.memberships[0]?.orgUnit.name ?? null }, formNumber: null,
+      form: f, totals, route: [], attachments: [], cdpNumber: null, createdAt: new Date(),
+    });
+    return { data, name: 'solicitud-vista-previa.pdf' };
+  }
+  private async renderCdpPreview(r: Full, b: CdpPreviewBody) {
+    const cur = this.lastCdp(r);
+    const ctx = await this.cdpContext(r, b as unknown as CdpBody);
+    const eligible = await this.eligibleSigners();
+    const signers = CDP_SLOTS.map((slot) => {
+      const s = eligible.find((x) => x.id === b.signers[slot] && x.slot === slot);
+      return { slotLabel: CDP_SLOT_LABEL[slot], name: s?.name ?? 'Por designar', capacity: s?.capacity ?? CDP_SLOT_LABEL[slot] };
+    });
+    const number = b.number ?? cur?.number ?? (await this.suggestedNumber(r.program, r.year));
+    const now = new Date();
+    return renderCdp({
+      number, issuedOn: now.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }), lawName: ctx.lawName ?? `la Ley de Presupuestos ${b.exerciseYear} (aún no cargada en el catálogo)`,
+      activity: b.activity, program: r.program, financing: b.financing, budgetFolio: b.budgetFolio, projectCode: b.projectCode || '0',
+      imputation: { subtitle: b.subtitle, item: b.item, assignment: b.assignment, glosa: ctx.imputations.get(imputationCode(b)) ?? '' }, exerciseYear: b.exerciseYear,
+      totalBudget: b.totalBudget, committed: b.committed, actAmount: b.actAmount, finalBalance: finalBalance(b), observations: b.observations, lines: b.lines, signers,
+      requestCode: requestCode(r), documentVersion: 0, createdAt: now, watermark: PREVIEW_MARK,
+    });
+  }
+  private async mustSeeCdp(id: string, u: AuthUser) {
+    const { r, a } = await this.mustRead(id, u);
+    if (!(a.presupuesto || a.signer || a.auditor)) throw new ForbiddenException();
+    return r;
+  }
+  /** Certificado con los datos que lleva el formulario de Presupuesto (aunque falten datos). */
+  async previewCdpBody(u: AuthUser, id: string, raw: unknown) {
+    const r = await this.mustSeeCdp(id, u);
+    const data = await this.renderCdpPreview(r, cdpPreviewBody.parse(raw ?? {}));
+    return { data, name: `cdp-${requestCode(r)}-vista-previa.pdf` };
+  }
+  /** Certificado con el borrador guardado. */
+  async previewCdpSaved(u: AuthUser, id: string) {
+    const r = await this.mustSeeCdp(id, u);
+    const cur = this.lastCdp(r);
+    if (!cur) throw new NotFoundException({ code: 'SIN_CDP', message: 'Todavía no hay un CDP en preparación para esta solicitud.' });
+    const data = await this.renderCdpPreview(r, cdpPreviewBody.parse({
+      activity: cur.activity, financing: cur.financing, budgetFolio: cur.budgetFolio, projectCode: cur.projectCode, subtitle: cur.subtitle, item: cur.item, assignment: cur.assignment,
+      exerciseYear: cur.exerciseYear, totalBudget: num(cur.totalBudget), committed: num(cur.committed), actAmount: num(cur.actAmount), observations: cur.observations ?? '', number: cur.number ?? undefined,
+      lines: cur.lines.map((l) => ({ rbd: l.rbd, subsidy: l.subsidy, name: l.name, amount: num(l.amount) })),
+    }));
+    return { data, name: `cdp-${requestCode(r)}-vista-previa.pdf` };
+  }
   // ---------- consulta ----------
   private summary(r: Prisma.CdpRequestGetPayload<{ include: { cdps: { select: { number: true; status: true } } } }>) {
     const last = r.cdps[r.cdps.length - 1];

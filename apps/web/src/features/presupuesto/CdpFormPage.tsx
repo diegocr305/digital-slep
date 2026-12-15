@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
 import { ApiError, api, errorMessage, postForm } from '../../lib/api';
+import { PdfPreviewButton } from '../../components/PdfPreviewButton';
 import { AttachmentList } from './Attachments';
 import { CdpDetail, CdpFormData, CdpItem, CdpOptions, PROGRAMS, SUBSIDIES, clp } from './types';
 
@@ -143,6 +144,7 @@ export function CdpFormPage() {
         {!locked && (
           <div className="mb-4 flex flex-wrap gap-2">
             <Button type="submit" variant="secondary" disabled={save.isPending}>Guardar borrador</Button>
+          <PdfPreviewButton title="Vista previa de la solicitud" url="/api/v1/presupuesto/requests/preview" json={() => f} filename="solicitud-vista-previa.pdf" />
           </div>
         )}
       </form>

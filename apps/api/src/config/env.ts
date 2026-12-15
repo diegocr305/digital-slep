@@ -27,6 +27,8 @@ const schema = z.object({
   /** Antigüedad máxima de la autenticación para firmar con firma electrónica simple. */
   FES_MAX_AUTH_AGE_MINUTES: z.coerce.number().int().positive().default(30),
   /** Métodos de ingreso aceptados como respaldo de la firma electrónica simple (lo define Jurídica). */
+  /** Métodos de ingreso con los que se puede marcar asistencia desde el celular (en producción, claveunica; google solo en pruebas). */
+  MARCAJE_ALLOWED_METHODS: z.string().default('claveunica,google').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
   FES_ALLOWED_METHODS: z.string().default('claveunica,google').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
   /** sandbox | qa | production: solo informativo y para auditoría; los endpoints oficiales son los mismos. */
   CLAVEUNICA_ENV: z.enum(['sandbox', 'qa', 'production']).default('sandbox'),

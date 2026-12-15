@@ -34,7 +34,7 @@ function maskEmail(email: string) {
 
 /** Solo rutas internas (evita redirecciones abiertas a otros sitios). */
 function safeReturnTo(v?: string) {
-  return v && /^\/(?![\/\\])[\w\-\/.?=&%]{0,200}$/.test(v) ? v : undefined;
+  return v && /^\/(?![\/\\])[\w\-\/.?=&%]{0,400}$/.test(v) ? v : undefined;
 }
 
 @Controller('auth')

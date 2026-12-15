@@ -16,7 +16,13 @@ const signSchema = z.object({ accept: z.boolean(), documentSha256: z.string().le
 const activeSchema = z.object({ active: z.boolean() });
 
 /** Solicitudes de CDP: las ve y usa cualquier funcionario (pedir, visar, firmar). */
-@Controller('api/v1/presupuesto')
+/** Respuesta PDF en línea (se muestra en el visor del navegador). */
+function pdf(res: Response, f: { data: Buffer; name: string }) {
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `inline; filename="${f.name}"`);
+  res.send(f.data);
+}@Controller('api/v1/presupuesto')
 @RequireModule('cdp')
 export class CdpController {
   constructor(private readonly svc: CdpService, @Inject(IDENTITY_PROVIDER) private readonly identity: IdentityProvider) {}
@@ -63,6 +69,14 @@ export class CdpController {
   @Post('requests/:id/sign') @HttpCode(200)
   sign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Req() req: Request, @Body() b: unknown) { return this.svc.sign(u, id, this.signingContext(req), parse(signSchema, b)); }
   @Post('requests/:id/decline') @HttpCode(200) decline(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.decline(u, id, b); }
+  @Post('requests/preview') @HttpCode(200) @Header('Cache-Control', 'private, no-store')
+  async previewNew(@CurrentUser() u: AuthUser, @Body() b: unknown, @Res() res: Response) { pdf(res, await this.svc.previewRequestDraft(u, b)); }
+  @Get('requests/:id/preview') @Header('Cache-Control', 'private, no-store')
+  async previewSaved(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response) { pdf(res, await this.svc.previewRequest(u, id)); }
+  @Post('requests/:id/cdp/preview') @HttpCode(200) @Header('Cache-Control', 'private, no-store')
+  async previewCdpForm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown, @Res() res: Response) { pdf(res, await this.svc.previewCdpBody(u, id, b)); }
+  @Get('requests/:id/cdp/preview') @Header('Cache-Control', 'private, no-store')
+  async previewCdpDraft(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response) { pdf(res, await this.svc.previewCdpSaved(u, id)); }
   @Get('requests/:id/certificates/:cdpId/pdf') @Header('Cache-Control', 'private, no-store')
   async certificate(@Param('id', ParseUUIDPipe) id: string, @Param('cdpId', ParseUUIDPipe) cdpId: string, @CurrentUser() u: AuthUser, @Query('which') which: string | undefined, @Res() res: Response) {
     const f = await this.svc.downloadCertificate(u, id, cdpId, which === 'signed' ? 'signed' : 'original');

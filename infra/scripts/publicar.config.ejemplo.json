@@ -1,0 +1,4 @@
+{
+  "ssh": "ubuntu@IP-O-DOMINIO-DEL-SERVIDOR",
+  "llave": "C:\\Users\\Dev01\\.ssh\\lightsail.pem"
+}

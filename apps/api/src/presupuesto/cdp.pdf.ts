@@ -70,7 +70,10 @@ export function renderCdp(d: CdpPdfData): Promise<Buffer> {
 
     const row = (k: string, v: string, y: number, kw = 190) => {
       doc.font('Helvetica').fontSize(9);
-      const h = Math.max(18, doc.heightOfString(v, { width: W - kw - 12 }) + 8);
+      const hv = doc.heightOfString(v, { width: W - kw - 12 });
+      doc.font('Helvetica-Bold');
+      const h = Math.max(18, Math.max(hv, doc.heightOfString(k, { width: kw - 10 })) + 8);
+      doc.font('Helvetica');
       doc.rect(L, y, kw, h).stroke('#888');
       doc.rect(L + kw, y, W - kw, h).stroke('#888');
       doc.font('Helvetica-Bold').fillColor('black').text(k, L + 5, y + 5, { width: kw - 10 });

@@ -221,3 +221,60 @@ describe('Administrar Presupuesto', () => {
     await waitFor(() => expect((screen.getByLabelText('Datos') as HTMLTextAreaElement).value).toBe('2026;Ley N°1'));
   });
 });
+
+describe('Vista previa en PDF', () => {
+  const stubUrl = () => { URL.createObjectURL = vi.fn(() => 'blob:vista-previa'); URL.revokeObjectURL = vi.fn(); };
+  const OPTIONS = { pac: [], rules: { sepRequiresPme: true, outOfPacRequiresJustification: true, basesRequired: true, taxRate: 0.19 } };
+  it('muestra la solicitud tal como está en el formulario, aunque no esté guardada, y se cierra con Escape', async () => {
+    stubUrl();
+    const calls: { method: string; url: string; body?: string }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      calls.push({ method: (init?.method ?? 'GET').toUpperCase(), url, body: init?.body as string | undefined });
+      if (url.endsWith('/api/v1/me')) return new Response(JSON.stringify(ME_FUNC), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (url.endsWith('/presupuesto/options')) return new Response(JSON.stringify(OPTIONS), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (url.endsWith('/presupuesto/requests/preview')) return new Response('%PDF-1.4', { status: 200, headers: { 'content-type': 'application/pdf' } });
+      return new Response('{}', { status: 404 });
+    });
+    renderApp(<CdpFormPage />, { path: '/presupuesto/nueva', route: '/presupuesto/nueva' });
+    fireEvent.change(await screen.findByLabelText('Nombre de la compra o actividad'), { target: { value: 'P02 Renovación licencias' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Vista previa' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Vista previa de la solicitud' });
+    expect(within(dlg).getByTitle('Vista previa de la solicitud')).toHaveAttribute('src', 'blob:vista-previa');
+    expect(within(dlg).getByRole('link', { name: 'Descargar' })).toHaveAttribute('download', 'solicitud-vista-previa.pdf');
+    const sent = calls.find((c) => c.url.endsWith('/requests/preview'))!;
+    expect(sent.method).toBe('POST');
+    expect(JSON.parse(sent.body!)).toMatchObject({ title: 'P02 Renovación licencias', program: 'P02' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:vista-previa');
+  });
+  it('si no se puede generar, lo dice y no abre el visor', async () => {
+    stubUrl();
+    mockApi({ '/api/v1/me': ME_FUNC, '/api/v1/presupuesto/options': OPTIONS, 'POST /api/v1/presupuesto/requests/preview': () => ({ status: 409, body: { message: 'No se pudo generar el documento.' } }) });
+    renderApp(<CdpFormPage />, { path: '/presupuesto/nueva', route: '/presupuesto/nueva' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Vista previa' }));
+    expect(await screen.findByText('No se pudo generar el documento.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  it('en la solicitud guardada se ve la solicitud y, ya emitido, el CDP firmado', async () => {
+    stubUrl();
+    const calls = mockApi({
+      '/api/v1/me': ME_FUNC,
+      '/api/v1/presupuesto/requests/r1': detail({
+        status: 'EMITIDA', statusLabel: 'CDP emitido',
+        cdp: { id: 'c1', number: 12, status: 'EMITIDO', statusLabel: 'Emitido', replacesId: null, voidReason: null, issuedAt: '2026-10-30T12:00:00Z', activity: 'P02', financing: 'SEP', budgetFolio: '344', projectCode: '0', subtitle: '29', item: '07', assignment: '001', glosa: 'Programas', exerciseYear: 2026, totalBudget: 1, committed: 0, actAmount: 1, finalBalance: 0, balanceSource: null, balanceDate: null, observations: null, lines: [] } as unknown as CdpDetail['cdp'],
+        signing: { cdpId: 'c1', documentSha256: 'a'.repeat(64), status: 'FIRMA_ELECTRONICA_SIMPLE', verificationCode: null, myTurn: false, signAs: null, position: null, total: 2, signers: [] },
+      }, { downloadSigned: true }),
+      '/api/v1/presupuesto/requests/r1/preview': { x: 1 },
+      '/api/v1/presupuesto/requests/r1/certificates/c1/pdf': { x: 1 },
+    });
+    renderApp(<CdpDetailPage />, at());
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver solicitud' }));
+    await screen.findByRole('dialog', { name: 'Solicitud SC-2026-0001' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver CDP firmado' }));
+    await screen.findByRole('dialog', { name: 'CDP firmado SC-2026-0001' });
+    expect(calls.some((c) => c.url.includes('/certificates/c1/pdf?which=signed'))).toBe(true);
+  });
+});

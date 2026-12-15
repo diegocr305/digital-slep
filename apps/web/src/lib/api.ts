@@ -125,7 +125,12 @@ export function postForm<T>(path: string, fields: Record<string, string | undefi
   return api<T>(path, { method: 'POST', body: form });
 }
 /** Descarga un archivo autorizado por el servidor y lo guarda con el nombre indicado. */
-export async function downloadFile(url: string, filename: string) { return downloadFrom(url, filename); }
+/** Trae un PDF (GET, o POST con JSON) para mostrarlo en pantalla. */
+export async function fetchPdf(url: string, json?: unknown): Promise<Blob> {
+  const res = await fetch(url, { method: json === undefined ? 'GET' : 'POST', headers: headersFor({ json }), body: json === undefined ? undefined : JSON.stringify(json), credentials: 'same-origin' });
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+  return new Blob([await res.blob()], { type: 'application/pdf' });
+}export async function downloadFile(url: string, filename: string) { return downloadFrom(url, filename); }
 async function downloadFrom(url: string, filename: string) {
   const res = await fetch(url, { headers: headersFor({}), credentials: 'same-origin' });
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));

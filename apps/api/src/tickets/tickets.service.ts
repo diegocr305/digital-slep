@@ -572,7 +572,7 @@ export class TicketsService {
     const supervisorOf = c.all ? null : [...c.queues].filter(([, v]) => v.role === 'SUPERVISOR').map(([k]) => k);
     if (supervisorOf && !supervisorOf.length) throw new ForbiddenException();
     const days = Math.min(365, Math.max(7, Number(q.days) || 30));
-    const where: Prisma.TicketWhereInput = { createdAt: { gte: new Date(Date.now() - days * 86_400_000) }, ...(q.queueId && (!supervisorOf || supervisorOf.includes(q.queueId)) ? { queueId: q.queueId } : supervisorOf ? { queueId: { in: supervisorOf } } : {}) };
+    const where: Prisma.TicketWhereInput = { source: { not: 'FRESHDESK' }, createdAt: { gte: new Date(Date.now() - days * 86_400_000) }, ...(q.queueId && (!supervisorOf || supervisorOf.includes(q.queueId)) ? { queueId: q.queueId } : supervisorOf ? { queueId: { in: supervisorOf } } : {}) };
     const rows = await this.prisma.ticket.findMany({ where, take: 5000, include: { category: { select: { name: true } }, queue: { select: { name: true } } } });
     const cals = new Map<string, Awaited<ReturnType<TicketSlaService['calendarFor']>>>();
     const cal = async (qid: string) => { if (!cals.has(qid)) cals.set(qid, await this.sla.calendarFor(qid)); return cals.get(qid)!; };

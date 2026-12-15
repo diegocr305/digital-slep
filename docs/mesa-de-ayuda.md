@@ -22,8 +22,7 @@ Módulos `mesa_ayuda` (solicitudes) y `mesa_ayuda_admin` (configuración), en `/
 - Informe para supervisión: totales, cumplimiento de plazos, por tipo y por agente.
 
 ## Trazabilidad para importar desde Freshdesk
-`Ticket` guarda `source`, `externalId` (único con `source`), `externalRequester` y `schoolRbd`. La importación (versión 3) creará usuarios inactivos como solicitantes y conservará fechas, conversaciones y adjuntos. El código de importación irá en `tools/` con su documentación.
-
+Ticket guarda `source`, `externalId` (único con `source`), `externalRequester` y `schoolRbd`. La importación está construida: ver `docs/freshdesk-importacion.md` (códigos `FD-<ID>`, historial, cuentas inactivas para solicitantes nuevos, fuera del informe de plazos).
 ## Auditoría
 Crear, tomar, asignar, cambiar estado o prioridad, derivar, cancelar, confirmar, reabrir, generar claves, cambios de firma y de configuración quedan en la auditoría. Las claves generadas no se registran.
 
@@ -38,7 +37,7 @@ un;nombre;correo;rbd;cargo;telefono), se **revisa** y luego se carga. También s
 - **Ingreso con correo institucional:** el dominio del correo debe estar en GOOGLE_ALLOWED_DOMAINS. Si las escuelas usan otro dominio, hay que agregarlo en el entorno del servidor. Con ClaveÚnica no hace falta.
 
 ## Versiones siguientes
-- **V3:** importación desde Freshdesk.
+- **V3:** importación desde Freshdesk (construida; falta ejecutarla con los datos reales).
 - Solicitudes visibles para todo el establecimiento (hoy cada persona ve solo las suyas).
 - Correo entrante como ticket y avisos por correo, cuando exista el buzón.
 ## Decisiones pendientes

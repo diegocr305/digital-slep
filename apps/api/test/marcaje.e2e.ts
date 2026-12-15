@@ -1,0 +1,289 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
+import { computeRunDv } from '@slep/shared';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
+import { loadEnv } from '../src/config/env';
+import { signQr } from '../src/marcaje/marcaje.rules';
+
+const run = (n: number) => `${n}-${computeRunDv(n)}`;
+const [ADMIN, GDP, EMP1, EMP2, EMP3, EMP4, ESC] = [10, 11, 12, 13, 14, 15, 16].map((i) => run(57000000 + i));
+const prisma = new PrismaClient();
+let app: INestApplication;
+let closeSetup: () => Promise<void>;
+const ID: Record<string, string> = {};
+let siteId = '';
+let deviceId = '';
+let token = '';
+const as = (r: string) => ({ 'x-dev-run': r, [CSRF_HEADER]: CSRF_VALUE });
+const http = () => request(app.getHttpServer());
+const get = (who: string, url: string) => http().get(`/api/v1${url}`).set(as(who));
+const post = (who: string, url: string, body: object = {}) => http().post(`/api/v1${url}`).set(as(who)).send(body);
+const kioskGet = (t: string | undefined, url: string) => { const r = http().get(`/api/v1/marcaje/kiosk${url}`); return t ? r.set('x-device-token', t) : r; };
+const kioskPost = (t: string | undefined, url: string, body: object) => { const r = http().post(`/api/v1/marcaje/kiosk${url}`).set(CSRF_HEADER, CSRF_VALUE); return (t ? r.set('x-device-token', t) : r).send(body); };
+const CENTER = { lat: -33.040410790736296, lng: -71.62572358824164 };
+const north = (m: number) => ({ lat: CENTER.lat + m / 111_320, lng: CENTER.lng });
+const qrToken = async () => new URL((await kioskGet(token, '/qr')).body.url).searchParams.get('t')!;
+const phone = (who: string, body: object) => post(who, '/marcaje/mark/qr', body);
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+const yesterday = () => new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+const PIN = { [EMP1]: '483920', [EMP2]: '571038', [EMP3]: '694205', [EMP4]: '735190' } as Record<string, string>;
+const setPin = (who: string) => post(who, '/marcaje/me/pin', { pin: PIN[who] });
+
+async function mk(r: string, name: string, roles: string[]) {
+  const u = await prisma.user.create({ data: { run: r, fullName: name, email: `${name.split(' ')[0].toLowerCase()}@ejemplo.invalid`, position: 'Cargo' } });
+  await prisma.userRole.createMany({ data: roles.map((role) => ({ userId: u.id, role })) });
+  ID[r] = u.id;
+}
+beforeAll(async () => {
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = mod.createNestApplication();
+  closeSetup = configureApp(app, loadEnv()).close;
+  await app.init();
+});
+afterAll(async () => {
+  await app.close();
+  await closeSetup();
+  await prisma.$disconnect();
+});
+beforeEach(async () => {
+  await prisma.$executeRawUnsafe('TRUNCATE "user_sessions","AuditEvent","AttendanceMark","AttendancePin","AttendanceDevice","AttendanceSite","UserRole","User" CASCADE');
+  await mk(ADMIN, 'Admin Plataforma', ['ADMIN_PLATAFORMA']);
+  await mk(GDP, 'Gestora Personas', ['GESTION_PERSONAS', 'FUNCIONARIO']);
+  await mk(EMP1, 'Funcionaria Uno', ['FUNCIONARIO']);
+  await mk(EMP2, 'Funcionario Dos', ['FUNCIONARIO']);
+  await mk(EMP3, 'Funcionaria Tres', ['FUNCIONARIO']);
+  await mk(EMP4, 'Funcionario Cuatro', ['FUNCIONARIO']);
+  await mk(ESC, 'Director Escuela', ['ESTABLECIMIENTO']);
+  expect((await post(GDP, '/marcaje/admin/defaults')).body).toEqual({ created: 1 });
+  siteId = (await get(GDP, '/marcaje/admin/sites')).body[0].id;
+  // Para las pruebas la salida puede ser inmediata; el intervalo mínimo se prueba aparte.
+  const s = (await get(GDP, '/marcaje/admin/sites')).body[0];
+  await post(GDP, `/marcaje/admin/sites/${siteId}`, { name: s.name, lat: s.lat, lng: s.lng, radiusM: s.radiusM, accuracyTolM: s.accuracyTolM, maxAccuracyM: s.maxAccuracyM, minIntervalMin: 0, active: true });
+  const d = await post(GDP, '/marcaje/admin/devices', { siteId, name: 'Tableta recepción' });
+  deviceId = d.body.id;
+  token = d.body.token;
+});
+
+describe('Sede, tabletas y acceso', () => {
+  it('la sede inicial es Blanco 937 con la geocerca acordada; solo administra Gestión de Personas', async () => {
+    expect((await post(GDP, '/marcaje/admin/defaults')).body).toEqual({ created: 0 });
+    const s = (await get(GDP, '/marcaje/admin/sites')).body[0];
+    expect(s).toMatchObject({ name: 'Blanco 937, Valparaíso', radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150 });
+    expect(s.lat).toBeCloseTo(CENTER.lat, 9);
+    expect(s.lng).toBeCloseTo(CENTER.lng, 9);
+    expect((await get(EMP1, '/marcaje/admin/sites')).status).toBe(403);
+    expect((await post(EMP1, '/marcaje/admin/devices', { siteId, name: 'Otra tableta' })).status).toBe(403);
+    expect((await get(ADMIN, '/marcaje/admin/summary')).status).toBe(200);
+    expect((await post(GDP, `/marcaje/admin/sites/${siteId}`, { name: 'x', lat: 200, lng: 0, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, active: true })).status).toBe(400);
+  });
+
+  it('la tableta se identifica con su código: sin código, con uno falso, desactivada o rotada no entra', async () => {
+    expect((await kioskGet(undefined, '/qr')).status).toBe(401);
+    expect((await kioskGet('falso', '/qr')).status).toBe(401);
+    const ok = await kioskGet(token, '/qr');
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ siteName: 'Blanco 937, Valparaíso', deviceName: 'Tableta recepción', rotateSeconds: 25 });
+    expect(ok.body.image).toMatch(/^data:image\/png;base64,/);
+    expect(ok.body.url).toContain('/marcar?t=v1.');
+    expect(ok.headers['cache-control']).toBe('no-store');
+    expect((await post(GDP, `/marcaje/admin/devices/${deviceId}/active`, { active: false })).status).toBe(200);
+    expect((await kioskGet(token, '/qr')).status).toBe(401);
+    await post(GDP, `/marcaje/admin/devices/${deviceId}/active`, { active: true });
+    const rotated = await post(GDP, `/marcaje/admin/devices/${deviceId}/rotate`);
+    expect((await kioskGet(token, '/qr')).status).toBe(401);
+    expect((await kioskGet(rotated.body.token, '/qr')).status).toBe(200);
+    expect((await get(GDP, '/marcaje/admin/devices')).body[0]).toMatchObject({ name: 'Tableta recepción', active: true });
+    expect(JSON.stringify((await get(GDP, '/marcaje/admin/devices')).body)).not.toContain(rotated.body.token); // el código no se vuelve a mostrar
+  });
+
+  it('el personal de establecimientos no accede al marcaje', async () => {
+    expect((await get(ESC, '/marcaje/me/today')).status).toBe(403);
+    expect((await post(ESC, '/marcaje/mark/qr', { token: 'x'.repeat(20), lat: 0, lng: 0 })).status).toBe(403);
+  });
+});
+
+describe('PIN y marcaje en la tableta', () => {
+  it('crea el PIN con su sesión y rechaza los previsibles', async () => {
+    expect((await post(EMP1, '/marcaje/me/pin', { pin: '123456' })).status).toBe(400);
+    expect((await post(EMP1, '/marcaje/me/pin', { pin: '111111' })).status).toBe(400);
+    expect((await post(EMP1, '/marcaje/me/pin', { pin: '1234' })).status).toBe(400);
+    expect((await get(EMP1, '/marcaje/me/today')).body.hasPin).toBe(false);
+    expect((await setPin(EMP1)).status).toBe(200);
+    expect((await get(EMP1, '/marcaje/me/today')).body).toMatchObject({ hasPin: true, next: 'ENTRADA', marks: [] });
+    const row = await prisma.attendancePin.findUniqueOrThrow({ where: { userId: ID[EMP1] } });
+    expect(row.pinHash).not.toContain('483920');
+  });
+
+  it('una entrada y una salida por día, en orden, con la huella encadenada', async () => {
+    await setPin(EMP1);
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: '000001', kind: 'ENTRADA' })).status).toBe(401);
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'SALIDA' })).body.code).toBe('SALIDA_SIN_ENTRADA');
+    const in1 = await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' });
+    expect(in1.status).toBe(200);
+    expect(in1.body).toMatchObject({ name: 'Funcionaria Uno', kind: 'ENTRADA' });
+    expect(in1.body.message).toMatch(/^Entrada registrada a las \d{2}:\d{2}\.$/);
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' })).body.code).toBe('YA_TIENE_ENTRADA');
+    expect((await kioskPost(token, '/mark', { run: EMP1.replace('-', ''), pin: PIN[EMP1], kind: 'SALIDA' })).status).toBe(200); // el RUN se acepta sin guion
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'SALIDA' })).body.code).toBe('YA_TIENE_SALIDA');
+    const t = (await get(EMP1, '/marcaje/me/today')).body;
+    expect(t.marks.map((m: { kind: string; channel: string }) => [m.kind, m.channel])).toEqual([['ENTRADA', 'TABLETA'], ['SALIDA', 'TABLETA']]);
+    expect(t.next).toBeNull();
+    const marks = await prisma.attendanceMark.findMany({ where: { userId: ID[EMP1] }, orderBy: { at: 'asc' } });
+    expect(marks[0].prevHash).toBeNull();
+    expect(marks[1].prevHash).toBe(marks[0].hash);
+    expect(marks[0].hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('el mensaje de error no dice si el RUN existe; el PIN se bloquea tras 5 intentos y Gestión de Personas lo restablece', async () => {
+    await setPin(EMP1);
+    const unknown = await kioskPost(token, '/mark', { run: run(57999999), pin: '483920', kind: 'ENTRADA' });
+    const wrong = await kioskPost(token, '/mark', { run: EMP1, pin: '000001', kind: 'ENTRADA' });
+    expect(unknown.status).toBe(401);
+    expect(unknown.body).toEqual(wrong.body);
+    for (let i = 0; i < 4; i++) await kioskPost(token, '/mark', { run: EMP1, pin: '000001', kind: 'ENTRADA' });
+    const locked = await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' }); // con el PIN correcto, igual bloqueado
+    expect(locked.status).toBe(429);
+    expect(locked.body.code).toBe('PIN_BLOQUEADO');
+    expect((await post(EMP1, '/marcaje/admin/../me/pin', { pin: '483920' })).status).toBeGreaterThanOrEqual(200); // la persona crea uno nuevo con su sesión
+    expect((await post(EMP2, `/marcaje/admin/users/${ID[EMP1]}/pin/reset`)).status).toBe(403);
+    expect((await post(GDP, `/marcaje/admin/users/${ID[EMP1]}/pin/reset`)).status).toBe(200);
+    expect(await prisma.attendancePin.count({ where: { userId: ID[EMP1] } })).toBe(0);
+    expect((await post(GDP, `/marcaje/admin/users/${ID[EMP1]}/pin/reset`)).status).toBe(404);
+    await setPin(EMP1);
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' })).status).toBe(200);
+  });
+
+  it('respeta el intervalo mínimo entre la entrada y la salida', async () => {
+    await post(GDP, `/marcaje/admin/sites/${siteId}`, { name: 'Blanco 937, Valparaíso', lat: CENTER.lat, lng: CENTER.lng, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 10, active: true });
+    await setPin(EMP1);
+    await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' });
+    const r = await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'SALIDA' });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('INTERVALO_MINIMO');
+  });
+});
+
+describe('Marcaje por QR desde el celular', () => {
+  it('dentro del área marca; la primera es la entrada y la siguiente, la salida', async () => {
+    const t = await qrToken();
+    const r = await phone(EMP2, { token: t, ...CENTER, accuracy: 20 });
+    expect(r.status).toBe(200);
+    expect(r.body.kind).toBe('ENTRADA');
+    const out = await phone(EMP2, { token: await qrToken(), ...north(30), accuracy: 15 });
+    expect(out.body.kind).toBe('SALIDA');
+    expect((await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 20 })).body.code).toBe('YA_TIENE_SALIDA');
+    const m = await prisma.attendanceMark.findFirstOrThrow({ where: { userId: ID[EMP2], kind: 'ENTRADA' } });
+    expect(m).toMatchObject({ channel: 'QR', geo: 'DENTRO', authMethod: 'dev-simulado', deviceId, siteId });
+    expect(m.distanceM).toBe(0);
+    expect(m.clientKey).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('fuera del área (Viña, Quillota o la carretera) no marca y deja la huella del rechazo', async () => {
+    const t = await qrToken();
+    const vina = await phone(EMP2, { token: t, lat: -33.0245, lng: -71.5518, accuracy: 15 });
+    expect(vina.status).toBe(422);
+    expect(vina.body.code).toBe('FUERA_DEL_AREA');
+    expect((await phone(EMP2, { token: t, lat: -32.8803, lng: -71.2486, accuracy: 15 })).body.code).toBe('FUERA_DEL_AREA');
+    expect((await phone(EMP2, { token: t, ...north(500), accuracy: 15 })).body.code).toBe('FUERA_DEL_AREA');
+    expect(await prisma.attendanceMark.count({ where: { userId: ID[EMP2] } })).toBe(0);
+    expect(await prisma.auditEvent.count({ where: { action: 'marcaje.rejected', actorId: ID[EMP2] } })).toBe(3);
+  });
+
+  it('el GPS impreciso se tolera hasta un límite: dentro de radio más imprecisión marca; sin precisión suficiente pide reintentar', async () => {
+    const t = await qrToken();
+    expect((await phone(EMP3, { token: t, ...north(120), accuracy: 30 })).status).toBe(200); // 100 + 30 ≥ 120
+    expect((await phone(EMP4, { token: t, ...north(160), accuracy: 10 })).body.code).toBe('FUERA_DEL_AREA');
+    const poor = await phone(EMP4, { token: t, ...CENTER, accuracy: 400 });
+    expect(poor.status).toBe(422);
+    expect(poor.body.code).toBe('PRECISION_INSUFICIENTE');
+    expect((await phone(EMP4, { token: t, ...CENTER, accuracy: null })).body.code).toBe('PRECISION_INSUFICIENTE');
+  });
+
+  it('un QR alterado, vencido o de una tableta apagada no sirve', async () => {
+    const t = await qrToken();
+    const [v, body, sig] = t.split('.');
+    expect((await phone(EMP2, { token: `${v}.${body}.${sig.slice(0, -2)}AA`, ...CENTER, accuracy: 10 })).body.code).toBe('QR_INVALIDO');
+    expect((await phone(EMP2, { token: 'cualquier-cosa-que-no-es-un-qr', ...CENTER, accuracy: 10 })).body.code).toBe('QR_INVALIDO');
+    const old = signQr(loadEnv().SESSION_SECRET, deviceId, Date.now() - 120_000);
+    expect((await phone(EMP2, { token: old, ...CENTER, accuracy: 10 })).body.code).toBe('QR_VENCIDO');
+    await post(GDP, `/marcaje/admin/devices/${deviceId}/active`, { active: false });
+    expect((await phone(EMP2, { token: t, ...CENTER, accuracy: 10 })).body.code).toBe('QR_INVALIDO');
+    expect(await prisma.attendanceMark.count()).toBe(0);
+  });
+});
+
+describe('Seguimiento, exportación y contingencia', () => {
+  it('el resumen del día muestra las marcas, quién no ha marcado y los celulares compartidos', async () => {
+    await setPin(EMP1);
+    await setPin(EMP4);
+    await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' });
+    const t = await qrToken();
+    await phone(EMP2, { token: t, ...CENTER, accuracy: 10 });
+    await phone(EMP3, { token: t, ...CENTER, accuracy: 10 }); // mismo equipo para otra persona
+    const s = (await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body;
+    expect(s.totals).toEqual({ people: 3, marks: 3 });
+    const byName = (n: string) => s.rows.find((r: { name: string }) => r.name === n);
+    expect(byName('Funcionaria Uno').entry).toMatchObject({ channel: 'TABLETA', status: 'VALIDA' });
+    expect(byName('Funcionario Dos').flags).toContain('Mismo celular que otra persona');
+    expect(byName('Funcionaria Tres').flags).toContain('Mismo celular que otra persona');
+    expect(byName('Funcionaria Uno').flags).toEqual([]);
+    expect(byName('Funcionaria Uno').run).toMatch(/^\*\*\*/); // el RUN va enmascarado
+    expect(s.withoutEntry.map((p: { name: string }) => p.name)).toEqual(['Funcionario Cuatro']); // tiene PIN y no ha marcado
+    expect((await get(EMP1, '/marcaje/admin/summary')).status).toBe(403);
+  });
+
+  it('exporta con columnas configurables y valida el período', async () => {
+    await setPin(EMP1);
+    await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' });
+    await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'SALIDA' });
+    const q = `from=${today()}&to=${today()}`;
+    const base = await get(GDP, `/marcaje/admin/export?${q}`);
+    expect(base.status).toBe(200);
+    expect(base.headers['content-type']).toContain('text/csv');
+    const lines = base.text.replace(/^\uFEFF/, '').trim().split('\r\n');
+    expect(lines[0]).toBe('RUN;Nombre;Fecha;Entrada;Salida;Minutos;Estado');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('Funcionaria Uno');
+    expect(lines[1]).toContain(';Completa');
+    expect(lines[1]).toContain(today().split('-').reverse().join('-'));
+    const custom = await get(GDP, `/marcaje/admin/export?${q}&columns=nombre,entrada,via_entrada`);
+    expect(custom.text.replace(/^\uFEFF/, '').trim().split('\r\n')).toEqual(['Nombre;Entrada;Vía de entrada', expect.stringMatching(/^Funcionaria Uno;\d{2}:\d{2};TABLETA$/)]);
+    expect((await get(GDP, `/marcaje/admin/export?${q}&columns=sueldo`)).status).toBe(400);
+    expect((await get(GDP, `/marcaje/admin/export?from=2026-01-01&to=2026-12-31`)).status).toBe(400);
+    expect((await get(GDP, '/marcaje/admin/export')).status).toBe(400);
+    expect((await get(EMP1, `/marcaje/admin/export?${q}`)).status).toBe(403);
+    expect(await prisma.auditEvent.count({ where: { action: 'marcaje.export' } })).toBe(2); // solo las exportaciones que se entregaron
+  });
+
+  it('Gestión de Personas registra una marca de contingencia con su motivo; queda identificada y no se duplica', async () => {
+    const base = { userId: ID[EMP4], kind: 'ENTRADA', date: yesterday(), time: '08:30', reason: 'Se cayó internet y la tableta no sincronizó' };
+    expect((await post(EMP1, '/marcaje/admin/manual', base)).status).toBe(403);
+    expect((await post(GDP, '/marcaje/admin/manual', { ...base, reason: 'corto' })).status).toBe(400);
+    expect((await post(GDP, '/marcaje/admin/manual', { ...base, date: '2999-01-01' })).status).toBe(400);
+    expect((await post(GDP, '/marcaje/admin/manual', { ...base, date: '2020-01-01' })).status).toBe(400);
+    expect((await post(GDP, '/marcaje/admin/manual', { ...base, time: '25:99' })).status).toBe(400);
+    expect((await post(GDP, '/marcaje/admin/manual', { ...base, kind: 'SALIDA' })).body.code).toBe('SALIDA_SIN_ENTRADA');
+    expect((await post(GDP, '/marcaje/admin/manual', base)).status).toBe(200);
+    expect((await post(GDP, '/marcaje/admin/manual', base)).body.code).toBe('YA_TIENE_ENTRADA');
+    expect((await post(GDP, '/marcaje/admin/manual', { ...base, kind: 'SALIDA', time: '17:45' })).status).toBe(200);
+    const m = await prisma.attendanceMark.findFirstOrThrow({ where: { userId: ID[EMP4], kind: 'ENTRADA' } });
+    expect(m).toMatchObject({ channel: 'MANUAL', status: 'CONTINGENCIA', authMethod: `gdp:${ID[GDP]}`, note: base.reason });
+    const s = (await get(GDP, `/marcaje/admin/summary?date=${yesterday()}`)).body;
+    expect(s.rows[0]).toMatchObject({ name: 'Funcionario Cuatro', minutes: 555, flags: ['Marca de contingencia'] });
+    expect(s.rows[0].entry.time).toBe('08:30');
+    expect(await prisma.auditEvent.count({ where: { action: 'marcaje.manual' } })).toBe(2);
+  });
+
+  it('cada persona ve sus marcas del mes', async () => {
+    await setPin(EMP1);
+    await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' });
+    const r = (await get(EMP1, `/marcaje/me/marks?month=${today().slice(0, 7)}`)).body;
+    expect(r.month).toBe(today().slice(0, 7));
+    expect(r.days).toHaveLength(1);
+    expect(r.days[0]).toMatchObject({ day: today(), entry: { kind: 'ENTRADA', channel: 'TABLETA' } });
+    expect((await get(EMP2, `/marcaje/me/marks?month=${today().slice(0, 7)}`)).body.days).toEqual([]);
+  });
+});
