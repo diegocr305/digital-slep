@@ -59,19 +59,19 @@ export function AdpIiPage() {
       {plans.data && !plans.data.length && <EmptyState title="No tiene convenios ADP II asignados">Planificación asigna quién informa y quién revisa cada convenio.</EmptyState>}
       {plans.data && !!plans.data.length && (
         <Card>
-          <div className="grid gap-3 lg:grid-cols-4">
+          <div className="grid gap-x-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
             <SelectField label="Convenio" value={planId} onChange={(e) => set({ convenio: e.target.value, anio: null, hito: null, indicador: null, ficha: null })}>
-              {plans.data.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+              {plans.data.map((p) => <option key={p.id} value={p.id}>{p.owner ?? p.title}</option>)}
             </SelectField>
             {c && (
               <>
-                <SelectField label="Año de gestión y período evaluado" value={String(c.year)} onChange={(e) => set({ anio: e.target.value, indicador: null, ficha: null })}>
-                  {c.years.map((y) => <option key={y.year} value={y.year}>Año {y.year} · {fmtDate(y.from)} al {fmtDate(y.to)}</option>)}
+                <SelectField label="Año de gestión" value={String(c.year)} onChange={(e) => set({ anio: e.target.value, indicador: null, ficha: null })}>
+                  {c.years.map((y) => <option key={y.year} value={y.year}>Año {y.year} · {y.from.slice(0, 4)}–{y.to.slice(0, 4)}</option>)}
                 </SelectField>
                 <SelectField label="Hito de revisión" value={c.hito} onChange={(e) => set({ hito: e.target.value, indicador: null, ficha: null })}>
                   {c.years.find((y) => y.year === c.year)!.hitos.map((h) => <option key={h.hito} value={h.hito}>{h.label}</option>)}
                 </SelectField>
-                <div className="text-sm"><span className="field-label block">Perfil</span><p className="mt-2 font-semibold">{profile}</p><p className="mt-1">{rexLink}</p></div>
+                <div className="field mb-4"><span className="field-label">Perfil</span><div className="field-static text-sm"><p className="font-semibold">{profile}</p><p>{rexLink}</p></div></div>
               </>
             )}
           </div>

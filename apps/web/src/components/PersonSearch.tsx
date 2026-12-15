@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { KeyboardEvent, useEffect, useId, useState } from 'react';
 import { errorMessage } from '../lib/api';
-import { Button, FormField } from './ui';
+import { Button } from './ui';
 
 export interface PersonHit { id: string; name: string; detail?: string }
 
@@ -16,9 +16,10 @@ function useDebounced<T>(value: T, ms = 250) {
  * resultados para elegir con un clic (o con ↑ ↓ y Enter). No hay un desplegable aparte que abrir.
  * - `search` pide los resultados al servidor (se espera un instante tras la última tecla para no consultar en cada letra).
  * - `selected` muestra a la persona elegida con «Cambiar». Para elegir a varias personas seguidas, usar `clearOnPick` y no pasar `selected`.
+ * - `className` va en el contenedor (por ejemplo, md:col-span-2): el buscador es un campo más de la grilla y se alinea con sus vecinos.
  * Accesibilidad: patrón «combobox» con lista (roles combobox, listbox y option) y aviso de la cantidad de resultados.
  */
-export function PersonSearch<T>({ label, hint, scope, search, toHit, onPick, selected, onClear, clearOnPick = false, minChars = 2 }: {
+export function PersonSearch<T>({ label, hint, scope, search, toHit, onPick, selected, onClear, clearOnPick = false, minChars = 2, className = '' }: {
   label: string; hint?: string;
   /** Identifica la búsqueda (para no mezclar resultados de módulos distintos). */
   scope: string;
@@ -29,11 +30,15 @@ export function PersonSearch<T>({ label, hint, scope, search, toHit, onPick, sel
   onClear?: () => void;
   clearOnPick?: boolean;
   minChars?: number;
+  className?: string;
 }) {
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const [closed, setClosed] = useState(false);
-  const listId = useId();
+  const uid = useId();
+  const inputId = `${uid}-in`;
+  const hintId = `${uid}-hint`;
+  const listId = `${uid}-list`;
   const q = useDebounced(text.trim());
   const typed = text.trim().length >= minChars;
   const found = useQuery({ queryKey: ['person-search', scope, q], queryFn: () => search(q), enabled: !selected && q.length >= minChars, retry: false, staleTime: 30_000 });
@@ -43,12 +48,14 @@ export function PersonSearch<T>({ label, hint, scope, search, toHit, onPick, sel
 
   if (selected) {
     return (
-      <div className="mb-4">
-        <span className="block text-sm font-semibold">{label}</span>
-        <p className="mt-1 flex flex-wrap items-center gap-2">
-          <span>{selected.name}{selected.detail ? <span className="text-[var(--color-muted)]"> · {selected.detail}</span> : null}</span>
-          <Button type="button" variant="secondary" onClick={() => { onClear?.(); setText(''); setClosed(false); }} aria-label={`Cambiar ${selected.name}`}>Cambiar</Button>
-        </p>
+      <div className={`field mb-4 ${className}`}>
+        <span className="field-label">{label}</span>
+        <div className="field-static">
+          <p className="flex flex-wrap items-center gap-2">
+            <span>{selected.name}{selected.detail ? <span className="text-[var(--color-muted)]"> · {selected.detail}</span> : null}</span>
+            <Button type="button" variant="secondary" onClick={() => { onClear?.(); setText(''); setClosed(false); }} aria-label={`Cambiar ${selected.name}`}>Cambiar</Button>
+          </p>
+        </div>
       </div>
     );
   }
@@ -67,18 +74,21 @@ export function PersonSearch<T>({ label, hint, scope, search, toHit, onPick, sel
   };
   const status = !open ? '' : waiting ? 'Buscando…' : found.isError ? '' : items.length ? `${items.length} resultado${items.length === 1 ? '' : 's'}. Use las flechas y Enter, o haga clic.` : 'Sin resultados.';
   return (
-    <div>
-      <FormField
-        label={label} hint={hint ?? 'Escriba el nombre o el RUN: los resultados aparecen abajo y usted elige.'} value={text} autoComplete="off"
+    <div className={`field mb-4 ${className}`}>
+      <label htmlFor={inputId} className="field-label">{label}</label>
+      <input
+        id={inputId} className="field-control" value={text} autoComplete="off" aria-describedby={hintId}
         role="combobox" aria-expanded={open && items.length > 0} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={open && items[active] ? `${listId}-${active}` : undefined}
         onChange={(e) => { setText(e.target.value); setActive(0); setClosed(false); }} onKeyDown={onKeyDown}
       />
-      <div className="-mt-2 mb-4">
+      {/* Ayuda y resultados van en la última fila del campo: crecen hacia abajo sin mover a los vecinos. */}
+      <div className="field-extra">
+        <p id={hintId} className="field-help">{hint ?? 'Escriba el nombre o el RUN: los resultados aparecen abajo y usted elige.'}</p>
         <p role="status" className="sr-only">{status}</p>
-        {open && waiting && !items.length && <p className="text-sm text-[var(--color-muted)]">Buscando…</p>}
-        {open && found.isError && <p role="alert" className="text-sm text-[var(--color-danger)]">{errorMessage(found.error)}</p>}
-        {open && !waiting && !found.isError && !items.length && <p className="text-sm text-[var(--color-muted)]">No hay personas que coincidan con «{text.trim()}».</p>}
-        <ul id={listId} role="listbox" aria-label={`Resultados para ${label.toLowerCase()}`} hidden={!(open && items.length > 0)} className="max-h-72 divide-y overflow-auto rounded border border-[var(--color-border)] bg-white shadow-sm">
+        {open && waiting && !items.length && <p className="mt-2 text-sm text-[var(--color-muted)]">Buscando…</p>}
+        {open && found.isError && <p role="alert" className="mt-2 text-sm text-[var(--color-danger)]">{errorMessage(found.error)}</p>}
+        {open && !waiting && !found.isError && !items.length && <p className="mt-2 text-sm text-[var(--color-muted)]">No hay personas que coincidan con «{text.trim()}».</p>}
+        <ul id={listId} role="listbox" aria-label={`Resultados para ${label.toLowerCase()}`} hidden={!(open && items.length > 0)} className="mt-2 max-h-72 divide-y overflow-auto rounded border border-[var(--color-border)] bg-white shadow-sm">
           {items.map((item, i) => {
             const h = toHit(item);
             return (

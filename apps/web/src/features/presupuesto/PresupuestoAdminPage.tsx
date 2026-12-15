@@ -54,14 +54,12 @@ function Signers() {
       </Card>
       <Card title="Agregar firmante">
         <form onSubmit={submit} className="grid gap-3 md:grid-cols-2" aria-label="Agregar firmante">
-          <div className="md:col-span-2">
-            <PersonSearch<Person>
+          <PersonSearch<Person> className="md:col-span-2"
               label="Persona (nombre o correo)" hint="Escriba al menos 2 letras: los resultados aparecen abajo y usted elige. Solo aparecen personas activas."
               scope="presupuesto-admin" search={(q) => api<Person[]>(`/presupuesto/admin/people?query=${encodeURIComponent(q)}`)}
               toHit={(p) => ({ id: p.id, name: p.name, detail: [p.position, p.unit].filter(Boolean).join(' · ') || undefined })}
               onPick={setPerson} selected={person ? { name: person.name, detail: person.unit ?? undefined } : null} onClear={() => setPerson(null)}
             />
-          </div>
           <SelectField label="Firma de" value={f.slot} onChange={(e) => setF({ ...f, slot: e.target.value })}>
             <option value="PRESUPUESTO">Presupuesto</option><option value="SUBDIRECCION">Subdirección de Planificación y Control de Gestión</option>
           </SelectField>

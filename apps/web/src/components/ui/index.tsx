@@ -42,7 +42,7 @@ export const FormField = forwardRef<HTMLInputElement, { label: string; descripti
   function FormField({ label, description, error, hint, ...input }, ref) {
     const id = useId();
     return (
-      <div className="mb-4">
+      <div className="field mb-4">
         <label htmlFor={id} className={`field-label ${error ? 'text-[var(--color-danger)]' : ''}`}>{label}</label>
         {description && <p className="field-desc">{description}</p>}
         <input ref={ref} id={id} aria-invalid={!!error} aria-describedby={describedBy(id, error, hint)} {...input} className="field-control" />
@@ -56,7 +56,7 @@ export const SelectField = forwardRef<HTMLSelectElement, { label: string; descri
   function SelectField({ label, description, error, hint, children, ...select }, ref) {
     const id = useId();
     return (
-      <div className="mb-4">
+      <div className="field mb-4">
         <label htmlFor={id} className={`field-label ${error ? 'text-[var(--color-danger)]' : ''}`}>{label}</label>
         {description && <p className="field-desc">{description}</p>}
         <div className="relative">
@@ -73,7 +73,7 @@ export const TextAreaField = forwardRef<HTMLTextAreaElement, { label: string; de
   function TextAreaField({ label, description, error, hint, ...ta }, ref) {
     const id = useId();
     return (
-      <div className="mb-4">
+      <div className="field mb-4">
         <label htmlFor={id} className={`field-label ${error ? 'text-[var(--color-danger)]' : ''}`}>{label}</label>
         {description && <p className="field-desc">{description}</p>}
         <textarea ref={ref} id={id} rows={3} aria-invalid={!!error} aria-describedby={describedBy(id, error, hint)} {...ta} className="field-control" />

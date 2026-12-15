@@ -265,3 +265,21 @@ html.contraste {
 .rte-content blockquote { margin: 0 0 0.6rem; padding-left: 1rem; border-left: 4px solid var(--color-border); color: var(--color-muted); font-style: italic; }
 .rte-content hr { border: 0; border-top: 1px solid var(--color-border); margin: 1rem 0; }
 .rte-content u { text-decoration: underline; }
+
+/*
+ * Filas de campos alineadas.
+ * Cuando varios campos comparten una grilla (filtros, formularios en columnas), la etiqueta, el control y el texto de ayuda de cada
+ * uno ocupan las mismas filas que los de sus vecinos (subgrid). Así una etiqueta de dos líneas, una descripción o una ayuda en un
+ * solo campo no empuja a los demás: todos los controles quedan al mismo nivel. Va fuera de las capas para que gane sobre «gap-*».
+ * Lo que no es un campo (botones, textos, tarjetas) ocupa las mismas cuatro filas y mantiene su alineación propia (self-end, etc.).
+ */
+.grid:has(> .field) { row-gap: 0; }
+.grid:has(> .field) > * { grid-row: span 4; }
+.grid:has(> .field) > .field { display: grid; grid-template-rows: subgrid; row-gap: 0; }
+.field > .field-label, .field > .field-desc { align-self: end; }
+.field > .field-label { grid-row: 1; }
+.field > .field-desc { grid-row: 2; }
+.field > .field-control, .field > div:has(> .field-control), .field > .field-static { grid-row: 3; }
+.field > .field-help, .field > .field-extra { grid-row: 4; }
+/* Dato de solo lectura dentro de una fila de campos (por ejemplo, «Perfil»): se alinea con los controles. */
+.field-static { min-height: 48px; display: flex; flex-direction: column; justify-content: center; }

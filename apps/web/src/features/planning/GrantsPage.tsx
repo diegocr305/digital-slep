@@ -20,14 +20,14 @@ const ROLE: Record<string, string> = { administrador: 'Administrador/a', coordin
 
 function PersonPicker({ value, onChange }: { value: Person | null; onChange: (p: Person | null) => void }) {
   return (
-    <div className="md:col-span-2">
-      <PersonSearch<Person>
+    <>
+      <PersonSearch<Person> className="md:col-span-2"
         label="Persona (nombre, RUN o correo)" hint="Escriba al menos 2 letras: los resultados aparecen abajo y usted elige. Solo aparecen personas activas en la plataforma."
         scope="planning" search={(q) => api<Person[]>(`/planning/people?query=${encodeURIComponent(q)}`)}
         toHit={(p) => ({ id: p.id, name: p.name, detail: [p.position, p.unit, p.run].filter(Boolean).join(' · ') || undefined })}
         onPick={onChange} selected={value ? { name: value.name, detail: value.unit ?? undefined } : null} onClear={() => onChange(null)}
       />
-    </div>
+    </>
   );
 }
 

@@ -33,7 +33,7 @@ describe('ADP II: carátula', () => {
     open();
     expect(await screen.findByText('Directivo informante')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ver resolución (REX 123)' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Año de gestión y período evaluado')).toHaveDisplayValue('Año 1 · 01-03-2026 al 28-02-2027');
+    expect(screen.getByLabelText('Año de gestión')).toHaveDisplayValue('Año 1 · 2026–2027');
     expect(screen.getByLabelText('Hito de revisión')).toHaveDisplayValue('Revisión a 6 meses');
     const table = await screen.findByRole('table', { name: 'Indicadores del hito seleccionado' });
     expect(within(table).getAllByRole('button', { name: 'Ficha del indicador' })).toHaveLength(2);
