@@ -44,6 +44,11 @@ export function AdpIiPage() {
     },
     onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
   });
+  const reopen = useMutation({
+    mutationFn: () => api(`${BASE}/plans/${planId}/reopen`, { method: 'POST', json: { year: cover.data!.year, hito: cover.data!.hito } }),
+    onSuccess: () => { setMsg({ tone: 'success', text: 'Entrega reabierta: vuelve a «En preparación» y lo cargado se conserva.' }); qc.invalidateQueries({ queryKey: ['adp2'] }); },
+    onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
+  });
   const c = cover.data;
   const profile = !c ? '' : c.can.admin ? 'Administración de Planificación' : c.can.review ? 'Revisión de Planificación' : 'Directivo informante';
   const rexLink = !c?.rex ? <span className="text-[var(--color-muted)]">Sin resolución registrada</span>
@@ -81,6 +86,12 @@ export function AdpIiPage() {
       {cover.isError && <Alert tone="danger">{errorMessage(cover.error)}</Alert>}
       {c && (
         <div className="mt-4">
+          {c.simulation && c.can.admin && (
+            <Alert tone="warning" title="Ambiente de pruebas: modo simulación">
+              Como administración puede cargar antecedentes como si fuera el directivo, enviar la entrega y revisarla, para probar el proceso completo. En producción solo carga el directivo titular.
+              {c.can.reopen && <div className="mt-2"><Button type="button" variant="secondary" disabled={reopen.isPending} onClick={() => { setMsg(null); if (window.confirm('¿Reabrir esta entrega para seguir probando? Vuelve a «En preparación» y lo cargado se conserva.')) reopen.mutate(); }}>Reabrir entrega para seguir probando</Button></div>}
+            </Alert>
+          )}
           <Alert tone={c.delivery.status === 'DEVUELTA' ? 'warning' : c.delivery.status === 'REVISADA' ? 'success' : 'info'} title={`Estado de la entrega: ${c.delivery.statusLabel}`}>
             {c.delivery.status === 'DEVUELTA' && observations.length > 0 ? `Planificación dejó ${observations.length} observación(es). Revise cada indicador, corrija y vuelva a enviar.` : c.delivery.status === 'BORRADOR' ? 'Guarde los antecedentes de cada indicador y luego envíe la entrega a revisión.' : c.delivery.status === 'ENVIADA' ? 'La entrega está en revisión de Planificación. No se puede modificar mientras tanto.' : 'La revisión de esta entrega finalizó.'}
           </Alert>

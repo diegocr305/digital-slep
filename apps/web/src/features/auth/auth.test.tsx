@@ -13,10 +13,18 @@ describe('Botón oficial ClaveÚnica', () => {
     expect(link).toHaveAttribute('href', '/auth/claveunica/login');
     expect(link).not.toHaveAttribute('target');
     expect(link.className).toContain('btn-cu');
-    expect(link.className).toContain('btn-color-estandar');
     expect(link).toHaveTextContent('Iniciar sesión');
-    expect(link.querySelector('.cl-claveunica')).toHaveAttribute('aria-hidden', 'true');
+    // Marcado oficial de la guía (V 2.1, sección 06): ícono y texto en <span> ocultos a lectores de pantalla; sin estilos en línea ni clases ajenas.
+    expect(link.className.split(/\s+/).sort()).toEqual(['btn-cu', 'btn-m', 'rounded-middle']);
+    expect(link).not.toHaveAttribute('style');
+    const spans = Array.from(link.children);
+    expect(spans.map((e) => e.tagName)).toEqual(['SPAN', 'SPAN']);
+    expect(spans[0]).toHaveClass('cl-claveunica');
+    expect(spans[0]).toBeEmptyDOMElement();
+    expect(spans[1]).toHaveClass('texto');
+    expect(spans.every((e) => e.getAttribute('aria-hidden') === 'true')).toBe(true);
   });
+
 
   it('con otros métodos: texto "ClaveÚnica" y aria-label "Continuar con ClaveÚnica" (lineamientos p. 2)', () => {
     render(<ClaveUnicaButton only={false} />);

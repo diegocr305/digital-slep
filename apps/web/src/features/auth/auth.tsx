@@ -48,16 +48,16 @@ const NOTICES: Record<string, string> = {
 };
 
 /**
- * Botón OFICIAL de ClaveÚnica (estilos cu.css sin modificar, ícono cu-blanco.svg). Lineamientos Botón ClaveÚnica, p. 2:
+ * Botón OFICIAL de ClaveÚnica (V 2.1 de la guía de Gobierno Digital, 23-11-2026): estilos cu.css sin modificar y marcado de la sección 06. Sin estilos en línea.
  * - ClaveÚnica es el único método: texto "Iniciar sesión", aria-label "Iniciar sesión con ClaveÚnica".
  * - Hay más métodos de ingreso: texto "ClaveÚnica", aria-label "Continuar con ClaveÚnica".
  * Enlace de navegación a pantalla completa: sin iframe ni popup (requisito de certificación).
  */
 export function ClaveUnicaButton({ only = true, returnTo }: { only?: boolean; returnTo?: string }) {
   return (
-    <a className="btn-cu btn-m btn-color-estandar rounded-middle" href={withReturn('/auth/claveunica/login', returnTo)} aria-label={only ? 'Iniciar sesión con ClaveÚnica' : 'Continuar con ClaveÚnica'}>
+    <a className="btn-cu btn-m rounded-middle" href={withReturn('/auth/claveunica/login', returnTo)} aria-label={only ? 'Iniciar sesión con ClaveÚnica' : 'Continuar con ClaveÚnica'}>
       <span className="cl-claveunica" aria-hidden="true"></span>
-      <span className="text" aria-hidden="true">{only ? 'Iniciar sesión' : 'ClaveÚnica'}</span>
+      <span className="texto" aria-hidden="true">{only ? 'Iniciar sesión' : 'ClaveÚnica'}</span>
     </a>
   );
 }

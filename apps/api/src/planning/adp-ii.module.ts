@@ -16,6 +16,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser, CurrentUser } from '../auth/auth';
 import { MAX_EVIDENCE, safeName, sniffEvidence } from '../common/evidence';
 import { parse } from '../common/zod';
+import { loadEnv } from '../config/env';
 import { Notice, NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
@@ -28,6 +29,8 @@ export const HITOS = ['6M', 'ANUAL'] as const;
 export const HITO_LABEL: Record<string, string> = { '6M': 'Revisión a 6 meses', ANUAL: 'Evaluación anual' };
 export const STATUS_LABEL: Record<string, string> = { BORRADOR: 'En preparación', ENVIADA: 'Enviada a Planificación', DEVUELTA: 'Devuelta para corregir', REVISADA: 'Revisión finalizada' };
 const EDITABLE = ['BORRADOR', 'DEVUELTA'];
+/** Simulación de pruebas: solo en el ambiente de QA la administración puede cargar como si fuera el directivo y reabrir entregas. Nunca en producción. */
+export const simulation = () => loadEnv().DEPLOYMENT_ENV === 'qa';
 const d = (v: Prisma.Decimal | null | undefined) => (v == null ? null : Number(v));
 const iso = (x: Date) => x.toISOString().slice(0, 10);
 const ymd = (s: string) => new Date(`${s}T00:00:00Z`);
@@ -82,7 +85,7 @@ export class AdpIiService {
     const { roles } = await this.access.rolesOn(u, 'ADP_II', code);
     const admin = roles.has('administrador');
     /** Reportar y cargar antecedentes lo hace solo quien tiene el acceso «Reporta» (el directivo titular del convenio): ni la administración lo hace por él. */
-    return { view: roles.size > 0, report: roles.has('reporta'), review: admin || roles.has('revisa'), admin };
+    return { view: roles.size > 0, report: roles.has('reporta') || (admin && simulation()), review: admin || roles.has('revisa'), admin };
   }
   private async load(u: AuthUser, planId: string) {
     const plan = await this.prisma.monitoringPlan.findFirst({ where: { id: planId, instrument: 'ADP_II' }, include: { indicators: { orderBy: { position: 'asc' } } } });
@@ -178,7 +181,7 @@ export class AdpIiService {
       years, year, hito, hitoLabel: HITO_LABEL[hito], period: years.find((y) => y.year === year)!.hitos.find((h) => h.hito === hito)!,
       delivery: delivery ? { id: delivery.id, status: delivery.status, statusLabel: STATUS_LABEL[delivery.status], sentCount: delivery.sentCount, submittedAt: delivery.submittedAt?.toISOString() ?? null, reviewedAt: delivery.reviewedAt?.toISOString() ?? null } : { id: null, status: 'BORRADOR', statusLabel: STATUS_LABEL.BORRADOR, sentCount: 0, submittedAt: null, reviewedAt: null },
       items, events: events.map((e) => ({ id: e.id, at: e.at.toISOString(), actor: e.actorName, kind: e.kind, note: e.note, indicatorId: e.indicatorId })),
-      can: { report: items.some((i) => i.canReport), review: items.some((i) => i.canReview), admin: isAdmin },
+      can: { report: items.some((i) => i.canReport), review: items.some((i) => i.canReview), admin: isAdmin, reopen: isAdmin && simulation() && !!delivery && delivery.status !== 'BORRADOR' }, simulation: simulation(),
       editable: !delivery || EDITABLE.includes(delivery.status),
     };
   }
@@ -330,7 +333,20 @@ export class AdpIiService {
     for (const id of (await this.reviewers(plan.code)).filter((x) => x !== u.id)) this.notify.toUser(id, 'adp2_entrega_enviada', () => this.notice('Entrega de ADP II por revisar', `${plan.title}: ${HITO_LABEL[b.hito]} del año ${b.year}, enviada por ${u.fullName}.`, planId, b.year, b.hito));
     return { status: 'ENVIADA', incomplete };
   }
-  async review(u: AuthUser, planId: string, raw: unknown) {
+  /** Solo en QA: devuelve una entrega enviada o revisada a «En preparación» para poder cargar y probar otra vez. Conserva todo lo cargado y deja el acto en el historial. */
+  async reopen(u: AuthUser, planId: string, raw: unknown) {
+    await this.access.requireAdmin(u);
+    if (!simulation()) throw new ForbiddenException('Reabrir una entrega solo está disponible en el ambiente de pruebas');
+    const b = parse(sendBody, raw);
+    const delivery = await this.deliveryFor(planId, b.year, b.hito, false);
+    if (!delivery || delivery.status === 'BORRADOR') throw new ConflictException('La entrega ya está en preparación');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.adpDelivery.update({ where: { id: delivery.id }, data: { status: 'BORRADOR', reviewedAt: null, reviewedById: null } });
+      await tx.adpEvent.create({ data: { deliveryId: delivery.id, actorId: u.id, actorName: u.fullName, kind: 'REABIERTA', note: `Reabierta para pruebas (estaba «${STATUS_LABEL[delivery.status]}»)` } });
+      await this.audit.record({ actorId: u.id, action: 'adp2.delivery.reopen', entity: 'AdpDelivery', entityId: delivery.id, diff: { year: b.year, hito: b.hito, from: delivery.status } }, tx);
+    });
+    return { status: 'BORRADOR' };
+  }  async review(u: AuthUser, planId: string, raw: unknown) {
     const b = parse(reviewBody, raw);
     const { plan, visible, ab, isAdmin } = await this.load(u, planId);
     if (!isAdmin && !visible.some((i) => ab.get(i.id)!.review)) throw new ForbiddenException('No le corresponde revisar este convenio');
@@ -435,6 +451,7 @@ export class AdpIiController {
   @Post('plans/:id/indicators/:ind/files') @HttpCode(200) @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
   upload(@Param('id', ParseUUIDPipe) id: string, @Param('ind', ParseUUIDPipe) ind: string, @CurrentUser() u: AuthUser, @Body() b: unknown, @UploadedFile() f: Express.Multer.File | undefined) { return this.svc.uploadFile(u, id, ind, b, f); }
   @Get('files/:fileId') async file(@Param('fileId', ParseUUIDPipe) fileId: string, @CurrentUser() u: AuthUser, @Res() res: Response) { AdpIiController.pdf(res, await this.svc.download(u, fileId)); }
+  @Post('plans/:id/reopen') @HttpCode(200) reopen(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.reopen(u, id, b); }
   @Post('plans/:id/send') @HttpCode(200) send(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.send(u, id, b); }
   @Post('plans/:id/review') @HttpCode(200) review(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.review(u, id, b); }
 }

@@ -290,3 +290,36 @@ describe('Matriz de monitoreo (Excel de Planificación)', () => {
     expect(inds[2].metas).toEqual([0.8, 0.9, 1]);
   });
 });
+
+describe('Simulación de pruebas (solo en QA)', () => {
+  const asQa = async (fn: () => Promise<void>) => {
+    const prev = process.env.DEPLOYMENT_ENV;
+    process.env.DEPLOYMENT_ENV = 'qa';
+    try { await fn(); } finally { if (prev === undefined) delete process.env.DEPLOYMENT_ENV; else process.env.DEPLOYMENT_ENV = prev; }
+  };
+  const save = (who: string) => post(who, `/plans/${planId}/indicators/${ind1}/entry`, { year: 1, hito: '6M', numerator: '4', denominator: '5' });
+  it('fuera de QA la administración no carga como directivo ni reabre entregas', async () => {
+    expect((await save(ADMIN)).status).toBe(403);
+    expect((await post(ADMIN, `/plans/${planId}/reopen`, { year: 1, hito: '6M' })).status).toBe(403);
+    expect((await get(ADMIN, `/plans/${planId}?year=1&hito=6M`)).body).toMatchObject({ simulation: false, can: { report: false, reopen: false } });
+  });
+  it('en QA la administración carga como directivo, envía, finaliza y reabre para volver a probar', async () => {
+    await asQa(async () => {
+      expect((await get(ADMIN, `/plans/${planId}?year=1&hito=6M`)).body).toMatchObject({ simulation: true, can: { report: true, reopen: false } });
+      expect((await save(ADMIN)).status).toBe(200);
+      expect((await post(ADMIN, `/plans/${planId}/send`, { year: 1, hito: '6M' })).status).toBe(200);
+      expect((await save(ADMIN)).status).toBe(409); // enviada: bloqueada, como en producción
+      expect((await post(ADMIN, `/plans/${planId}/review`, { year: 1, hito: '6M', action: 'FINALIZAR' })).status).toBe(200);
+      const done = (await get(ADMIN, `/plans/${planId}?year=1&hito=6M`)).body;
+      expect(done).toMatchObject({ delivery: { status: 'REVISADA' }, can: { reopen: true } });
+      expect((await post(INFORMA, `/plans/${planId}/reopen`, { year: 1, hito: '6M' })).status).toBe(403); // solo la administración
+      expect((await post(ADMIN, `/plans/${planId}/reopen`, { year: 1, hito: '6M' })).body).toMatchObject({ status: 'BORRADOR' });
+      const open = (await get(ADMIN, `/plans/${planId}?year=1&hito=6M`)).body;
+      expect(open.delivery.status).toBe('BORRADOR');
+      expect(open.events.map((e: { kind: string }) => e.kind)).toContain('REABIERTA');
+      expect((await post(ADMIN, `/plans/${planId}/reopen`, { year: 1, hito: '6M' })).status).toBe(409); // ya está en preparación
+      expect((await save(ADMIN)).status).toBe(200); // lo cargado se conservó y se puede volver a cargar
+      expect((await entry(ADMIN, ind1)).numerator).toBe(4);
+    });
+  });
+});

@@ -9,7 +9,7 @@ export interface Cover {
   id: string; code: string; title: string; owner: string | null; cargo: string | null; status: string; periodFrom: string; periodTo: string;
   rex: { number: string; date: string | null; hasFile: boolean } | null; years: YearInfo[]; year: number; hito: '6M' | 'ANUAL'; hitoLabel: string; period: YearInfo['hitos'][number];
   delivery: { id: string | null; status: string; statusLabel: string; sentCount: number; submittedAt: string | null; reviewedAt: string | null };
-  items: CoverItem[]; events: EventRow[]; can: { report: boolean; review: boolean; admin: boolean }; editable: boolean;
+  items: CoverItem[]; events: EventRow[]; can: { report: boolean; review: boolean; admin: boolean; reopen: boolean }; simulation: boolean; editable: boolean;
 }
 export interface FileRow { id: string; name: string; filename: string; size: number; version: number; current: boolean; by: string | null; at: string }
 export interface Entry {
@@ -21,7 +21,7 @@ export interface Sheet {
   code: string; name: string; objective: string | null; formula: string | null; unit: string | null; weight: number | null; responsibleUnit: string | null; notes: string | null; warning: string | null; correction: { formula: string; status: string | null; sent: string | null } | null; selectedYear: number | null;
   goals: { year: number; goal: number | string | null; criterion: string | null; media: string[] }[];
 }
-export const EVENT_LABEL: Record<string, string> = { GUARDADA: 'Antecedentes guardados', ARCHIVO: 'Archivo cargado', ENVIADA: 'Entrega enviada', OBSERVACION: 'Observación', DEVUELTA: 'Devuelta para corregir', REVISADA: 'Revisión finalizada' };
+export const EVENT_LABEL: Record<string, string> = { GUARDADA: 'Antecedentes guardados', ARCHIVO: 'Archivo cargado', ENVIADA: 'Entrega enviada', OBSERVACION: 'Observación', DEVUELTA: 'Devuelta para corregir', REVISADA: 'Revisión finalizada', REABIERTA: 'Reabierta para pruebas' };
 export const fmtDate = (iso: string | null) => (iso ? iso.slice(0, 10).split('-').reverse().join('-') : '—');
 export const fmtDateTime = (iso: string) => new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' });
 export const fmtSize = (n: number) => (n > 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);

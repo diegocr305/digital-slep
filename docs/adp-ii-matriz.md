@@ -7,7 +7,7 @@ Planificación (Claudia Oyarzún) respondió las consultas de la etapa D y entre
 |---|---|---|
 | Medios de verificación | Están en la matriz, por indicador y por año de gestión. | Se cargan desde la matriz (sección 3). |
 | Versión del convenio | Rige el **convenio firmado y formalizado por resolución exenta** (REX 04510/2026). Las correcciones remitidas el 01-12-2026 se mantienen **identificadas** mientras no se formalicen. | Se evalúa el firmado. La corrección queda como antecedente: aviso en la ficha del indicador con la fórmula corregida y las fechas propuestas. |
-| Responsables | El **directivo titular** es el único habilitado para reportar y cargar (contraparte). Planificación hace la **revisión técnica**. La **jefatura evaluadora** hace la evaluación. | Solo el acceso «Reporta» carga antecedentes: **la administración ya no puede cargar en su nombre**. «Revisa» es Planificación. La evaluación de la jefatura queda para la etapa D. |
+| Responsables | El **directivo titular** es el único habilitado para reportar y cargar (contraparte). Planificación hace la **revisión técnica**. La **jefatura evaluadora** hace la evaluación. | Solo el acceso «Reporta» carga antecedentes: **la administración ya no puede cargar en su nombre en producción** (en QA sí, ver sección 6). «Revisa» es Planificación. La evaluación de la jefatura queda para la etapa D. |
 | Reglas de cumplimiento | El Excel trae fórmulas, metas anuales, ponderaciones y notas técnicas. Hay que **parametrizar** las reglas de cumplimiento y el resultado final ponderado. | Núcleo de cálculo parametrizable (sección 4). La regla por defecto es **provisoria**. |
 | Indicadores cualitativos | No hay. Todos se reportan con numerador y denominador, según su nota técnica. | Se cierra el punto: no se construye respuesta cualitativa. |
 
@@ -46,3 +46,10 @@ Aún no hay pantalla para configurar la regla ni se usa en las pestañas «Propu
 5. **Las matrices de los demás convenios ADP II.** Esta trae solo uno.
 6. **Formalización de la corrección**: cuando salga la resolución, se carga el convenio corregido y se actualizan fechas y la fórmula de I5.
 Con 1 a 4 se construye la etapa D: propuesta de calificación calculada, evaluación de la jefatura, vista previa, y firma del Director Ejecutivo (firma electrónica simple con constancia).
+
+## 6. Modo simulación en el ambiente de pruebas (QA)
+Para que Planificación pueda probar el proceso completo sin depender del directivo, **solo en QA** (`DEPLOYMENT_ENV=qa`):
+- La **administración de Planificación puede cargar antecedentes y enviar la entrega** como si fuera el directivo (en producción solo el acceso «Reporta»).
+- Aparece el aviso «Ambiente de pruebas: modo simulación» y el botón **«Reabrir entrega para seguir probando»**. Devuelve una entrega enviada, devuelta o revisada a «En preparación»: **conserva todo lo cargado**, deja el acto en el historial («Reabierta para pruebas») y en la auditoría. Se puede repetir cuantas veces haga falta.
+- No hay un bloqueo por fecha: cualquier año de gestión e hito admite carga. Lo que cierra una entrega es haberla enviado a revisión o haber finalizado la revisión; por eso el botón de reabrir.
+En producción nada de esto existe: el servidor lo rechaza aunque se intente llamar directamente.

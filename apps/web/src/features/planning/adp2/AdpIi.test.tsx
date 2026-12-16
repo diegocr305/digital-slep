@@ -189,3 +189,27 @@ describe('ADP II: matriz de monitoreo', () => {
     expect(screen.getByRole('button', { name: 'Aplicar cambios' })).toBeDisabled();
   });
 });
+
+describe('ADP II: modo simulación en QA', () => {
+  it('la administración ve el aviso y puede reabrir una entrega revisada para seguir probando', async () => {
+    const calls = mockApi({
+      '/api/v1/me': ME, [`${BASE}/plans`]: [{ id: 'p1', title: 'x' }],
+      [`${BASE}/plans/p1`]: cover({ simulation: true, editable: false, delivery: { id: 'd1', status: 'REVISADA', statusLabel: 'Revisión finalizada', sentCount: 1, submittedAt: '2026-12-01T12:00:00Z', reviewedAt: '2026-12-02T12:00:00Z' }, can: { report: true, review: true, admin: true, reopen: true } }),
+      [`POST ${BASE}/plans/p1/reopen`]: () => ({ body: { status: 'BORRADOR' } }),
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    open();
+    expect(await screen.findByText('Ambiente de pruebas: modo simulación')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reabrir entrega para seguir probando' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/reopen'))).toBe(true));
+    expect(body(calls.find((c) => c.method === 'POST' && c.url.endsWith('/reopen'))!)).toMatchObject({ year: 1, hito: '6M' });
+    expect(await screen.findByText(/Entrega reabierta/)).toBeInTheDocument();
+  });
+  it('en producción no aparece el aviso ni el botón', async () => {
+    mockApi({ '/api/v1/me': ME, [`${BASE}/plans`]: [{ id: 'p1', title: 'x' }], [`${BASE}/plans/p1`]: cover({ simulation: false, can: { report: false, review: true, admin: true, reopen: false } }) });
+    open();
+    expect(await screen.findByText(/Estado de la entrega/)).toBeInTheDocument();
+    expect(screen.queryByText('Ambiente de pruebas: modo simulación')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reabrir entrega para seguir probando' })).not.toBeInTheDocument();
+  });
+});

@@ -354,7 +354,11 @@ export function AppHeader({ userName, userRole, onLogout, onMenu, notifications 
               <Icon name="bell" size={22} />
               {notifications > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e53935] px-1 text-xs font-bold text-white">{notifications > 99 ? '99+' : notifications}</span>}
             </Link>
-            <button onClick={onLogout} aria-label="Cerrar sesión" title="Cerrar sesión" className={roundBtn}><Icon name="logout" size={22} /></button>
+            {/* Salida claramente identificada: ícono y texto visible «Cerrar sesión» (en pantallas angostas queda el ícono, con su nombre accesible). */}
+            <button type="button" onClick={onLogout} aria-label="Cerrar sesión" title="Cerrar sesión" className="inline-flex h-10 min-w-10 items-center justify-center gap-2 rounded-full bg-[#1e5bb8] px-2.5 text-white hover:bg-[#2a6fd6] md:px-4">
+              <Icon name="logout" size={22} />
+              <span className="hidden text-sm font-bold md:inline">Cerrar sesión</span>
+            </button>
           </>
         )}
       </div>
