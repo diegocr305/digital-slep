@@ -249,3 +249,9 @@ Desde la raíz del repositorio, en PowerShell (en el equipo de desarrollo):
 - Publica solo desde `main`. Se detiene si GitHub tiene commits que no tienes, o si hay `.env`, llaves, la carpeta `sources` o textos que parecen claves.
 - El despliegue en el servidor es `sudo git -C /opt/slep-digital/app pull --ff-only` y `sudo bash /opt/slep-digital/app/infra/scripts/deploy.sh qa` (o `prod`). Primero QA, después producción.
 - Si prefieres hacerlo a mano: `git add -A`, `git -c user.name="Diego Cabrera" -c user.email=diego.cabrera@slepvalparaiso.cl commit -m "mensaje"`, `git push origin main`, y en el servidor los dos comandos de arriba.
+
+## Incidente 16-12-2026: pantallas sin actualizar y error 500 en producción
+**Síntoma.** Después de desplegar, QA y producción seguían mostrando las pantallas anteriores (por ejemplo, el botón ClaveÚnica V 2.0). En el despliegue a producción el chequeo de salud recibió 500 en `/login`, el script hizo rollback y producción quedó sin pantallas (500) aunque la API respondía.
+**Causa.** nginx monta `/opt/slep-digital/www/prod` y `/www/qa` como volumen (bind mount). `deploy.sh` reemplazaba la carpeta con `mv`: el montaje sigue apuntando a la carpeta original (ya renombrada), así que nginx no ve la versión nueva; cuando el rollback borra esa carpeta, nginx queda sin archivos y responde 500.
+**Arreglo.** `publish_spa` y el rollback ahora reemplazan el **contenido** de la carpeta en su lugar (`replace_dir_contents`), sin cambiar la carpeta montada. Probado con un bind mount real: nginx ve la versión nueva al desplegar y la anterior tras el rollback.
+**Si vuelve a pasar** (pantallas viejas o 500 en `/login` con `/api/v1/health` en «ok»): `sudo docker compose -f /opt/slep-digital/app/infra/compose/docker-compose.yml restart web` hace que nginx vuelva a montar las carpetas actuales.

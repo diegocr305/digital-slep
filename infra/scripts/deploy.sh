@@ -45,9 +45,19 @@ publish_spa() {
   docker cp "$tmp:/usr/share/nginx/html" "$BASE/www/$e.new"
   docker rm "$tmp" >/dev/null
   chmod -R a+rX "$BASE/www/$e.new"
+  # nginx monta $BASE/www/<ambiente> como volumen: la carpeta no se reemplaza (un «mv» deja a nginx apuntando a la carpeta vieja,
+  # o a nada si se borra) sino su CONTENIDO, en el mismo lugar. La versión anterior queda en <ambiente>.prev para el rollback.
   rm -rf "$BASE/www/$e.prev"
-  [[ -d "$BASE/www/$e" ]] && mv "$BASE/www/$e" "$BASE/www/$e.prev"
-  mv "$BASE/www/$e.new" "$BASE/www/$e"
+  install -d -m 0755 "$BASE/www/$e" "$BASE/www/$e.prev"
+  cp -a "$BASE/www/$e/." "$BASE/www/$e.prev/"
+  replace_dir_contents "$BASE/www/$e.new" "$BASE/www/$e"
+  rm -rf "$BASE/www/$e.new"
+}
+# Deja <destino> con exactamente el contenido de <origen>, sin cambiar la carpeta <destino> (montada por nginx).
+replace_dir_contents() {
+  local src=$1 dst=$2
+  find "$dst" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+  cp -a "$src/." "$dst/"
 }
 spa_ready() { [[ -s "$BASE/www/$1/index.html" ]]; }
 
@@ -140,7 +150,7 @@ if [[ $ok -ne 1 ]]; then
     if [[ -n "${PREV[$e]}" ]]; then
       echo "== [$e] Rollback a ${PREV[$e]} (las migraciones NO se revierten; son compatibles hacia adelante)"
       RELEASE="${PREV[$e]}" "${COMPOSE[@]}" up -d --no-build --no-deps "api-$e"
-      if [[ -d "$BASE/www/$e.prev" ]]; then rm -rf "$BASE/www/$e"; mv "$BASE/www/$e.prev" "$BASE/www/$e"; fi
+      if [[ -s "$BASE/www/$e.prev/index.html" ]]; then replace_dir_contents "$BASE/www/$e.prev" "$BASE/www/$e"; fi
     fi
   done
   fail "despliegue fallido"
