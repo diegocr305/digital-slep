@@ -26,3 +26,14 @@ export const fmtDate = (iso: string | null) => (iso ? iso.slice(0, 10).split('-'
 export const fmtDateTime = (iso: string) => new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' });
 export const fmtSize = (n: number) => (n > 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
 export const fmtNum = (n: number | null) => (n == null ? '—' : n.toLocaleString('es-CL', { maximumFractionDigits: 2 }));
+export interface CalificacionRow {
+  id: string; code: string; name: string; weight: number | null; goal: number | null; goalText: string | null; result: number | null;
+  achievement: number | null; compliance: number | null; assumptionInformed: boolean; note: string | null;
+}
+export interface Pendiente { id: string; titulo: string; detalle: string }
+/** Propuesta de calificación provisoria (solo ambiente de pruebas). */
+export interface Calificacion {
+  year: number; hito: '6M' | 'ANUAL'; hitoLabel: string; annual: boolean; delivery: { status: string; statusLabel: string };
+  provisional: boolean; ruleConfigured: boolean; rule: { method: 'PROPORCIONAL' | 'TODO_O_NADA' | 'TRAMOS'; cap: number; decimals: number }; partialAccess: boolean;
+  rows: CalificacionRow[]; final: number | null; complete: boolean; missing: string[]; weightsOk: boolean; totalWeight: number; pendientes: Pendiente[];
+}

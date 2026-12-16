@@ -4,13 +4,14 @@ import { useSearchParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, PageTitle, SelectField } from '../../../components/ui';
 import { api, downloadFile, errorMessage } from '../../../lib/api';
 import { AdpAdmin } from './AdpAdmin';
+import { AdpCalificacion } from './AdpCalificacion';
 import { AdpEntryForm } from './AdpEntryForm';
 import { AdpReview } from './AdpReview';
 import { AdpSheet } from './AdpSheet';
 import { Convenio, Cover, CoverItem, fmtDate } from './types';
 
 const BASE = '/planning/adp-ii';
-type Tab = 'cargar' | 'revision' | 'admin';
+type Tab = 'cargar' | 'revision' | 'admin' | 'propuesta' | 'preliminar';
 
 /** ADP II: carátula del convenio con año de gestión e hito, y las pestañas del proceso de cada entrega. */
 export function AdpIiPage() {
@@ -54,7 +55,12 @@ export function AdpIiPage() {
   const rexLink = !c?.rex ? <span className="text-[var(--color-muted)]">Sin resolución registrada</span>
     : c.rex.hasFile ? <button type="button" className="underline" onClick={() => downloadFile(`/api/v1/planning/adp-ii/plans/${c.id}/rex`, `REX-${c.rex!.number}.pdf`).catch((e) => setMsg({ tone: 'danger', text: errorMessage(e) }))}>Ver resolución (REX {c.rex.number})</button>
       : <span title="Planificación aún no sube el PDF">REX {c.rex.number} (sin archivo)</span>;
-  const tabs: { id: Tab; label: string }[] = [{ id: 'cargar', label: 'Cargar antecedentes' }, { id: 'revision', label: 'Revisión de Planificación' }, ...(c?.can.admin ? [{ id: 'admin' as Tab, label: 'Documentos y medios' }] : [])];
+  /** Propuesta y vista preliminar: versión de prueba solo en QA y solo para quien administra o revisa. En producción siguen desactivadas. */
+  const trial = !!c && c.simulation && (c.can.admin || c.can.review);
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'cargar', label: 'Cargar antecedentes' }, { id: 'revision', label: 'Revisión de Planificación' }, ...(c?.can.admin ? [{ id: 'admin' as Tab, label: 'Documentos y medios' }] : []),
+    ...(trial ? [{ id: 'propuesta' as Tab, label: 'Propuesta de calificación' }, { id: 'preliminar' as Tab, label: 'Vista preliminar de la calificación' }] : []),
+  ];
   const observations = c?.delivery.status === 'DEVUELTA' ? c.events.filter((e) => e.kind === 'OBSERVACION') : [];
   return (
     <>
@@ -98,7 +104,7 @@ export function AdpIiPage() {
           {msg && <Alert tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Alert>}
           <div role="tablist" aria-label="Proceso de la entrega" className="mb-3 flex flex-wrap gap-2">
             {tabs.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`btn ${tab === t.id ? 'btn-primary' : 'btn-secondary'}`} onClick={() => set({ tab: t.id === 'cargar' ? null : t.id, indicador: null, ficha: null })}>{t.label}</button>)}
-            {['Propuesta de calificación', 'Vista preliminar de la calificación'].map((l) => <button key={l} type="button" role="tab" aria-selected={false} aria-disabled="true" title="Se habilita cuando Planificación defina las reglas de cumplimiento" className="btn btn-secondary opacity-60" onClick={(e) => e.preventDefault()}>{l}</button>)}
+            {!trial && ['Propuesta de calificación', 'Vista preliminar de la calificación'].map((l) => <button key={l} type="button" role="tab" aria-selected={false} aria-disabled="true" title="Se habilita cuando Planificación defina las reglas de cumplimiento" className="btn btn-secondary opacity-60" onClick={(e) => e.preventDefault()}>{l}</button>)}
           </div>
           {ficha && <div className="mb-4"><AdpSheet planId={c.id} indicatorId={ficha} year={c.year} onClose={() => set({ ficha: null })} /></div>}
           {tab === 'cargar' && indicador && <AdpEntryForm planId={c.id} indicatorId={indicador} year={c.year} hito={c.hito} rexLink={rexLink} onSheet={() => set({ ficha: indicador })} onBack={() => set({ indicador: null, ficha: null })} onChanged={refresh} />}
@@ -120,6 +126,7 @@ export function AdpIiPage() {
           )}
           {tab === 'revision' && <AdpReview cover={c} onChanged={refresh} />}
           {tab === 'admin' && c.can.admin && <AdpAdmin cover={c} onChanged={refresh} />}
+          {trial && (tab === 'propuesta' || tab === 'preliminar') && <AdpCalificacion cover={c} mode={tab} />}
         </div>
       )}
     </>

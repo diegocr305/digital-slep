@@ -22,6 +22,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { computeResult } from './etl/catalogo-etl';
 import { PlanningAccess } from './planning-access';
+import { PENDIENTES_PLANIFICACION, calificacionDe, ruleOf } from './adp-calificacion';
 import { applyMatriz } from './adp-matriz';
 import { MatrizFormatError, parseMatrizXlsx } from './adp-matriz-xlsx';
 
@@ -183,6 +184,36 @@ export class AdpIiService {
       items, events: events.map((e) => ({ id: e.id, at: e.at.toISOString(), actor: e.actorName, kind: e.kind, note: e.note, indicatorId: e.indicatorId })),
       can: { report: items.some((i) => i.canReport), review: items.some((i) => i.canReview), admin: isAdmin, reopen: isAdmin && simulation() && !!delivery && delivery.status !== 'BORRADOR' }, simulation: simulation(),
       editable: !delivery || EDITABLE.includes(delivery.status),
+    };
+  }
+
+  /**
+   * Propuesta de calificación PROVISORIA, solo en el ambiente de pruebas (QA) y para quien revisa o administra. Calcula con la regla
+   * del convenio (o la provisoria) lo que el directivo informó en la entrega, sin guardar nada. En producción no existe: responde 404.
+   * Falta la evaluación de la jefatura, la aceptación de supuestos y la firma (ver PENDIENTES_PLANIFICACION).
+   */
+  async calificacion(u: AuthUser, planId: string, rawYear?: string, rawHito?: string) {
+    if (!simulation()) throw new NotFoundException();
+    const { plan, visible, ab, isAdmin } = await this.load(u, planId);
+    if (!isAdmin && !visible.some((i) => ab.get(i.id)!.review)) throw new ForbiddenException('No le corresponde revisar este convenio');
+    const t = parse(target, { year: rawYear, hito: rawHito });
+    if (t.year > yearsOf(iso(plan.periodFrom), iso(plan.periodTo)).length) throw new BadRequestException('Año de gestión inválido');
+    const delivery = await this.deliveryFor(planId, t.year, t.hito, false);
+    const entries = delivery ? await this.prisma.adpEntry.findMany({ where: { deliveryId: delivery.id } }) : [];
+    const { rule, configured } = ruleOf(plan.meta);
+    const calc = calificacionDe(visible.map((i) => {
+      const x = (i.extra ?? {}) as { metasPorAnio?: unknown[]; criteriosPorAnio?: string[] };
+      const e = entries.find((en) => en.indicatorId === i.id);
+      return { id: i.id, code: i.code, name: i.name, weight: d(i.weight), goalRaw: x.metasPorAnio?.[t.year - 1] ?? null, criterion: x.criteriosPorAnio?.[t.year - 1] ?? null, saved: !!e, result: d(e?.result), assumptionInformed: !!e?.assumptionApplies };
+    }), rule);
+    const status = delivery?.status ?? 'BORRADOR';
+    return {
+      year: t.year, hito: t.hito, hitoLabel: HITO_LABEL[t.hito], annual: t.hito === 'ANUAL',
+      delivery: { status, statusLabel: STATUS_LABEL[status] },
+      provisional: true, ruleConfigured: configured, rule: { method: rule.method, cap: rule.cap, decimals: rule.decimals },
+      partialAccess: visible.length < plan.indicators.length,
+      rows: calc.rows, final: calc.final, complete: calc.complete, missing: calc.missing, weightsOk: calc.weightsOk, totalWeight: calc.totalWeight,
+      pendientes: PENDIENTES_PLANIFICACION,
     };
   }
 
@@ -439,6 +470,7 @@ export class AdpIiController {
   }
   @Get('plans') plans(@CurrentUser() u: AuthUser) { return this.svc.convenios(u); }
   @Get('plans/:id') cover(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('year') year?: string, @Query('hito') hito?: string) { return this.svc.cover(u, id, year, hito); }
+  @Get('plans/:id/calificacion') calificacion(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('year') year?: string, @Query('hito') hito?: string) { return this.svc.calificacion(u, id, year, hito); }
   @Post('matriz') @HttpCode(200) @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
   matriz(@CurrentUser() u: AuthUser, @Body() b: { apply?: string }, @UploadedFile() f: Express.Multer.File | undefined) { return this.svc.importMatriz(u, b?.apply === 'true', f); }  @Get('plans/:id/media') media(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.media(u, id); }
   @Post('plans/:id/media') @HttpCode(200) setMedia(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setMedia(u, id, b); }

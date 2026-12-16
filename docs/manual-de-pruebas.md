@@ -38,7 +38,7 @@ Para quienes prueban la plataforma en el ambiente de pruebas (QA). Cada guion di
 5. Marque «¿Aplica supuesto?» en «Sí», guarde y cargue el informe. En «No», esos controles se ocultan.
 6. «Guardar antecedentes» y «Volver a indicadores»; luego «Enviar entrega a revisión». La entrega ya no debe poder modificarse.
 7. Como revisor: pestaña «Revisión de Planificación». Observe un indicador, «Devolver para corregir» y verifique que el directivo vea la observación y pueda corregir y reenviar. Después «Finalizar la revisión».
-8. Las pestañas «Propuesta de calificación» y «Vista preliminar» aparecen desactivadas a propósito: dependen de las reglas de cumplimiento que Planificación debe definir.
+8. **«Propuesta de calificación» y «Vista preliminar de la calificación» (versión de prueba, solo en QA).** Las ve activas quien administra o revisa Planificación. Calculan **sin guardar nada** lo que el directivo informó, con una regla **provisoria** (proporcional a la meta, tope 100 %, ponderada). Revise que: (a) el cumplimiento y el resultado final calzan con lo cargado; (b) un indicador sin antecedentes deja el resultado **parcial** y lo nombra; (c) en el hito de seis meses avisa que el cálculo es solo referencial (la calificación se prepara en el hito anual); (d) cada pestaña termina con el recuadro «Qué falta de Planificación para ajustar esta etapa». No incluyen evaluación de la jefatura, aceptación de supuestos ni firma. En producción siguen desactivadas.
 
 **Otros instrumentos**
 - **FH, PAL, PEL y CDC:** abra el instrumento, elija el corte, registre un monitoreo con respaldo y revíselo con otra persona (validar u observar).
@@ -137,7 +137,7 @@ Una fila por hallazgo, en una planilla compartida:
 
 - ClaveÚnica está en certificación: en QA se ingresa de otra forma.
 - Los correos no se envían todavía (falta el buzón institucional): los avisos aparecen en la plataforma.
-- ADP II: propuesta de calificación y vista preliminar.
+- ADP II: propuesta de calificación y vista preliminar **definitivas**, con evaluación de la jefatura, aceptación de supuestos y firma del Director Ejecutivo (en QA existe una versión provisoria de cálculo).
 - Solicitudes: adjuntos en el formulario, verificación pública de la carta y exportar el expediente completo en PDF.
 - Presupuesto: numeración definitiva del CDP y etapas posteriores a la emisión.
 - PMG y CGE: esperan sus matrices.

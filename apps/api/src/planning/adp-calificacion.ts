@@ -64,3 +64,52 @@ export function weightedFinal(items: WeightedItem[], decimals = DEFAULT_RULE.dec
   const final = totalWeight > 0 ? Math.round((sum / totalWeight) * factor) / factor : null;
   return { final, complete: missing.length === 0 && weightsOk, missing, weightsOk, totalWeight };
 }
+/** Meta numérica del año: acepta 80, «80», «80 %» o «80,5». Cualquier otro texto no es una meta calculable. */
+export function parseGoal(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== 'string') return null;
+  const m = raw.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*%?$/);
+  return m ? Number(m[1].replace(',', '.')) : null;
+}
+
+export interface CalificacionInput {
+  id: string; code: string; name: string; weight: number | null;
+  /** Meta del año tal como está en el convenio (número o texto) y su criterio («Igual o mayor»). */
+  goalRaw: unknown; criterion: string | null;
+  saved: boolean; result: number | null; assumptionInformed: boolean;
+}
+export interface CalificacionRow {
+  id: string; code: string; name: string; weight: number | null; goal: number | null; goalText: string | null; result: number | null;
+  achievement: number | null; compliance: number | null; assumptionInformed: boolean; note: string | null;
+}
+/**
+ * Propuesta de calificación PROVISORIA (solo ambiente de pruebas): aplica la regla de cumplimiento a lo informado en la entrega.
+ * El supuesto informado por el directivo NO se da por cumplido: falta el acto en que la jefatura lo acepta, que todavía no existe.
+ */
+export function calificacionDe(items: CalificacionInput[], rule: ComplianceRule = DEFAULT_RULE) {
+  const rows: CalificacionRow[] = items.map((i) => {
+    const goal = parseGoal(i.goalRaw);
+    const compliance = complianceOf(i.result, goal, rule);
+    const notes: string[] = [];
+    if (!i.saved) notes.push('Sin antecedentes cargados');
+    else if (i.result == null) notes.push('Sin resultado: falta el numerador y el denominador');
+    else if (goal == null) notes.push('La meta no es un número: no se puede calcular');
+    if (i.assumptionInformed) notes.push('Supuesto informado: falta que la jefatura lo acepte, por ahora no se da por cumplido');
+    return {
+      id: i.id, code: i.code, name: i.name, weight: i.weight, goal,
+      goalText: i.goalRaw != null && i.goalRaw !== '' ? `${i.goalRaw} %${i.criterion ? ` (${i.criterion})` : ''}` : null,
+      result: i.result, achievement: achievement(i.result, goal), compliance, assumptionInformed: i.assumptionInformed, note: notes.length ? notes.join('. ') : null,
+    };
+  });
+  return { rows, ...weightedFinal(rows.map((r) => ({ code: r.code, weight: r.weight, compliance: r.compliance })), rule.decimals) };
+}
+
+/** Lo que falta que defina Planificación para pasar de la versión de prueba a la calificación definitiva (docs/adp-ii-matriz.md, sección 5). */
+export const PENDIENTES_PLANIFICACION = [
+  { id: 'regla', titulo: 'Confirmar la regla de cumplimiento', detalle: 'Hoy se usa una regla provisoria: cumplimiento proporcional a la meta, con tope de 100 %, y resultado final ponderado. Planificación debe confirmarla o indicar la correcta, incluidos los tramos si los hay.' },
+  { id: 'jefatura', titulo: 'Indicar quién es la jefatura evaluadora de cada convenio', detalle: '¿Es el Director Ejecutivo, que además firma la calificación? Eso define quién ve la propuesta y qué hace cada actor.' },
+  { id: 'condiciones', titulo: 'Definir cómo se evalúan las condiciones adicionales y los supuestos', detalle: 'La razón numerador/denominador no acredita por sí sola condiciones como «80 % de indicadores operativos». Falta saber cómo las evalúa la jefatura y cómo acepta un supuesto informado, que hoy no se da por cumplido.' },
+  { id: 'fechas-hitos', titulo: 'Informar las fechas oficiales de cada hito', detalle: 'Corte a seis meses y evaluación anual. Sin ellas las fechas de esta pantalla son calculadas, no oficiales.' },
+  { id: 'matrices', titulo: 'Entregar las matrices de los demás convenios ADP II', detalle: 'La matriz cargada trae un solo convenio; los otros no pueden calcularse con ponderaciones y metas oficiales hasta recibirlas.' },
+  { id: 'convenio', titulo: 'Formalizar la corrección del convenio', detalle: 'Rige el convenio firmado (REX 04510/2026). La corrección del 01-12-2026, con otras fechas y la fórmula de I5, sigue pendiente de formalizar.' },
+] as const;

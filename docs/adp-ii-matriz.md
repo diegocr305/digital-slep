@@ -36,7 +36,7 @@ El cálculo está en `apps/api/src/planning/adp-calificacion.ts` y se guarda por
 - **Método** (configurable): `PROPORCIONAL` (cumplimiento = logro, con tope de 100 %), `TODO_O_NADA` (100 si alcanza la meta, 0 si no) o `TRAMOS` (tabla «logro desde X % → cumplimiento Y %»).
 - **Supuesto aceptado** por la jefatura: el indicador se da por cumplido (el convenio dice «se aceptará como cumplida»).
 - **Resultado final** = Σ (ponderación × cumplimiento) / Σ ponderaciones. Un indicador sin informar deja el resultado **parcial** y se nombra cuál falta. Avisa si las ponderaciones no suman 100.
-Aún no hay pantalla para configurar la regla ni se usa en las pestañas «Propuesta de calificación» y «Vista preliminar» (siguen desactivadas): eso es la etapa D.
+Aún no hay pantalla para configurar la regla. Solo en QA, las pestañas «Propuesta de calificación» y «Vista preliminar» usan este cálculo en una versión de prueba (sección 7); en producción siguen desactivadas hasta la etapa D.
 
 ## 5. Qué sigue abierto
 1. **Confirmar la regla provisoria** (proporcional con tope de 100 %, ponderada) o indicar la correcta, incluidos los tramos si los hay.
@@ -53,3 +53,11 @@ Para que Planificación pueda probar el proceso completo sin depender del direct
 - Aparece el aviso «Ambiente de pruebas: modo simulación» y el botón **«Reabrir entrega para seguir probando»**. Devuelve una entrega enviada, devuelta o revisada a «En preparación»: **conserva todo lo cargado**, deja el acto en el historial («Reabierta para pruebas») y en la auditoría. Se puede repetir cuantas veces haga falta.
 - No hay un bloqueo por fecha: cualquier año de gestión e hito admite carga. Lo que cierra una entrega es haberla enviado a revisión o haber finalizado la revisión; por eso el botón de reabrir.
 En producción nada de esto existe: el servidor lo rechaza aunque se intente llamar directamente.
+
+## 7. Versión de prueba de la propuesta y la vista preliminar (solo QA)
+Para que Planificación vea números concretos antes de cerrar las definiciones, en QA (DEPLOYMENT_ENV=qa) las dos pestañas se activan para quien administra o revisa Planificación. **No guarda nada** y **no existe en producción** (el servidor responde 404).
+- **Qué hace:** toma lo que el directivo informó en la entrega (numerador y denominador), lo compara con la meta del año y aplica la regla (la configurada en el convenio o, si no hay, la provisoria). Muestra el cumplimiento por indicador y el resultado final ponderado; si falta algún indicador, el resultado queda **parcial** y se nombra cuál. Servicio: GET /api/v1/planning/adp-ii/plans/:id/calificacion?year=&hito=; cálculo en calificacionDe (pps/api/src/planning/adp-calificacion.ts).
+- **Hito de seis meses:** el cálculo se muestra solo como referencia; la calificación se prepara en el hito anual.
+- **Supuestos:** un supuesto informado por el directivo **no se da por cumplido** hasta que exista el acto en que la jefatura lo acepta (no está construido).
+- **Qué falta de Planificación:** ambas pestañas terminan con el recuadro «Qué falta de Planificación para ajustar esta etapa»; la lista vive en PENDIENTES_PLANIFICACION y repite los puntos 1 a 4 de la sección 5, las matrices de los demás convenios y la formalización de la corrección.
+- **Qué sigue sin existir (etapa D):** evaluación de la jefatura, aceptación de supuestos, guardar la propuesta, firma electrónica simple del Director Ejecutivo y pantalla para configurar la regla.

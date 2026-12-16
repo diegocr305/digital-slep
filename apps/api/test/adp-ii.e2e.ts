@@ -323,3 +323,33 @@ describe('Simulación de pruebas (solo en QA)', () => {
     });
   });
 });
+describe('Propuesta de calificación provisoria (solo en QA)', () => {
+  const asQa = async (fn: () => Promise<void>) => {
+    const prev = process.env.DEPLOYMENT_ENV;
+    process.env.DEPLOYMENT_ENV = 'qa';
+    try { await fn(); } finally { if (prev === undefined) delete process.env.DEPLOYMENT_ENV; else process.env.DEPLOYMENT_ENV = prev; }
+  };
+  const q = (hito = '6M', year = 1) => `/plans/${planId}/calificacion?year=${year}&hito=${hito}`;
+  it('fuera de QA no existe: ni la administración la ve', async () => {
+    expect((await get(ADMIN, q())).status).toBe(404);
+  });
+  it('en QA la administración y quien revisa la ven; quien solo informa o no tiene acceso, no', async () => {
+    await asQa(async () => {
+      expect((await get(ADMIN, q())).status).toBe(200);
+      expect((await get(REVISA, q())).status).toBe(200);
+      expect((await get(INFORMA, q())).status).toBe(403);
+      expect((await get(OTRO, q())).status).toBe(404);
+      expect((await get(ADMIN, q('6M', 9))).status).toBe(400);
+    });
+  });
+  it('calcula con la regla provisoria lo que se informó, deja el resultado parcial y lista lo que falta de Planificación', async () => {
+    await asQa(async () => {
+      expect((await post(ADMIN, `/plans/${planId}/indicators/${ind1}/entry`, { year: 1, hito: '6M', numerator: '4', denominator: '5' })).status).toBe(200);
+      const r = (await get(ADMIN, q())).body;
+      expect(r).toMatchObject({ provisional: true, ruleConfigured: false, annual: false, hitoLabel: 'Revisión a 6 meses', final: 60, complete: false, missing: ['I-2'], weightsOk: true, rule: { method: 'PROPORCIONAL', cap: 100 } });
+      expect(r.rows.find((x: { code: string }) => x.code === 'I-1')).toMatchObject({ goal: 80, goalText: '80 % (Igual o mayor)', result: 80, achievement: 100, compliance: 100, note: null });
+      expect(r.rows.find((x: { code: string }) => x.code === 'I-2')).toMatchObject({ compliance: null, note: 'Sin antecedentes cargados' });
+      expect(r.pendientes.map((p: { id: string }) => p.id)).toEqual(expect.arrayContaining(['regla', 'jefatura', 'condiciones', 'fechas-hitos']));
+    });
+  });
+});
