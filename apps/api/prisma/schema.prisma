@@ -28,6 +28,7 @@ model User {
   /// Cargos asignados en la plataforma (por ejemplo, encargado de presupuesto). La carga de Gestión de Personas no los pisa.
   localPositions   String[]         @default([])
   attendancePin    AttendancePin?   @relation("AttendancePinUser")
+  attendancePhones AttendancePhone[] @relation("AttendancePhoneUser")
   attendanceMarks  AttendanceMark[] @relation("AttendanceMarkUser")
   serviceRequests  ServiceRequest[] @relation("ServiceRequestRequester")
   gender           String?
@@ -1680,6 +1681,21 @@ model AttendanceDevice {
   marks      AttendanceMark[]
 }
 /// PIN de 6 dígitos para marcar en la tableta. Se guarda con hash; se crea con la sesión de la persona (identidad verificada).
+/// Celular de confianza para marcar con QR. La app guarda una clave aleatoria en el equipo; aquí solo su huella (SHA-256).
+/// Si la persona marca desde un celular distinto, la marca queda OBSERVADA para revisión de Gestión de Personas (no se bloquea).
+model AttendancePhone {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  keyHash    String
+  /// Nombre que elige la persona (por ejemplo «Mi Samsung»).
+  name       String
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  user       User      @relation("AttendancePhoneUser", fields: [userId], references: [id])
+  @@unique([userId, keyHash])
+  @@index([keyHash])
+}
 model AttendancePin {
   id          String    @id @default(uuid()) @db.Uuid
   userId      String    @unique @db.Uuid

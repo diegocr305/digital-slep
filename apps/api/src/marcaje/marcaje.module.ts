@@ -19,7 +19,7 @@ import { loadEnv } from '../config/env';
 import { maskRun } from '../documents/signature-common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
-  Kind, PIN_LOCK_MINUTES, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, formatDeviceCode, hashDeviceToken, hashPin, markHash, newDeviceToken, normalizeDeviceCode, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
+  Kind, PIN_LOCK_MINUTES, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, formatDeviceCode, hashDeviceToken, hashPhoneKey, hashPin, MAX_PHONES, markHash, newDeviceToken, normalizeDeviceCode, phoneDecision, PHONE_KEY_RE, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
 } from './marcaje.rules';
 
 /** Sede inicial: Blanco 937, Valparaíso. La administración puede ajustar el punto central y los radios. */
@@ -35,7 +35,9 @@ const fail = (status: number, code: string, message?: string, extra: object = {}
 
 const pinBody = z.object({ pin: z.string() });
 const kioskMark = z.object({ run: z.string().trim().min(3).max(14), pin: z.string().regex(/^\d{6}$/, 'El PIN son 6 dígitos'), kind: kindEnum });
-const qrMark = z.object({ token: z.string().min(10).max(600), kind: kindEnum.optional(), lat: z.number(), lng: z.number(), accuracy: z.number().nullable().optional() });
+const qrMark = z.object({ token: z.string().min(10).max(600), kind: kindEnum.optional(), lat: z.number(), lng: z.number(), accuracy: z.number().nullable().optional(), phoneKey: z.string().max(80).optional() });
+const phoneBody = z.object({ key: z.string().regex(PHONE_KEY_RE, 'Clave de celular no válida'), name: z.string().trim().min(2, 'Escriba un nombre para este celular').max(40) });
+const phoneDay = (d: Date) => d.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
 const siteBody = z.object({
   name: z.string().trim().min(3).max(120), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radiusM: z.number().int().min(20).max(1000), accuracyTolM: z.number().int().min(0).max(200),
   maxAccuracyM: z.number().int().min(20).max(1000), minIntervalMin: z.number().int().min(0).max(240), active: z.boolean(),
@@ -148,8 +150,70 @@ export class MarcajeService {
     const today = await this.prisma.attendanceMark.findMany({ where: { userId: u.id, day: dateOnly(santiagoDay(new Date())) }, select: { kind: true, at: true } });
     const kind = b.kind ?? nextKind(today);
     if (!kind) throw fail(409, 'YA_TIENE_SALIDA');
-    const m = await this.register({ userId: u.id, kind, channel: 'QR', deviceId: device.id, siteId: device.siteId, authMethod: this.authLabel(u), geo: 'DENTRO', distanceM: geo.distanceM, accuracyM: geo.accuracyM, clientKey: clientKey(ctx.ip, ctx.userAgent), minIntervalMin: device.site.minIntervalMin });
-    return { kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.` };
+    // Celular de confianza: no bloquea; si no coincide, la marca queda observada y se le avisa a la persona.
+    const key = b.phoneKey && PHONE_KEY_RE.test(b.phoneKey) ? b.phoneKey : null;
+    const keyHash = key ? hashPhoneKey(key) : null;
+    const mine = await this.prisma.attendancePhone.findMany({ where: { userId: u.id, active: true }, select: { id: true, keyHash: true } });
+    const usedByOthers = !!keyHash && (await this.prisma.attendancePhone.count({ where: { keyHash, active: true, userId: { not: u.id } } })) > 0;
+    const phone = phoneDecision({ hasKey: !!keyHash, mineActive: mine.length, matchesMine: !!keyHash && mine.some((x) => x.keyHash === keyHash), usedByOthers });
+    const m = await this.register({
+      userId: u.id, kind, channel: 'QR', deviceId: device.id, siteId: device.siteId, authMethod: this.authLabel(u), geo: 'DENTRO', distanceM: geo.distanceM, accuracyM: geo.accuracyM,
+      clientKey: clientKey(ctx.ip, ctx.userAgent), minIntervalMin: device.site.minIntervalMin, ...(phone.observed ? { status: 'OBSERVADA', note: `Observada: ${phone.observed}` } : {}),
+    });
+    // El primer celular con que marca la persona queda registrado como su celular (se puede renombrar o quitar en «Marcar asistencia»).
+    let registered = false;
+    if (phone.check === 'PRIMERO' && keyHash) {
+      const p = await this.prisma.attendancePhone.upsert({ where: { userId_keyHash: { userId: u.id, keyHash } }, update: { active: true, lastUsedAt: m.at }, create: { userId: u.id, keyHash, name: `Celular registrado el ${phoneDay(m.at)}`, lastUsedAt: m.at } });
+      await this.audit.record({ actorId: u.id, action: 'marcaje.phone.register', entity: 'AttendancePhone', entityId: p.id, diff: { automatic: true } });
+      registered = true;
+    } else if (phone.check === 'COINCIDE' && keyHash) {
+      await this.prisma.attendancePhone.updateMany({ where: { userId: u.id, keyHash }, data: { lastUsedAt: m.at } });
+    }
+    const label = `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.`;
+    return {
+      kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: label, phoneRegistered: registered,
+      observation: phone.observed ? `Su marca quedó observada: ${phone.observed}. Gestión de Personas la revisará. Si cambió de celular, regístrelo en «Marcar asistencia».` : null,
+    };
+  }
+  // ---------- Celulares de confianza ----------
+  private phoneView(p: { id: string; name: string; createdAt: Date; lastUsedAt: Date | null; keyHash: string }, currentHash: string | null) {
+    return { id: p.id, name: p.name, createdAt: p.createdAt.toISOString(), lastUsedAt: p.lastUsedAt?.toISOString() ?? null, current: !!currentHash && p.keyHash === currentHash };
+  }
+  async myPhones(u: AuthUser, key?: string) {
+    const currentHash = key && PHONE_KEY_RE.test(key) ? hashPhoneKey(key) : null;
+    const rows = await this.prisma.attendancePhone.findMany({ where: { userId: u.id, active: true }, orderBy: { createdAt: 'asc' } });
+    return { phones: rows.map((p) => this.phoneView(p, currentHash)), max: MAX_PHONES, currentRegistered: rows.some((p) => p.keyHash === currentHash) };
+  }
+  /** Registra (o renombra) este celular. Hasta MAX_PHONES activos; cada alta queda en la auditoría. */
+  async registerPhone(u: AuthUser, raw: unknown) {
+    const b = parse(phoneBody, raw);
+    const keyHash = hashPhoneKey(b.key);
+    const existing = await this.prisma.attendancePhone.findUnique({ where: { userId_keyHash: { userId: u.id, keyHash } } });
+    if (!existing?.active) {
+      const count = await this.prisma.attendancePhone.count({ where: { userId: u.id, active: true } });
+      if (count >= MAX_PHONES) throw fail(409, 'MAXIMO_CELULARES', `Ya tiene ${MAX_PHONES} celulares registrados. Quite uno para registrar este.`);
+    }
+    const p = await this.prisma.attendancePhone.upsert({ where: { userId_keyHash: { userId: u.id, keyHash } }, update: { name: b.name, active: true }, create: { userId: u.id, keyHash, name: b.name } });
+    await this.audit.record({ actorId: u.id, action: existing?.active ? 'marcaje.phone.rename' : 'marcaje.phone.register', entity: 'AttendancePhone', entityId: p.id, diff: { name: b.name } });
+    return this.myPhones(u, b.key);
+  }
+  async removeMyPhone(u: AuthUser, id: string, key?: string) {
+    const p = await this.prisma.attendancePhone.findFirst({ where: { id, userId: u.id, active: true } });
+    if (!p) throw new NotFoundException();
+    await this.prisma.attendancePhone.update({ where: { id }, data: { active: false } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.phone.remove', entity: 'AttendancePhone', entityId: id });
+    return this.myPhones(u, key);
+  }
+  async userPhones(userId: string) {
+    const rows = await this.prisma.attendancePhone.findMany({ where: { userId, active: true }, orderBy: { createdAt: 'asc' } });
+    return rows.map((p) => this.phoneView(p, null));
+  }
+  async removePhone(u: AuthUser, id: string) {
+    const p = await this.prisma.attendancePhone.findFirst({ where: { id, active: true } });
+    if (!p) throw new NotFoundException();
+    await this.prisma.attendancePhone.update({ where: { id }, data: { active: false } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.phone.remove', entity: 'AttendancePhone', entityId: id, diff: { by: 'gestion_personas', userId: p.userId } });
+    return this.userPhones(p.userId);
   }
   async today(u: AuthUser) {
     const day = santiagoDay(new Date());
@@ -244,7 +308,7 @@ export class MarcajeService {
       const r = rows.get(m.userId) ?? { userId: m.userId, name: m.user.fullName, run: maskRun(m.user.run), minutes: null, flags: [] };
       if (m.kind === 'ENTRADA') r.entry = this.markView(m); else r.exit = this.markView(m);
       if (m.status === 'CONTINGENCIA') r.flags.push('Marca de contingencia');
-      if (m.status === 'OBSERVADA') r.flags.push('Marca observada');
+      if (m.status === 'OBSERVADA') r.flags.push(m.note ? `Marca observada (${m.note.replace(/^Observada: /, '')})` : 'Marca observada');
       if (m.clientKey && shared.has(m.clientKey)) r.flags.push('Mismo celular que otra persona');
       rows.set(m.userId, r);
     }
@@ -324,6 +388,9 @@ export class MarcajeController {
   @Get('me/today') today(@CurrentUser() u: AuthUser) { return this.svc.today(u); }
   @Get('me/marks') marks(@CurrentUser() u: AuthUser, @Query('month') month?: string) { return this.svc.myMarks(u, month); }
   @Post('me/pin') @HttpCode(200) pin(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setPin(u, b); }
+  @Get('me/phones') phones(@CurrentUser() u: AuthUser, @Headers('x-phone-key') key?: string) { return this.svc.myPhones(u, key); }
+  @Post('me/phones') @HttpCode(200) addPhone(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.registerPhone(u, b); }
+  @Post('me/phones/:id/remove') @HttpCode(200) removePhone(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Headers('x-phone-key') key?: string) { return this.svc.removeMyPhone(u, id, key); }
   @Post('mark/qr') @HttpCode(200) qr(@CurrentUser() u: AuthUser, @Req() req: Request, @Body() b: unknown) { return this.svc.markByQr(u, ctxOf(req), b); }
 }
 
@@ -350,6 +417,8 @@ export class MarcajeAdminController {
   @Post('devices') @HttpCode(200) createDevice(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.createDevice(u, b); }
   @Post('devices/:id/rotate') @HttpCode(200) rotate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.rotateDevice(u, id); }
   @Post('devices/:id/active') @HttpCode(200) active(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setDeviceActive(u, id, b); }
+  @Get('users/:id/phones') userPhones(@Param('id', ParseUUIDPipe) id: string) { return this.svc.userPhones(id); }
+  @Post('phones/:id/remove') @HttpCode(200) removePhone(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.removePhone(u, id); }
   @Post('users/:id/pin/reset') @HttpCode(200) resetPin(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.resetPin(u, id); }
   @Post('manual') @HttpCode(200) manual(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.manualMark(u, b); }
   @Get('export') async export(@CurrentUser() u: AuthUser, @Res() res: Response, @Query('from') from?: string, @Query('to') to?: string, @Query('columns') columns?: string) {

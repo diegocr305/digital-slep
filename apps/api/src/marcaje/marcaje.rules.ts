@@ -148,3 +148,19 @@ export function santiagoToDate(date: string, time: string): Date | null {
 }
 /** Hora HH:mm en Santiago. */
 export const santiagoTime = (d: Date) => d.toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false });
+
+// ---------- Celular de confianza ----------
+/** Clave aleatoria que la app guarda en el celular (no identifica al equipo fuera de SLEP Digital). */
+export const PHONE_KEY_RE = /^[A-Za-z0-9_-]{22,64}$/;
+/** Celulares activos por persona (por ejemplo, el personal y uno de reemplazo). */
+export const MAX_PHONES = 2;
+export const hashPhoneKey = (key: string) => createHash('sha256').update(`marcaje-celular|${key}`).digest('hex');
+export type PhoneCheck = 'COINCIDE' | 'PRIMERO' | 'SIN_CLAVE' | 'DISTINTO' | 'DE_OTRA_PERSONA';
+/** Qué pasa con la marca según el celular: coincide o es el primero (válida), o queda observada con el motivo. */
+export function phoneDecision(p: { hasKey: boolean; mineActive: number; matchesMine: boolean; usedByOthers: boolean }): { check: PhoneCheck; observed: string | null } {
+  if (!p.hasKey) return { check: 'SIN_CLAVE', observed: 'celular sin identificar' };
+  if (p.usedByOthers) return { check: 'DE_OTRA_PERSONA', observed: 'celular registrado por otra persona' };
+  if (p.matchesMine) return { check: 'COINCIDE', observed: null };
+  if (p.mineActive === 0) return { check: 'PRIMERO', observed: null };
+  return { check: 'DISTINTO', observed: 'celular distinto al registrado' };
+}

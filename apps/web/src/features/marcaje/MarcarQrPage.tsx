@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, PageTitle } from '../../components/ui';
 import { ApiError, api, errorMessage } from '../../lib/api';
+import { phoneKey } from './phoneKey';
+import { QrScanner } from './QrScanner';
 import { KIND_LABEL, MarkResult, Today } from './types';
 
 /** Obtiene la ubicación del celular en el momento de marcar. No hay seguimiento. */
@@ -57,6 +59,8 @@ function LocationNotice({ state, onRecheck }: { state: GeoPermission; onRecheck:
 /** Pantalla a la que lleva el QR de la tableta: confirma la marca, pide la ubicación y registra. */
 export function MarcarQrPage() {
   const [permission, recheck] = useGeoPermission();
+  const nav = useNavigate();
+  const [scanning, setScanning] = useState(false);
   const qc = useQueryClient();
   const [params] = useSearchParams();
   const token = params.get('t') ?? '';
@@ -66,7 +70,7 @@ export function MarcarQrPage() {
   const mark = useMutation({
     mutationFn: async () => {
       const pos = await locate();
-      return api<MarkResult>('/marcaje/mark/qr', { method: 'POST', json: { token, kind: today.data?.next ?? undefined, ...pos } });
+      return api<MarkResult>('/marcaje/mark/qr', { method: 'POST', json: { token, kind: today.data?.next ?? undefined, ...pos, phoneKey: phoneKey() || undefined } });
     },
     onSuccess: (r) => { setError(null); setDone(r); qc.invalidateQueries({ queryKey: ['marcaje'] }); },
     onError: (e) => { recheck(); setError(
@@ -79,8 +83,16 @@ export function MarcarQrPage() {
     <>
       <Breadcrumb items={[{ label: 'Inicio', to: '/inicio' }, { label: 'Marcar asistencia', to: '/marcaje' }, { label: 'Registrar marca' }]} />
       <PageTitle>Registrar marca</PageTitle>
-      {!token && <Alert tone="warning">Escanee con la cámara del celular el código QR que muestra la tableta de la oficina.</Alert>}
+      {!token && (
+        <Alert tone="warning">
+          Escanee el código QR que muestra la tableta de la oficina.
+          <div className="mt-2"><Button type="button" onClick={() => setScanning(true)}>Escanear el QR de la tableta</Button></div>
+        </Alert>
+      )}
+      {scanning && <QrScanner onClose={() => setScanning(false)} onToken={(t) => { setScanning(false); nav(`/marcar?t=${encodeURIComponent(t)}`, { replace: true }); }} />}
       {done && <Alert tone="success" title="Marca registrada">{done.message} <Link className="underline" to="/marcaje">Ver mis marcas</Link></Alert>}
+      {done?.observation && <Alert tone="warning" title="Marca observada">{done.observation}</Alert>}
+      {done?.phoneRegistered && <Alert tone="info" title="Este celular quedó registrado">Desde ahora es su celular para marcar. Puede cambiarle el nombre o quitarlo en <Link className="underline" to="/marcaje">Marcar asistencia</Link>.</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
       {!done && !!token && (
         <Card>

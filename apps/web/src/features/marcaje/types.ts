@@ -1,7 +1,9 @@
 export interface MarkView { kind: 'ENTRADA' | 'SALIDA'; at: string; time: string; channel: string; status: string; geo: string | null; distanceM: number | null; accuracyM: number | null }
 export interface Today { day: string; serverNow: string; marks: MarkView[]; next: 'ENTRADA' | 'SALIDA' | null; hasPin: boolean; pinUpdatedAt: string | null }
 export interface MonthDays { month: string; days: { day: string; entry?: MarkView; exit?: MarkView }[] }
-export interface MarkResult { kind: 'ENTRADA' | 'SALIDA'; at: string; time: string; message: string; name?: string }
+export interface MarkResult { kind: 'ENTRADA' | 'SALIDA'; at: string; time: string; message: string; name?: string; observation?: string | null; phoneRegistered?: boolean }
+export interface Phone { id: string; name: string; createdAt: string; lastUsedAt: string | null; current: boolean }
+export interface MyPhones { phones: Phone[]; max: number; currentRegistered: boolean }
 export interface KioskQr { url: string; image: string; rotateSeconds: number; serverNow: string; siteName: string; deviceName: string }
 export interface Site { id: string; name: string; lat: number; lng: number; radiusM: number; accuracyTolM: number; maxAccuracyM: number; minIntervalMin: number; active: boolean }
 export interface Device { id: string; name: string; site: string; siteId: string; active: boolean; lastSeenAt: string | null }

@@ -8,6 +8,8 @@ import { KioskPage } from './KioskPage';
 import { MarcarQrPage } from './MarcarQrPage';
 import { MarcajeAdminPage } from './MarcajeAdminPage';
 import { MarcajePage } from './MarcajePage';
+import { phoneKey, tokenFromQr } from './phoneKey';
+import { QrScanner } from './QrScanner';
 
 const ME = { id: 'u-1', run: '12345678-5', fullName: 'Funcionaria Uno', roles: ['FUNCIONARIO'], authMethod: 'claveunica' };
 const GDP = { ...ME, roles: ['GESTION_PERSONAS', 'FUNCIONARIO'] };
@@ -54,7 +56,10 @@ describe('Marca por QR', () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
     expect(await screen.findByText(/Entrada registrada a las 08:31/)).toBeInTheDocument();
-    expect(body(calls.find((c) => c.method === 'POST')!)).toEqual({ token: 'v1.abc.def', kind: 'ENTRADA', lat: -33.0404, lng: -71.6257, accuracy: 18 });
+    const sent = body(calls.find((c) => c.method === 'POST')!);
+    expect(sent).toMatchObject({ token: 'v1.abc.def', kind: 'ENTRADA', lat: -33.0404, lng: -71.6257, accuracy: 18 });
+    expect(sent.phoneKey).toMatch(/^[A-Za-z0-9_-]{22,64}$/);
+    expect(sent.phoneKey).toBe(localStorage.getItem('slep.marcaje.celular')); // la misma clave en cada marca
   });
   it('fuera del área muestra el motivo y la distancia, sin registrar', async () => {
     geo((ok) => ok({ coords: { latitude: -33.02, longitude: -71.55, accuracy: 20 } } as GeolocationPosition));
@@ -95,7 +100,8 @@ describe('Marca por QR', () => {
   it('sin código QR avisa que hay que escanear el de la tableta; con la jornada completa no ofrece marcar', async () => {
     mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today({ next: null }) });
     open('/marcar');
-    expect(await screen.findByText(/Escanee con la cámara del celular/)).toBeInTheDocument();
+    expect(await screen.findByText(/Escanee el código QR que muestra la tableta/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Escanear el QR de la tableta' })).toBeInTheDocument();
   });
 });
 
@@ -238,3 +244,71 @@ describe('Ingreso por el QR', () => {
   });
 });
 beforeEach(() => localStorage.clear());
+
+describe('Celular de confianza y escáner', () => {
+  it('la clave del celular se crea una vez y se conserva', () => {
+    const k = phoneKey();
+    expect(k).toMatch(/^[A-Za-z0-9_-]{22,64}$/);
+    expect(phoneKey()).toBe(k);
+  });
+  it('el escáner solo acepta QR de una tableta de este mismo sitio', () => {
+    const o = 'https://digital.slepvalparaiso.gob.cl';
+    expect(tokenFromQr(`${o}/marcar?t=v1.abcdefghijk.firma_123`, o)).toBe('v1.abcdefghijk.firma_123');
+    expect(tokenFromQr('https://otro-sitio.cl/marcar?t=v1.abcdefghijk.firma', o)).toBeNull();
+    expect(tokenFromQr(`${o}/login?t=v1.abcdefghijk.firma`, o)).toBeNull();
+    expect(tokenFromQr(`${o}/marcar?t=otra-cosa`, o)).toBeNull();
+    expect(tokenFromQr('no es un enlace', o)).toBeNull();
+  });
+  it('sin acceso a la cámara lo dice y ofrece cerrar', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined });
+    const close = vi.fn();
+    render(<QrScanner onToken={() => undefined} onClose={close} />);
+    expect(await screen.findByText(/no permite usar la cámara/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(close).toHaveBeenCalled();
+  });
+  it('si la marca queda observada, la persona lo ve con el motivo', async () => {
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok: PositionCallback) => ok({ coords: { latitude: -33.0404, longitude: -71.6257, accuracy: 10 } } as GeolocationPosition) } });
+    mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ body: { kind: 'ENTRADA', at: '', time: '08:31', message: 'Entrada registrada a las 08:31.', phoneRegistered: false, observation: 'Su marca quedó observada: celular distinto al registrado. Gestión de Personas la revisará.' } }) });
+    renderApp(<MarcarQrPage />, { path: '/marcar', route: '/marcar?t=v1.abc.def' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    expect(await screen.findByText('Marca observada')).toBeInTheDocument();
+    expect(screen.getByText(/celular distinto al registrado/)).toBeInTheDocument();
+  });
+  it('en «Marcar asistencia» ve sus celulares, sabe cuál es este y registra este celular con un nombre', async () => {
+    const key = phoneKey();
+    const calls = mockApi({
+      '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), '/api/v1/marcaje/me/marks': { month: '2026-12', days: [] },
+      '/api/v1/marcaje/me/phones': { phones: [{ id: 'p1', name: 'Mi Samsung', createdAt: '2026-12-10T12:00:00Z', lastUsedAt: '2026-12-14T11:30:00Z', current: false }], max: 2, currentRegistered: false },
+      'POST /api/v1/marcaje/me/phones': () => ({ body: { phones: [{ id: 'p1', name: 'Mi Samsung', createdAt: '', lastUsedAt: null, current: false }, { id: 'p2', name: 'Celular de reemplazo', createdAt: '', lastUsedAt: null, current: true }], max: 2, currentRegistered: true } }),
+    });
+    renderApp(<MarcajePage />);
+    const list = await screen.findByRole('list', { name: 'Celulares registrados' });
+    expect(within(list).getByText('Mi Samsung')).toBeInTheDocument();
+    expect(header(calls.find((c) => c.url.endsWith('/me/phones'))!, 'x-phone-key')).toBe(key);
+    expect(screen.getByRole('button', { name: 'Escanear el QR de la tableta' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Nombre para este celular'), { target: { value: 'Celular de reemplazo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar este celular' }));
+    expect(await screen.findByText('Celular guardado.')).toBeInTheDocument();
+    expect(body(calls.find((c) => c.method === 'POST' && c.url.endsWith('/me/phones'))!)).toEqual({ key, name: 'Celular de reemplazo' });
+    expect(screen.getByText('Este celular')).toBeInTheDocument();
+  });
+  it('Gestión de Personas ve y quita los celulares de una persona', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const calls = mockApi({
+      '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': { date: '2026-12-14', rows: [], withoutEntry: [], rejections: [], totals: { people: 0, marks: 0, rejected: 0 } },
+      '/api/v1/marcaje/admin/people': [{ id: 'u2', fullName: 'Funcionario Dos', position: 'Analista' }],
+      '/api/v1/marcaje/admin/users/u2/phones': [{ id: 'p9', name: 'Mi Samsung', createdAt: '2026-12-10T12:00:00Z', lastUsedAt: null, current: false }],
+      'POST /api/v1/marcaje/admin/phones/p9/remove': () => ({ body: [] }),
+    });
+    renderApp(<MarcajeAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Contingencia y PIN' }));
+    expect(await screen.findByText('Celulares registrados de una persona')).toBeInTheDocument();
+    const inputs = screen.getAllByLabelText('Persona');
+    fireEvent.change(inputs[inputs.length - 1], { target: { value: 'Dos' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Funcionario Dos/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Quitar Mi Samsung' }));
+    expect(await screen.findByText(/Celular quitado/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/phones/p9/remove'))).toBe(true);
+  });
+});

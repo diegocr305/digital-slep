@@ -26,7 +26,9 @@ const kioskPost = (t: string | undefined, url: string, body: object) => { const 
 const CENTER = { lat: -33.040410790736296, lng: -71.62572358824164 };
 const north = (m: number) => ({ lat: CENTER.lat + m / 111_320, lng: CENTER.lng });
 const qrToken = async () => new URL((await kioskGet(token, '/qr')).body.url).searchParams.get('t')!;
-const phone = (who: string, body: object) => post(who, '/marcaje/mark/qr', body);
+/** Cada persona marca desde su propio celular (clave aleatoria de la app); se puede indicar otra clave o ninguna. */
+const keyOf = (who: string, n = 1) => `celular-de-prueba-${who}-${n}`;
+const phone = (who: string, body: object) => post(who, '/marcaje/mark/qr', { phoneKey: keyOf(who), ...body });
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 const yesterday = () => new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 const PIN = { [EMP1]: '483920', [EMP2]: '571038', [EMP3]: '694205', [EMP4]: '735190' } as Record<string, string>;
@@ -49,7 +51,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 beforeEach(async () => {
-  await prisma.$executeRawUnsafe('TRUNCATE "user_sessions","AuditEvent","AttendanceMark","AttendancePin","AttendanceDevice","AttendanceSite","UserRole","User" CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE "user_sessions","AuditEvent","AttendanceMark","AttendancePhone","AttendancePin","AttendanceDevice","AttendanceSite","UserRole","User" CASCADE');
   await mk(ADMIN, 'Admin Plataforma', ['ADMIN_PLATAFORMA']);
   await mk(GDP, 'Gestora Personas', ['GESTION_PERSONAS', 'FUNCIONARIO']);
   await mk(EMP1, 'Funcionaria Uno', ['FUNCIONARIO']);
@@ -304,5 +306,49 @@ describe('Seguimiento, exportación y contingencia', () => {
     const both = (await get(EMP1, `/marcaje/me/marks?month=${today().slice(0, 7)}`)).body.days[0];
     expect(both.exit).toMatchObject({ channel: 'QR', geo: 'DENTRO', distanceM: 30, accuracyM: 12 });
     expect((await get(EMP2, `/marcaje/me/marks?month=${today().slice(0, 7)}`)).body.days).toEqual([]);
+  });
+});
+
+describe('Celular de confianza', () => {
+  const day = () => today();
+  it('el primer celular queda registrado; desde otro la marca no se bloquea pero queda observada y se avisa', async () => {
+    const first = await phone(EMP1, { token: await qrToken(), ...CENTER, accuracy: 10 });
+    expect(first.body).toMatchObject({ kind: 'ENTRADA', phoneRegistered: true, observation: null });
+    const mine = (await get(EMP1, '/marcaje/me/phones').set('x-phone-key', keyOf(EMP1))).body;
+    expect(mine).toMatchObject({ max: 2, currentRegistered: true, phones: [{ current: true }] });
+    expect(mine.phones[0].name).toMatch(/^Celular registrado el \d{2}-\d{2}-\d{4}$/);
+    const other = await phone(EMP1, { token: await qrToken(), ...CENTER, accuracy: 10, phoneKey: keyOf(EMP1, 2) });
+    expect(other.status).toBe(200);
+    expect(other.body.kind).toBe('SALIDA');
+    expect(other.body.observation).toMatch(/Su marca quedó observada: celular distinto al registrado/);
+    expect(await prisma.attendanceMark.findFirst({ where: { userId: ID[EMP1], kind: 'SALIDA' } })).toMatchObject({ status: 'OBSERVADA', note: 'Observada: celular distinto al registrado' });
+    const s = (await get(GDP, `/marcaje/admin/summary?date=${day()}`)).body;
+    expect(s.rows.find((r: { name: string }) => r.name === 'Funcionaria Uno').flags).toContain('Marca observada (celular distinto al registrado)');
+  });
+  it('sin clave de celular, o con el celular de otra persona, la marca queda observada', async () => {
+    await phone(EMP1, { token: await qrToken(), ...CENTER, accuracy: 10 }); // EMP1 registra su celular
+    const borrowed = await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 10, phoneKey: keyOf(EMP1) });
+    expect(borrowed.body.observation).toMatch(/celular registrado por otra persona/);
+    expect(borrowed.body.phoneRegistered).toBe(false);
+    expect(await prisma.attendancePhone.count({ where: { userId: ID[EMP2] } })).toBe(0); // no se apropia del celular ajeno
+    const none = await post(EMP3, '/marcaje/mark/qr', { token: await qrToken(), ...CENTER, accuracy: 10 });
+    expect(none.body.observation).toMatch(/celular sin identificar/);
+  });
+  it('la persona registra hasta 2 celulares, los quita, y Gestión de Personas también puede quitarlos', async () => {
+    const reg = (key: string, name: string) => post(EMP1, '/marcaje/me/phones', { key, name });
+    expect((await reg('corta', 'X')).status).toBe(400);
+    expect((await reg(keyOf(EMP1, 1), 'Mi Samsung')).body.phones).toHaveLength(1);
+    expect((await reg(keyOf(EMP1, 1), 'Mi Samsung nuevo')).body.phones[0].name).toBe('Mi Samsung nuevo'); // renombrar no suma
+    expect((await reg(keyOf(EMP1, 2), 'Celular de reemplazo')).body.phones).toHaveLength(2);
+    expect((await reg(keyOf(EMP1, 3), 'Otro')).body.code).toBe('MAXIMO_CELULARES');
+    const list = (await get(EMP1, '/marcaje/me/phones')).body.phones;
+    expect((await post(EMP2, `/marcaje/me/phones/${list[0].id}/remove`)).status).toBe(404); // solo los propios
+    expect((await post(EMP1, `/marcaje/me/phones/${list[0].id}/remove`)).body.phones).toHaveLength(1);
+    expect((await get(EMP1, `/marcaje/admin/users/${ID[EMP1]}/phones`)).status).toBe(403);
+    const gdp = (await get(GDP, `/marcaje/admin/users/${ID[EMP1]}/phones`)).body;
+    expect(gdp).toHaveLength(1);
+    expect(gdp[0]).not.toHaveProperty('keyHash');
+    expect((await post(GDP, `/marcaje/admin/phones/${gdp[0].id}/remove`)).body).toEqual([]);
+    expect(await prisma.auditEvent.count({ where: { action: { startsWith: 'marcaje.phone.' } } })).toBe(5);
   });
 });

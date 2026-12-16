@@ -1,4 +1,4 @@
-import { QR_TTL_MS, checkPin, checkSequence, clientKey, csvCell, distanceMeters, evaluateGeofence, formatDeviceCode, hashPin, markHash, newDeviceToken, nextKind, normalizeDeviceCode, pinProblem, santiagoDay, signQr, verifyQr } from './marcaje.rules';
+import { QR_TTL_MS, checkPin, checkSequence, clientKey, csvCell, distanceMeters, evaluateGeofence, formatDeviceCode, hashPhoneKey, hashPin, phoneDecision, markHash, newDeviceToken, nextKind, normalizeDeviceCode, pinProblem, santiagoDay, signQr, verifyQr } from './marcaje.rules';
 
 const SITE = { lat: -33.040410790736296, lng: -71.62572358824164, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150 };
 /** Punto a `m` metros al norte del centro. */
@@ -129,5 +129,19 @@ describe('código de la tableta', () => {
     const c = 'ABCDEFGHJKMNPQRSTUVWXYZ234567892'.slice(0, 32);
     expect(formatDeviceCode(c)).toBe('ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-7892');
     expect(normalizeDeviceCode(' abcd-efgh jkmn-pqrs-tuvw-xyz2-3456-7892 ')).toBe(c);
+  });
+});
+describe('celular de confianza', () => {
+  const d = (o: Partial<Parameters<typeof phoneDecision>[0]>) => phoneDecision({ hasKey: true, mineActive: 1, matchesMine: false, usedByOthers: false, ...o });
+  it('coincide o es el primero: válida; si no, observada con el motivo', () => {
+    expect(d({ matchesMine: true })).toEqual({ check: 'COINCIDE', observed: null });
+    expect(d({ mineActive: 0 })).toEqual({ check: 'PRIMERO', observed: null });
+    expect(d({})).toEqual({ check: 'DISTINTO', observed: 'celular distinto al registrado' });
+    expect(d({ hasKey: false, mineActive: 0 })).toEqual({ check: 'SIN_CLAVE', observed: 'celular sin identificar' });
+    expect(d({ usedByOthers: true, mineActive: 0 })).toEqual({ check: 'DE_OTRA_PERSONA', observed: 'celular registrado por otra persona' });
+  });
+  it('la huella de la clave no se repite y no es la clave', () => {
+    expect(hashPhoneKey('abcdefghijklmnopqrstuvwx')).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashPhoneKey('abcdefghijklmnopqrstuvwx')).not.toBe(hashPhoneKey('abcdefghijklmnopqrstuvwy'));
   });
 });

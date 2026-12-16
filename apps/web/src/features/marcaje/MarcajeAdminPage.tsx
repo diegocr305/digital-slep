@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
 import { api, downloadFile, errorMessage } from '../../lib/api';
-import { CHANNEL_LABEL, Device, MarkView, REJECTION_LABEL, Rejection, Site, Summary, SummaryRow, fmtMinutes, geoDetail } from './types';
+import { CHANNEL_LABEL, Device, MarkView, Phone, REJECTION_LABEL, Rejection, Site, Summary, SummaryRow, fmtMinutes, geoDetail } from './types';
 function MarkCell({ m }: { m?: MarkView }) {
   if (!m) return <>—</>;
   return <>{m.time} · {CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block text-sm text-[var(--color-muted)]">{geoDetail(m)}</span></>;
@@ -167,7 +167,34 @@ function PersonPick({ label, value, onPick }: { label: string; value: Person | n
     />
   );
 }
-function ContingencyTab() {
+/** Celulares de confianza de una persona: Gestión de Personas los revisa y quita (por ejemplo, si cambió de celular o hay una marca observada). */
+function PhonesCard() {
+  const [person, setPerson] = useState<Person | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ['marcaje-admin', 'phones', person?.id], enabled: !!person, queryFn: () => api<Phone[]>(`${BASE}/users/${person!.id}/phones`) });
+  const qc = useQueryClient();
+  const remove = useMutation({
+    mutationFn: (id: string) => api<Phone[]>(`${BASE}/phones/${id}/remove`, { method: 'POST', json: {} }),
+    onSuccess: (r) => { qc.setQueryData(['marcaje-admin', 'phones', person?.id], r); setMsg('Celular quitado. Si la persona marca desde él, la marca quedará observada; el siguiente celular con que marque, si no tiene otro, queda registrado.'); },
+  });
+  return (
+    <Card title="Celulares registrados de una persona">
+      <p className="mb-3 text-sm text-[var(--color-muted)]">Cada persona tiene hasta 2 celulares para marcar. Una marca desde otro celular se registra igual, pero queda observada. No se guarda el modelo ni la ubicación del equipo.</p>
+      {msg && <Alert tone="success" onClose={() => setMsg(null)}>{msg}</Alert>}
+      <PersonPick label="Persona" value={person} onPick={(p) => { setPerson(p); setMsg(null); }} />
+      {q.data && (q.data.length ? (
+        <ul className="divide-y rounded border border-[var(--color-border)]" aria-label="Celulares de la persona">
+          {q.data.map((ph) => (
+            <li key={ph.id} className="flex flex-wrap items-center justify-between gap-2 p-2">
+              <span><strong>{ph.name}</strong><span className="block text-sm text-[var(--color-muted)]">Registrado el {new Date(ph.createdAt).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}{ph.lastUsedAt ? ` · último uso ${new Date(ph.lastUsedAt).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}` : ''}</span></span>
+              <Button type="button" variant="secondary" disabled={remove.isPending} aria-label={`Quitar ${ph.name}`} onClick={() => { if (window.confirm(`¿Quitar «${ph.name}» de ${person?.fullName}?`)) remove.mutate(ph.id); }}>Quitar</Button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-sm">No tiene celulares registrados.</p>)}
+    </Card>
+  );
+}function ContingencyTab() {
   const [person, setPerson] = useState<Person | null>(null);
   const [kind, setKind] = useState('ENTRADA');
   const [date, setDate] = useState(today());
@@ -204,6 +231,7 @@ function ContingencyTab() {
         <PersonPick label="Persona" value={pinPerson} onPick={setPinPerson} />
         <Button type="button" variant="secondary" disabled={!pinPerson || reset.isPending} onClick={() => { if (window.confirm(`¿Restablecer el PIN de ${pinPerson?.fullName}?`)) reset.mutate(); }}>Restablecer el PIN</Button>
       </Card>
+      <PhonesCard />
     </div>
   );
 }

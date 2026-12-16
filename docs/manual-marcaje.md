@@ -41,6 +41,12 @@ Para quienes prueban el marcaje de la administración central en el ambiente de 
 - **«El código QR venció…» o «no es válido»:** escanee el QR que se ve ahora en la tableta. Una foto del QR deja de servir a los pocos segundos.
 - **«El celular no logra ubicarlo con suficiente precisión…»:** salga a un lugar abierto y repita, o use la tableta.
 
+### 2.3 b Escanear desde la app y su celular registrado
+1. En **Marcar asistencia** toque **Escanear el QR de la tableta**, permita la cámara y apunte al QR. La app pasa directo a registrar la marca.
+2. El **primer celular** con que marca queda registrado como su celular. En la tarjeta **Mi celular para marcar** puede ponerle nombre, registrar un segundo celular o quitar uno (hasta 2).
+3. Si marca desde **otro celular**, la marca se registra igual pero queda **observada** y Gestión de Personas la revisará. Lo verá en un aviso amarillo al marcar.
+4. En iPhone, Safari y la app instalada se ven como celulares distintos: marque siempre desde el mismo.
+
 ### 2.4 Tener la app en el celular (opcional)
 En **Marcar asistencia** busque la tarjeta **«Tenga la app en su celular»**.
 - **Android (Chrome):** toque **Instalar la app**.
@@ -89,6 +95,10 @@ Menú **Administrar marcaje** (perfil Gestión de Personas o administración):
 | 16 | Gestión de Personas | Restablecer un PIN | La persona debe crear uno nuevo |
 | 17 | TI | Inscribir una tableta y desactivarla | Desactivada: la pantalla de la tableta lo informa |
 | 18 | TI | Quitar internet a la tableta un momento | Muestra «Sin conexión»; no guarda marcas (se usa contingencia) |
+| 20 | Funcionario | Marcar con el botón **Escanear el QR de la tableta** | Abre la cámara y registra la marca |
+| 21 | Funcionario | Escanear un QR que no es de la tableta (cualquier otro) | «Ese código no es de una tableta de SLEP Digital» |
+| 22 | Funcionario | Marcar desde un segundo celular sin registrarlo | Se registra, con aviso **Marca observada** |
+| 23 | Gestión de Personas | Ver la marca observada en «Marcas del día» y quitar un celular en «Contingencia y PIN» | Aparece el motivo; el celular se quita |
 | 19 | Funcionario de establecimiento | Abrir «Marcar asistencia» | No tiene acceso (el marcaje es de la administración central) |
 
 ## 6. Qué todavía no está (no lo informe como error)
