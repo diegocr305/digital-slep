@@ -3,8 +3,12 @@ import { useState } from 'react';
 import { InstallApp } from '../../components/InstallApp';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
-import { CHANNEL_LABEL, KIND_LABEL, MonthDays, Today, fmtDay } from './types';
-
+import { CHANNEL_LABEL, KIND_LABEL, MarkView, MonthDays, Today, fmtDay, geoDetail } from './types';
+/** Hora y vía de la marca, con cómo se validó (geocerca del celular o tableta). */
+function MarkCell({ m }: { m?: MarkView }) {
+  if (!m) return <>—</>;
+  return <>{m.time} · {CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block text-sm text-[var(--color-muted)]">{geoDetail(m)}</span></>;
+}
 const thisMonth = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }).slice(0, 7);
 
 /** Marcar asistencia: estado de hoy, PIN de la tableta y marcas del mes. La marca por celular se hace al escanear el QR de la tableta. */
@@ -35,7 +39,7 @@ export function MarcajePage() {
               <dl className="grid grid-cols-2 gap-3">
                 {(['ENTRADA', 'SALIDA'] as const).map((k) => {
                   const m = t.marks.find((x) => x.kind === k);
-                  return <div key={k}><dt className="font-semibold">{KIND_LABEL[k]}</dt><dd className="text-2xl">{m ? m.time : '—'}</dd>{m && <dd className="text-sm text-[var(--color-muted)]">{CHANNEL_LABEL[m.channel] ?? m.channel}</dd>}</div>;
+                  return <div key={k}><dt className="font-semibold">{KIND_LABEL[k]}</dt><dd className="text-2xl">{m ? m.time : '—'}</dd>{m && <dd className="text-sm text-[var(--color-muted)]">{CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block">{geoDetail(m)}</span></dd>}</div>;
                 })}
               </dl>
               <p className="mt-3">
@@ -64,8 +68,8 @@ export function MarcajePage() {
           {marks.data && (
             <DataTable<MonthDays['days'][number]> caption="Mis marcas del mes" rows={marks.data.days} rowKey={(d) => d.day} columns={[
               { header: 'Día', cell: (d) => fmtDay(d.day) },
-              { header: 'Entrada', cell: (d) => (d.entry ? `${d.entry.time} · ${CHANNEL_LABEL[d.entry.channel] ?? d.entry.channel}` : '—') },
-              { header: 'Salida', cell: (d) => (d.exit ? `${d.exit.time} · ${CHANNEL_LABEL[d.exit.channel] ?? d.exit.channel}` : '—') },
+              { header: 'Entrada', cell: (d) => <MarkCell m={d.entry} /> },
+              { header: 'Salida', cell: (d) => <MarkCell m={d.exit} /> },
             ]} />
           )}
         </Card>

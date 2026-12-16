@@ -74,7 +74,10 @@ export class MarcajeService {
       throw e;
     }
   }
-  private markView(m: { kind: string; at: Date; channel: string; status: string }) { return { kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), channel: m.channel, status: m.status }; }
+  /** geo: DENTRO (celular dentro de la geocerca) | NA (tableta, punto fijo). distanceM y accuracyM son aproximados; nunca hay coordenadas. */
+  private markView(m: { kind: string; at: Date; channel: string; status: string; geo?: string | null; distanceM?: number | null; accuracyM?: number | null }) {
+    return { kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), channel: m.channel, status: m.status, geo: m.geo ?? null, distanceM: m.distanceM ?? null, accuracyM: m.accuracyM ?? null };
+  }
 
   // ---------- Tableta ----------
   private async deviceOf(token: string | undefined) {
@@ -248,7 +251,16 @@ export class MarcajeService {
     for (const r of rows.values()) { r.flags = [...new Set(r.flags)]; if (r.entry && r.exit) r.minutes = Math.round((Date.parse(r.exit.at) - Date.parse(r.entry.at)) / 60_000); }
     const since = new Date(Date.now() - 30 * 86_400_000);
     const known = await this.prisma.user.findMany({ where: { active: true, OR: [{ attendancePin: { isNot: null } }, { attendanceMarks: { some: { at: { gte: since } } } }] }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } });
-    return { date, rows: [...rows.values()], withoutEntry: known.filter((k) => !rows.get(k.id)?.entry).map((k) => ({ userId: k.id, name: k.fullName })), totals: { people: rows.size, marks: marks.length } };
+    // Intentos rechazados del día (fuera del área, ubicación imprecisa, QR vencido...): permiten ver que la geocerca funciona.
+    const utcMidnight = Date.parse(`${date}T00:00:00Z`);
+    const events = await this.prisma.auditEvent.findMany({ where: { action: 'marcaje.rejected', at: { gte: new Date(utcMidnight - 86_400_000), lt: new Date(utcMidnight + 2 * 86_400_000) } }, orderBy: { at: 'asc' } });
+    const ofDay = events.filter((e) => santiagoDay(e.at) === date);
+    const names = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(ofDay.map((e) => e.actorId).filter((x): x is string => !!x))] } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const rejections = ofDay.map((e) => {
+      const d = (e.diff ?? {}) as { code?: string; distanceM?: number; accuracyM?: number };
+      return { at: e.at.toISOString(), time: santiagoTime(e.at), name: (e.actorId && names.get(e.actorId)) || '—', code: d.code ?? 'RECHAZADA', distanceM: typeof d.distanceM === 'number' ? d.distanceM : null, accuracyM: typeof d.accuracyM === 'number' ? d.accuracyM : null };
+    });
+    return { date, rows: [...rows.values()], withoutEntry: known.filter((k) => !rows.get(k.id)?.entry).map((k) => ({ userId: k.id, name: k.fullName })), rejections, totals: { people: rows.size, marks: marks.length, rejected: rejections.length } };
   }
   async exportCsv(u: AuthUser, q: { from?: string; to?: string; columns?: string }) {
     const re = /^\d{4}-\d{2}-\d{2}$/;

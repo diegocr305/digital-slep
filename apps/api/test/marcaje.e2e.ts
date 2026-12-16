@@ -198,6 +198,13 @@ describe('Marcaje por QR desde el celular', () => {
     expect((await phone(EMP2, { token: t, ...north(500), accuracy: 15 })).body.code).toBe('FUERA_DEL_AREA');
     expect(await prisma.attendanceMark.count({ where: { userId: ID[EMP2] } })).toBe(0);
     expect(await prisma.auditEvent.count({ where: { action: 'marcaje.rejected', actorId: ID[EMP2] } })).toBe(3);
+    // Gestión de Personas ve los intentos rechazados del día, con la distancia: así comprueba que la geocerca opera.
+    const s = (await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body;
+    expect(s.totals.rejected).toBe(3);
+    expect(s.rejections[0]).toMatchObject({ name: 'Funcionario Dos', code: 'FUERA_DEL_AREA', accuracyM: 15 });
+    expect(s.rejections[0].distanceM).toBeGreaterThan(5000);
+    expect(s.rejections[2].distanceM).toBeGreaterThanOrEqual(495);
+    expect(s.rejections[2].distanceM).toBeLessThanOrEqual(505);
   });
 
   it('el GPS impreciso se tolera hasta un límite: dentro de radio más imprecisión marca; sin precisión suficiente pide reintentar', async () => {
@@ -232,7 +239,7 @@ describe('Seguimiento, exportación y contingencia', () => {
     await phone(EMP2, { token: t, ...CENTER, accuracy: 10 });
     await phone(EMP3, { token: t, ...CENTER, accuracy: 10 }); // mismo equipo para otra persona
     const s = (await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body;
-    expect(s.totals).toEqual({ people: 3, marks: 3 });
+    expect(s.totals).toEqual({ people: 3, marks: 3, rejected: 0 });
     const byName = (n: string) => s.rows.find((r: { name: string }) => r.name === n);
     expect(byName('Funcionaria Uno').entry).toMatchObject({ channel: 'TABLETA', status: 'VALIDA' });
     expect(byName('Funcionario Dos').flags).toContain('Mismo celular que otra persona');
@@ -291,7 +298,11 @@ describe('Seguimiento, exportación y contingencia', () => {
     const r = (await get(EMP1, `/marcaje/me/marks?month=${today().slice(0, 7)}`)).body;
     expect(r.month).toBe(today().slice(0, 7));
     expect(r.days).toHaveLength(1);
-    expect(r.days[0]).toMatchObject({ day: today(), entry: { kind: 'ENTRADA', channel: 'TABLETA' } });
+    expect(r.days[0]).toMatchObject({ day: today(), entry: { kind: 'ENTRADA', channel: 'TABLETA', geo: 'NA', distanceM: null } });
+    const t = await qrToken();
+    expect((await phone(EMP1, { token: t, ...north(30), accuracy: 12 })).status).toBe(200);
+    const both = (await get(EMP1, `/marcaje/me/marks?month=${today().slice(0, 7)}`)).body.days[0];
+    expect(both.exit).toMatchObject({ channel: 'QR', geo: 'DENTRO', distanceM: 30, accuracyM: 12 });
     expect((await get(EMP2, `/marcaje/me/marks?month=${today().slice(0, 7)}`)).body.days).toEqual([]);
   });
 });

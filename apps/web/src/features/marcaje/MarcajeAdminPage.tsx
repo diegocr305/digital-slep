@@ -3,7 +3,11 @@ import { useEffect, useState } from 'react';
 import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
 import { api, downloadFile, errorMessage } from '../../lib/api';
-import { CHANNEL_LABEL, Device, Site, Summary, SummaryRow, fmtMinutes } from './types';
+import { CHANNEL_LABEL, Device, MarkView, REJECTION_LABEL, Rejection, Site, Summary, SummaryRow, fmtMinutes, geoDetail } from './types';
+function MarkCell({ m }: { m?: MarkView }) {
+  if (!m) return <>—</>;
+  return <>{m.time} · {CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block text-sm text-[var(--color-muted)]">{geoDetail(m)}</span></>;
+}
 
 type Tab = 'hoy' | 'sede' | 'tabletas' | 'exportar' | 'contingencia';
 const BASE = '/marcaje/admin';
@@ -22,11 +26,22 @@ function TodayTab() {
           <p className="mb-2 text-sm">{q.data.totals.people} persona(s) con marcas ({q.data.totals.marks} marcas). Las marcas no se editan: lo que falte se corrige en Rectificación de asistencia o con una marca de contingencia.</p>
           <DataTable<SummaryRow> caption="Marcas del día" rows={q.data.rows} rowKey={(r) => r.userId} columns={[
             { header: 'Persona', cell: (r) => <>{r.name}<span className="block text-sm text-[var(--color-muted)]">{r.run}</span></> },
-            { header: 'Entrada', cell: (r) => (r.entry ? `${r.entry.time} · ${CHANNEL_LABEL[r.entry.channel] ?? r.entry.channel}` : '—') },
-            { header: 'Salida', cell: (r) => (r.exit ? `${r.exit.time} · ${CHANNEL_LABEL[r.exit.channel] ?? r.exit.channel}` : '—') },
+            { header: 'Entrada', cell: (r) => <MarkCell m={r.entry} /> },
+            { header: 'Salida', cell: (r) => <MarkCell m={r.exit} /> },
             { header: 'Tiempo', cell: (r) => fmtMinutes(r.minutes) },
             { header: 'Avisos', cell: (r) => (r.flags.length ? <span className="font-semibold text-[var(--color-danger)]">{r.flags.join('; ')}</span> : '—') },
           ]} />
+          <h3 className="mt-4 font-semibold">Intentos rechazados del día ({q.data.totals.rejected})</h3>
+          <p className="mb-2 text-sm text-[var(--color-muted)]">Marcas desde el celular que el sistema no aceptó. Sirven para comprobar que la geocerca funciona; la distancia es aproximada y no se guardan coordenadas.</p>
+          {q.data.rejections.length ? (
+            <DataTable<Rejection> caption="Intentos rechazados del día" rows={q.data.rejections} rowKey={(r) => `${r.at}-${r.name}`} columns={[
+              { header: 'Hora', cell: (r) => r.time },
+              { header: 'Persona', cell: (r) => r.name },
+              { header: 'Motivo', cell: (r) => REJECTION_LABEL[r.code] ?? r.code },
+              { header: 'Distancia a la sede', cell: (r) => (r.distanceM != null ? `${r.distanceM.toLocaleString('es-CL')} m` : '—') },
+              { header: 'Precisión', cell: (r) => (r.accuracyM != null ? `±${r.accuracyM} m` : '—') },
+            ]} />
+          ) : <p className="text-sm">Ninguno.</p>}
           {!!q.data.withoutEntry.length && <p className="mt-3 text-sm"><strong>Sin entrada este día</strong> (personas con PIN o con marcas en los últimos 30 días): {q.data.withoutEntry.map((p) => p.name).join(', ')}.</p>}
         </>
       )}

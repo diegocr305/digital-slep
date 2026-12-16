@@ -21,7 +21,7 @@ describe('Marcar asistencia (celular y computador)', () => {
   it('muestra el estado de hoy y guarda el PIN solo si son 6 dígitos y coinciden', async () => {
     const calls = mockApi({
       '/api/v1/me': ME, '/api/v1/marcaje/me/today': today({ marks: [{ kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'VALIDA' }], next: 'SALIDA' }),
-      '/api/v1/marcaje/me/marks': { month: '2026-12', days: [{ day: '2026-12-14', entry: { kind: 'ENTRADA', at: '', time: '08:30', channel: 'QR', status: 'VALIDA' } }] },
+      '/api/v1/marcaje/me/marks': { month: '2026-12', days: [{ day: '2026-12-14', entry: { kind: 'ENTRADA', at: '', time: '08:30', channel: 'QR', status: 'VALIDA', geo: 'DENTRO', distanceM: 20, accuracyM: 8 }, exit: { kind: 'SALIDA', at: '', time: '17:40', channel: 'TABLETA', status: 'VALIDA', geo: 'NA', distanceM: null, accuracyM: null } }] },
       'POST /api/v1/marcaje/me/pin': () => ({ body: { ok: true } }),
     });
     renderApp(<MarcajePage />);
@@ -39,7 +39,9 @@ describe('Marcar asistencia (celular y computador)', () => {
     fireEvent.click(save);
     expect(await screen.findByText(/PIN guardado/)).toBeInTheDocument();
     expect(body(calls.find((c) => c.method === 'POST')!)).toEqual({ pin: '483920' });
-    expect(screen.getByRole('table', { name: 'Mis marcas del mes' })).toBeInTheDocument();
+    const month = screen.getByRole('table', { name: 'Mis marcas del mes' });
+    expect(within(month).getByText('Dentro del área, a unos 20 m de la sede (precisión ±8 m)')).toBeInTheDocument();
+    expect(within(month).getByText('Tableta de la oficina (no usa la ubicación)')).toBeInTheDocument();
   });
 });
 
@@ -59,7 +61,7 @@ describe('Marca por QR', () => {
     mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ status: 422, body: { code: 'FUERA_DEL_AREA', message: 'Está fuera del área del Servicio: no se puede registrar la marca desde el celular.', distanceM: 8123 } }) });
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
-    expect(await screen.findByText(/Está fuera del área del Servicio.*8123 metros/)).toBeInTheDocument();
+    expect(await screen.findByText(/Está fuera del área del Servicio.*8\.123 metros/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Registrar mi entrada' })).toBeInTheDocument(); // puede reintentar
   });
   it('si no da permiso de ubicación, explica qué hacer y no llama al servidor', async () => {
@@ -69,6 +71,26 @@ describe('Marca por QR', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
     expect(await screen.findByText(/no dio permiso/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+  it('antes de marcar explica el permiso de ubicación: por pedir, activo o bloqueado', async () => {
+    const perm = (state: string) => Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve({ state, addEventListener: () => undefined, removeEventListener: () => undefined }) } });
+    try {
+      perm('prompt');
+      mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today() });
+      const a = open();
+      expect(await screen.findByText('Se pedirá su ubicación')).toBeInTheDocument();
+      a.unmount();
+      perm('granted');
+      const b = open();
+      expect(await screen.findByText('Permiso de ubicación activo')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Registrar mi entrada' })).toBeEnabled();
+      b.unmount();
+      perm('denied');
+      open();
+      expect(await screen.findByText('La ubicación está bloqueada para este sitio')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Registrar mi entrada' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Ya lo activé, comprobar de nuevo' })).toBeInTheDocument();
+    } finally { delete (navigator as { permissions?: unknown }).permissions; }
   });
   it('sin código QR avisa que hay que escanear el de la tableta; con la jornada completa no ofrece marcar', async () => {
     mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today({ next: null }) });
@@ -132,13 +154,18 @@ describe('Tableta de la oficina', () => {
 });
 
 describe('Administrar marcaje', () => {
-  const summary = { date: '2026-12-14', rows: [{ userId: 'u1', name: 'Funcionaria Uno', run: '***678-5', entry: { kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'VALIDA' }, exit: undefined, minutes: null, flags: ['Mismo celular que otra persona'] }], withoutEntry: [{ userId: 'u2', name: 'Funcionario Dos' }], totals: { people: 1, marks: 1 } };
+  const summary = { date: '2026-12-14', rows: [{ userId: 'u1', name: 'Funcionaria Uno', run: '***678-5', entry: { kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'VALIDA', geo: 'DENTRO', distanceM: 35, accuracyM: 12 }, exit: undefined, minutes: null, flags: ['Mismo celular que otra persona'] }], withoutEntry: [{ userId: 'u2', name: 'Funcionario Dos' }], rejections: [{ at: '2026-12-14T12:00:00Z', time: '09:00', name: 'Funcionario Dos', code: 'FUERA_DEL_AREA', distanceM: 42110, accuracyM: 15 }], totals: { people: 1, marks: 1, rejected: 1 } };
   it('muestra las marcas del día con sus avisos y quién no ha marcado', async () => {
     mockApi({ '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary });
     renderApp(<MarcajeAdminPage />);
     const table = await screen.findByRole('table', { name: 'Marcas del día' });
     expect(within(table).getByText('Funcionaria Uno')).toBeInTheDocument();
-    expect(within(table).getByText('08:30 · Celular (QR)')).toBeInTheDocument();
+    expect(within(table).getByText(/08:30 · Celular \(QR\)/)).toBeInTheDocument();
+    expect(within(table).getByText('Dentro del área, a unos 35 m de la sede (precisión ±12 m)')).toBeInTheDocument();
+    const rej = screen.getByRole('table', { name: 'Intentos rechazados del día' });
+    expect(within(rej).getByText('Fuera del área')).toBeInTheDocument();
+    expect(within(rej).getByText('42.110 m')).toBeInTheDocument();
+    expect(screen.getByText('Intentos rechazados del día (1)')).toBeInTheDocument();
     expect(within(table).getByText('Mismo celular que otra persona')).toBeInTheDocument();
     expect(document.body).toHaveTextContent(/Sin entrada este día.*Funcionario Dos/);
   });

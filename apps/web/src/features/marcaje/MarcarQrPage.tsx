@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, PageTitle } from '../../components/ui';
 import { ApiError, api, errorMessage } from '../../lib/api';
@@ -17,8 +17,46 @@ function locate(): Promise<{ lat: number; lng: number; accuracy: number }> {
   });
 }
 
+type GeoPermission = 'granted' | 'prompt' | 'denied' | 'unknown';
+/**
+ * Estado del permiso de ubicación del navegador para este sitio. El navegador pide el permiso una sola vez y recuerda la respuesta:
+ * ninguna página puede volver a pedirlo si se bloqueó. Algunos navegadores no informan el estado: queda «unknown».
+ */
+function useGeoPermission(): [GeoPermission, () => void] {
+  const [state, setState] = useState<GeoPermission>('unknown');
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let status: PermissionStatus | null = null;
+    let alive = true;
+    const onChange = () => { if (status && alive) setState(status.state as GeoPermission); };
+    navigator.permissions?.query({ name: 'geolocation' as PermissionName })
+      .then((s) => { status = s; if (alive) setState(s.state as GeoPermission); s.addEventListener?.('change', onChange); })
+      .catch(() => { if (alive) setState('unknown'); });
+    return () => { alive = false; status?.removeEventListener?.('change', onChange); };
+  }, [tick]);
+  return [state, () => setTick((n) => n + 1)];
+}
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+/** Explica antes de marcar por qué se pide la ubicación y si el permiso está activo, por activar o bloqueado. */
+function LocationNotice({ state, onRecheck }: { state: GeoPermission; onRecheck: () => void }) {
+  if (state === 'granted') return <Alert tone="success" title="Permiso de ubicación activo">Al registrar, el celular informará su ubicación una sola vez para comprobar que está en las dependencias del Servicio.</Alert>;
+  if (state === 'denied') {
+    return (
+      <Alert tone="danger" title="La ubicación está bloqueada para este sitio">
+        <p>Sin la ubicación no se puede marcar desde el celular. Para activarla:</p>
+        {isIos()
+          ? <p className="mt-1">En el iPhone: <strong>Ajustes &gt; Privacidad y seguridad &gt; Localización</strong>, active la localización y para <strong>Safari</strong> elija «Al usar la app». Si usa la app instalada, revise también su permiso de ubicación.</p>
+          : <p className="mt-1">En Android (Chrome): toque el <strong>candado</strong> junto a la dirección &gt; <strong>Permisos</strong> &gt; <strong>Ubicación</strong> &gt; <strong>Permitir</strong>. Revise además que la ubicación del celular esté encendida.</p>}
+        <p className="mt-1">O marque en la tableta de la oficina con su RUN y PIN.</p>
+        <div className="mt-2"><Button type="button" variant="secondary" onClick={onRecheck}>Ya lo activé, comprobar de nuevo</Button></div>
+      </Alert>
+    );
+  }
+  return <Alert tone="info" title="Se pedirá su ubicación">Al tocar el botón, el celular le preguntará si permite usar su ubicación: elija <strong>«Permitir»</strong>. Se consulta solo en ese momento para comprobar que está en las dependencias del Servicio; no se le sigue ni se guardan sus coordenadas.</Alert>;
+}
 /** Pantalla a la que lleva el QR de la tableta: confirma la marca, pide la ubicación y registra. */
 export function MarcarQrPage() {
+  const [permission, recheck] = useGeoPermission();
   const qc = useQueryClient();
   const [params] = useSearchParams();
   const token = params.get('t') ?? '';
@@ -31,10 +69,10 @@ export function MarcarQrPage() {
       return api<MarkResult>('/marcaje/mark/qr', { method: 'POST', json: { token, kind: today.data?.next ?? undefined, ...pos } });
     },
     onSuccess: (r) => { setError(null); setDone(r); qc.invalidateQueries({ queryKey: ['marcaje'] }); },
-    onError: (e) => setError(
+    onError: (e) => { recheck(); setError(
       !(e instanceof ApiError) && e instanceof Error ? e.message // la ubicación no se pudo obtener
-        : e instanceof ApiError && e.body.code === 'FUERA_DEL_AREA' && typeof e.body.distanceM === 'number' ? `${errorMessage(e)} (a unos ${e.body.distanceM} metros de la sede)` : errorMessage(e),
-    ),
+        : e instanceof ApiError && e.body.code === 'FUERA_DEL_AREA' && typeof e.body.distanceM === 'number' ? `${errorMessage(e)} (a unos ${e.body.distanceM.toLocaleString('es-CL')} metros de la sede)` : errorMessage(e),
+    ); },
   });
   const next = today.data?.next;
   return (
@@ -50,8 +88,9 @@ export function MarcarQrPage() {
           {today.data && !next && <Alert tone="info">Hoy ya registró su entrada y su salida.</Alert>}
           {next && (
             <>
-              <p className="mb-3 text-lg">Va a registrar su <strong>{KIND_LABEL[next].toLowerCase()}</strong>. Se consultará su ubicación solo ahora, para comprobar que está en las dependencias del Servicio.</p>
-              <Button type="button" disabled={mark.isPending} onClick={() => { setError(null); mark.mutate(); }}>{mark.isPending ? 'Registrando…' : `Registrar mi ${KIND_LABEL[next].toLowerCase()}`}</Button>
+              <p className="mb-3 text-lg">Va a registrar su <strong>{KIND_LABEL[next].toLowerCase()}</strong>.</p>
+              <LocationNotice state={permission} onRecheck={recheck} />
+              <Button type="button" disabled={mark.isPending || permission === 'denied'} onClick={() => { setError(null); mark.mutate(); }}>{mark.isPending ? 'Obteniendo su ubicación y registrando…' : `Registrar mi ${KIND_LABEL[next].toLowerCase()}`}</Button>
             </>
           )}
         </Card>
