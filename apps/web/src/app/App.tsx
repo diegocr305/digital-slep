@@ -37,6 +37,9 @@ import { KioskPage } from '../features/marcaje/KioskPage';
 import { MarcajePage } from '../features/marcaje/MarcajePage';
 import { MarcarQrPage } from '../features/marcaje/MarcarQrPage';
 import { MarcajeAdminPage } from '../features/marcaje/MarcajeAdminPage';
+import { OirsCasePage } from '../features/oirs/OirsCasePage';
+import { OirsInboxPage } from '../features/oirs/OirsInboxPage';
+import { OirsEntryPage, OirsLandingPage, OirsPrivacyPage, OirsTrackPage } from '../features/oirs/OirsPublicPages';
 import { LegalAdminPage } from '../features/legal/LegalAdminPage';
 import { LegalCasePage } from '../features/legal/LegalCasePage';
 import { LegalListPage } from '../features/legal/LegalListPage';
@@ -132,12 +135,19 @@ export function App() {
             <Route path="/verificar" element={<VerifyPage />} />
         <Route path="/tableta" element={<KioskPage />} />
             <Route path="/verificar/:code" element={<VerifyPage />} />
+            {/* Públicas: la ciudadanía no tiene usuario en la plataforma (correo verificado por código). */}
+            <Route path="/oirs" element={<OirsLandingPage />} />
+            <Route path="/oirs/ingresar" element={<OirsEntryPage />} />
+            <Route path="/oirs/consultar" element={<OirsTrackPage />} />
+            <Route path="/oirs/privacidad" element={<OirsPrivacyPage />} />
             <Route path="/guia-de-estilo" element={<StyleGuidePage />} />
             <Route element={<RequireAuth><Shell /></RequireAuth>}>
               <Route index element={<Navigate to="/inicio" replace />} />
               <Route path="/inicio" element={<Home />} />
               <Route path="/subrogancias" element={<SubrogationPage />} />
           <Route path="/procedimientos" element={<ProceduresPage />} />
+          <Route path="/oirs/bandeja" element={<OirsInboxPage />} />
+          <Route path="/oirs/casos/:id" element={<OirsCasePage />} />
           <Route path="/marcaje" element={<MarcajePage />} />
           <Route path="/marcar" element={<MarcarQrPage />} />
           <Route path="/marcaje/administrar" element={<MarcajeAdminPage />} />

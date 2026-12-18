@@ -5,6 +5,7 @@ User-agent: *
 Allow: /$
 Allow: /login$
 Allow: /verificar$
+Allow: /oirs$
 Allow: /favicon
 Allow: /logos/
 Allow: /og-image.png

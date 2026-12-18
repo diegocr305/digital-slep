@@ -17,6 +17,8 @@ export interface Notice {
   button?: { label: string; to: string };
   /** Texto destacado en rojo (observación de un rechazo, plazo vencido). */
   alert?: string;
+  /** Pie del aviso. Por defecto remite a la Mesa de ayuda (personal del Servicio); para la ciudadanía se indica otro. */
+  footer?: string;
 }
 
 const NAVY = '#232d6b';
@@ -61,7 +63,7 @@ export class NotifyService {
       ...(n.button ? [`${n.button.label}: ${link(n.button.to)}`, ''] : []),
       ...(qa ? ['Ambiente de pruebas (QA): los datos de este aviso no tienen validez.', ''] : []),
       'Servicio Local de Educación Pública Valparaíso · SLEP Digital',
-      'Aviso automático: no respondas este correo. Si tienes dudas, usa la Mesa de ayuda de la plataforma.',
+      `Aviso automático: no respondas este correo. ${n.footer ?? 'Si tienes dudas, usa la Mesa de ayuda de la plataforma.'}`,
     ].join('\n');
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:#eef1f5;font-family:Arial,Helvetica,sans-serif;color:#1f2937">
@@ -84,7 +86,7 @@ ${n.button ? `<table role="presentation" cellpadding="0" cellspacing="0" style="
 </td></tr>
 <tr><td colspan="2" style="background:#f4f6fa;padding:16px 24px;font-size:12px;color:#6b7280;line-height:1.5">
 <strong style="color:${NAVY}">Servicio Local de Educación Pública Valparaíso</strong> · Valparaíso | Juan Fernández<br>
-Aviso automático de SLEP Digital. No respondas este correo. Si tienes dudas, usa la Mesa de ayuda de la plataforma.<br>
+Aviso automático de SLEP Digital. No respondas este correo. ${esc(n.footer ?? 'Si tienes dudas, usa la Mesa de ayuda de la plataforma.')}<br>
 Ingresa siempre con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚnica.</td></tr>
 </table></td></tr></table></body></html>`;
     return { subject, text, html };

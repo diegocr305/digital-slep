@@ -30,6 +30,7 @@ model User {
   attendancePin    AttendancePin?   @relation("AttendancePinUser")
   attendancePhones AttendancePhone[] @relation("AttendancePhoneUser")
   attendanceMarks  AttendanceMark[] @relation("AttendanceMarkUser")
+  oirsAssignments  OirsAssignment[] @relation("OirsAssignee")
   serviceRequests  ServiceRequest[] @relation("ServiceRequestRequester")
   gender           String?
   initials         String?
@@ -1741,4 +1742,149 @@ model AttendanceMark {
   @@index([day])
   @@index([userId, at])
   @@index([clientKey, day])
+}
+
+// ---------- OIRS: solicitudes, sugerencias, reclamos y felicitaciones de la ciudadanía ----------
+// Reemplaza al proceso OIRS de SIMPLE. Ver docs/oirs.md. La persona que escribe no tiene usuario en la plataforma: se identifica con un correo verificado por código.
+model OirsRequest {
+  id                String           @id @default(uuid()) @db.Uuid
+  /// OIRS-2026-0001
+  code              String           @unique
+  year              Int
+  seq               Int
+  /// Código impredecible con el que la persona consulta el estado (junto con un código enviado a su correo).
+  trackingCode      String           @unique
+  /// SOLICITUD | SUGERENCIA | FELICITACION | RECLAMO (reclamos y denuncias)
+  category          String
+  /// INGRESADA | DERIVADA | EN_REVISION | CERRADA | ERROR_ENVIO
+  status            String           @default("INGRESADA")
+  /// CORREO_VERIFICADO | CLAVE_UNICA
+  channel           String           @default("CORREO_VERIFICADO")
+  identityValidated Boolean          @default(false)
+  name              String
+  run               String?
+  email             String
+  phone             String?
+  subject           String
+  description       String
+  /// Documento con datos sensibles: sin identidad validada se entrega en forma presencial.
+  sensitive         Boolean          @default(false)
+  /// ELECTRONICA | PRESENCIAL
+  deliveryMode      String           @default("ELECTRONICA")
+  /// NO_APLICA | PENDIENTE_RETIRO | ENTREGADA
+  deliveryStatus    String           @default("NO_APLICA")
+  /// Plazo máximo de respuesta y plazo interno, en días hábiles según OirsSetting "policy".
+  dueAt             DateTime         @db.Date
+  internalDueAt     DateTime         @db.Date
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  closedAt          DateTime?
+  assignments       OirsAssignment[]
+  responses         OirsResponse[]
+  events            OirsEvent[]
+
+  @@unique([year, seq])
+  @@index([status, dueAt])
+  @@index([email])
+}
+
+/// Una derivación a una persona. Un caso puede tener varias a la vez.
+model OirsAssignment {
+  id                  String      @id @default(uuid()) @db.Uuid
+  requestId           String      @db.Uuid
+  /// Número de la derivación dentro del caso.
+  seq                 Int
+  assigneeId          String      @db.Uuid
+  /// AREA | SUBDIRECCION | JEFATURA (reclamos y denuncias: subdirección, o jefatura con fundamento)
+  groupKind           String
+  instruction         String
+  authorizationReason String?
+  /// PENDIENTE | ACEPTADA | RESPONDIDA | OBSERVADA | DEVUELTA | ANULADA
+  status              String      @default("PENDIENTE")
+  dueAt               DateTime    @db.Date
+  returnReason        String?
+  /// Aporte de la persona para la respuesta.
+  contribution        String?
+  contributedAt       DateTime?
+  /// Observación de OIRS al devolver el aporte.
+  observation         String?
+  assignedById        String      @db.Uuid
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  request             OirsRequest @relation(fields: [requestId], references: [id])
+  assignee            User        @relation("OirsAssignee", fields: [assigneeId], references: [id])
+
+  @@unique([requestId, seq])
+  @@index([assigneeId, status])
+}
+
+model OirsResponse {
+  id           String      @id @default(uuid()) @db.Uuid
+  requestId    String      @db.Uuid
+  /// DIRECTA (OIRS responde sin derivar) | CONSOLIDADA (con aportes de las áreas)
+  kind         String
+  templateCode String?
+  body         String
+  /// Pie de firma: copia al momento de aprobar. No cambia si luego cambia el padrón.
+  signature    String
+  /// PREPARADA | ENVIADA | ERROR_ENVIO
+  status       String      @default("PREPARADA")
+  authorId     String      @db.Uuid
+  sentAt       DateTime?
+  sendError    String?
+  createdAt    DateTime    @default(now())
+  request      OirsRequest @relation(fields: [requestId], references: [id])
+
+  @@index([requestId])
+}
+
+model OirsEvent {
+  id         String      @id @default(uuid()) @db.Uuid
+  requestId  String      @db.Uuid
+  at         DateTime    @default(now())
+  /// Usuario interno, o null cuando lo hizo la persona o el sistema.
+  actorId    String?     @db.Uuid
+  actorLabel String
+  action     String
+  detail     String?
+  request    OirsRequest @relation(fields: [requestId], references: [id])
+
+  @@index([requestId, at])
+}
+
+/// Código de 6 dígitos enviado al correo (ingreso o consulta). Solo se guarda su huella.
+model OirsEmailCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  email      String
+  /// INGRESO | SEGUIMIENTO
+  purpose    String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  verifiedAt DateTime?
+  usedAt     DateTime?
+  ipHash     String?
+  createdAt  DateTime  @default(now())
+
+  @@index([email, createdAt])
+  @@index([ipHash, createdAt])
+}
+
+model OirsTemplate {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  name      String
+  body      String
+  active    Boolean  @default(true)
+  /// false: texto de ejemplo, por validar con OIRS.
+  validated Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+/// Valores que la administración puede cambiar: contacto y plazos. `validated=false` marca los de ejemplo.
+model OirsSetting {
+  key       String   @id
+  value     Json
+  validated Boolean  @default(false)
+  updatedAt DateTime @updatedAt
 }

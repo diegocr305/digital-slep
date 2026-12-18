@@ -18,6 +18,7 @@ export const ROLE_LABEL: Record<(typeof ROLES)[number], string> = {
   ESTABLECIMIENTO: 'Personal de establecimiento',
   JURIDICA: 'Jurídica (equipo)',
   JURIDICA_ADMIN: 'Jurídica (administración)',
+  OIRS: 'OIRS (atención ciudadana)',
 };
 
 /**
