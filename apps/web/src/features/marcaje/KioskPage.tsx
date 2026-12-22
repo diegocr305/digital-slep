@@ -2,9 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Alert, Button, FormField } from '../../components/ui';
 import { CSRF_HEADERS } from '../../lib/api';
+import { KIOSK_CU_FLAG, KIOSK_KEY, clearKioskCu } from './kioskCu';
 import { KioskQr, MarkResult } from './types';
 
-const KEY = 'slep-tableta';
+const KEY = KIOSK_KEY;
 class KioskError extends Error { constructor(message: string, public status: number, public code?: string) { super(message); } }
 
 /** La tableta no usa la sesión de una persona: se identifica con su código de equipo. Una respuesta 401 no cierra sesión, solo muestra el mensaje. */
@@ -50,6 +51,7 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
   const [result, setResult] = useState<MarkResult | null>(null);
   const [error, setError] = useState<{ text: string; unauthorized?: boolean } | null>(null);
   const runRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { clearKioskCu(); }, []);
   useEffect(() => { if (qr.data) offset.current = Date.parse(qr.data.serverNow) - Date.now(); }, [qr.data]);
   useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (!result) return; const id = setTimeout(() => setResult(null), 6000); return () => clearTimeout(id); }, [result]);
@@ -80,6 +82,7 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
         <p className="mt-2 text-sm">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
       </section>
       <section aria-label="Marcar con RUN y PIN">
+        <a href="/auth/claveunica/login?returnTo=%2Ftableta%2Fmarcar" onClick={() => localStorage.setItem(KIOSK_CU_FLAG, String(Date.now()))} className="mb-4 block rounded bg-[#0f69c4] px-4 py-4 text-center text-lg font-bold text-white hover:bg-[#0b57a4] focus-visible:outline-4">Marcar con ClaveÚnica</a>
         {qr.data?.pinEnabled === false ? (
           <div role="status" className="rounded border border-[var(--color-border)] bg-white p-6">
             <h1 className="mb-3 text-2xl font-bold">Marcar asistencia</h1>

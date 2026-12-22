@@ -181,6 +181,20 @@ describe('PIN y marcaje en la tableta', () => {
     expect(r.body.code).toBe('TABLETA_CON_MARCAS');
     expect(await prisma.attendanceDevice.count({ where: { id: deviceId } })).toBe(1);
   });
+  it('con ClaveÚnica en la tableta marca entrada y salida usando el código del equipo, sin ubicación', async () => {
+    const tab = (who: string, t: string | undefined, body: object = {}) => { const r = post(who, '/marcaje/mark/tablet', body); return t ? r.set('x-device-token', t) : r; };
+    expect((await tab(EMP1, undefined)).status).toBe(403); // sin el código de la tableta no se puede
+    expect((await tab(EMP1, 'codigo-falso-de-una-tableta-que-no-existe')).body.code).toBe('TABLETA_NO_AUTORIZADA');
+    expect((await tab(ESC, token)).status).toBe(403); // el personal de establecimientos no accede al marcaje
+    const e = await tab(EMP1, token);
+    expect(e.status).toBe(200);
+    expect(e.body).toMatchObject({ name: 'Funcionaria Uno', kind: 'ENTRADA' });
+    expect((await tab(EMP1, token)).body).toMatchObject({ kind: 'SALIDA' });
+    expect((await tab(EMP1, token)).body.code).toBe('YA_TIENE_SALIDA');
+    const marks = await prisma.attendanceMark.findMany({ where: { userId: ID[EMP1] }, orderBy: { at: 'asc' } });
+    expect(marks.map((m) => [m.kind, m.channel, m.status, m.geo])).toEqual([['ENTRADA', 'TABLETA', 'VALIDA', 'NA'], ['SALIDA', 'TABLETA', 'VALIDA', 'NA']]);
+    expect(marks[0].deviceId).toBe(deviceId);
+  });
   it('el mensaje de error no dice si el RUN existe; el PIN se bloquea tras 5 intentos y Gestión de Personas lo restablece', async () => {
     await setPin(EMP1);
     const unknown = await kioskPost(token, '/mark', { run: run(57999999), pin: '483920', kind: 'ENTRADA' });

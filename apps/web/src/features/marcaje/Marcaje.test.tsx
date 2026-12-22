@@ -5,6 +5,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { AuthProvider, LoginPage, RequireAuth } from '../auth/auth';
 import { mockApi, renderApp } from '../../test-utils';
 import { KioskPage } from './KioskPage';
+import { KioskClaveUnicaPage } from './KioskClaveUnicaPage';
 import { MarcarQrPage } from './MarcarQrPage';
 import { MarcajeAdminPage } from './MarcajeAdminPage';
 import { MarcajePage } from './MarcajePage';
@@ -47,6 +48,44 @@ describe('Marcar asistencia (celular y computador)', () => {
   });
 });
 
+describe('Marcar con ClaveÚnica en la tableta', () => {
+  const qr = { url: 'https://x/marcar?t=1', image: 'data:image/png;base64,AAAA', rotateSeconds: 25, serverNow: '2026-12-14T11:00:00Z', siteName: 'Blanco 937, Valparaíso', deviceName: 'Recepción', pinEnabled: true };
+  it('la tableta ofrece el botón de ClaveÚnica sin quitar el QR', async () => {
+    localStorage.setItem('slep-tableta', TOKEN);
+    mockApi({ '/api/v1/marcaje/kiosk/qr': qr });
+    render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
+    const link = await screen.findByRole('link', { name: 'Marcar con ClaveÚnica' });
+    expect(link).toHaveAttribute('href', '/auth/claveunica/login?returnTo=%2Ftableta%2Fmarcar');
+    expect(await screen.findByAltText('Código QR para marcar desde el celular')).toBeInTheDocument();
+    fireEvent.click(link);
+    expect(localStorage.getItem('slep-tableta-cu')).toBeTruthy();
+  });
+  it('registra la marca con el código de la tableta y cierra la sesión', async () => {
+    localStorage.setItem('slep-tableta', TOKEN);
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/tablet': () => ({ body: { name: 'Funcionaria Uno', kind: 'ENTRADA', at: '', time: '08:31', message: 'Entrada registrada a las 08:31.' } }), 'POST /auth/logout': () => ({ body: { redirect: '/login' } }) });
+    renderApp(<KioskClaveUnicaPage />, { path: '/tableta/marcar', route: '/tableta/marcar' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    expect(await screen.findByText(/Entrada registrada a las 08:31/)).toBeInTheDocument();
+    const post = calls.find((c) => c.method === 'POST' && c.url.includes('mark/tablet'))!;
+    expect(header(post, 'x-device-token')).toBe(TOKEN);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión ahora' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+    vi.unstubAllGlobals();
+  });
+  it('si la persona cancela, cierra la sesión sin marcar', async () => {
+    localStorage.setItem('slep-tableta', TOKEN);
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /auth/logout': () => ({ body: { redirect: '/login' } }) });
+    renderApp(<KioskClaveUnicaPage />, { path: '/tableta/marcar', route: '/tableta/marcar' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar y cerrar sesión' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+    expect(calls.some((c) => c.url.includes('mark/tablet'))).toBe(false);
+    vi.unstubAllGlobals();
+  });
+});
 describe('Marca por QR', () => {
   const geo = (impl: (ok: PositionCallback, err: PositionErrorCallback) => void) => Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: impl } });
   const open = (route = '/marcar?t=v1.abc.def') => renderApp(<MarcarQrPage />, { path: '/marcar', route });

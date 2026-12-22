@@ -179,6 +179,20 @@ export class MarcajeService {
       observation: phone.observed ? `Su marca quedó observada: ${phone.observed}. Gestión de Personas la revisará. Si cambió de celular, regístrelo en «Marcar asistencia».` : null,
     };
   }
+  /**
+   * Marca con ClaveÚnica desde la tableta de la oficina (para quien olvidó el celular). La persona ingresó con su ClaveÚnica en la tableta;
+   * el código secreto del equipo reemplaza a la ubicación (la tableta está dentro de la sede). La pantalla cierra la sesión apenas termina.
+   */
+  async markFromTablet(u: AuthUser, token: string | undefined, raw: unknown) {
+    const b = parse(z.object({ kind: kindEnum.optional() }), raw);
+    if (u.authMethod !== 'dev' && !loadEnv().MARCAJE_ALLOWED_METHODS.includes(u.authMethod)) throw fail(403, 'METODO_NO_PERMITIDO', 'Su método de ingreso no está habilitado para marcar. Ingrese con ClaveÚnica.');
+    const d = await this.deviceOf(token).catch(() => { throw fail(403, 'TABLETA_NO_AUTORIZADA', 'Esta tableta no está inscrita o fue desactivada.'); });
+    const today = await this.prisma.attendanceMark.findMany({ where: { userId: u.id, day: dateOnly(santiagoDay(new Date())) }, select: { kind: true, at: true } });
+    const kind = b.kind ?? nextKind(today);
+    if (!kind) throw fail(409, 'YA_TIENE_SALIDA');
+    const m = await this.register({ userId: u.id, kind, channel: 'TABLETA', deviceId: d.id, siteId: d.siteId, authMethod: this.authLabel(u), geo: 'NA', minIntervalMin: d.site.minIntervalMin });
+    return { name: u.fullName, kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.` };
+  }
   // ---------- Celulares de confianza ----------
   private phoneView(p: { id: string; name: string; createdAt: Date; lastUsedAt: Date | null; keyHash: string }, currentHash: string | null) {
     return { id: p.id, name: p.name, createdAt: p.createdAt.toISOString(), lastUsedAt: p.lastUsedAt?.toISOString() ?? null, current: !!currentHash && p.keyHash === currentHash };
@@ -487,6 +501,7 @@ export class MarcajeController {
   @Get('me/phones') phones(@CurrentUser() u: AuthUser, @Headers('x-phone-key') key?: string) { return this.svc.myPhones(u, key); }
   @Post('me/phones') @HttpCode(200) addPhone(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.registerPhone(u, b); }
   @Post('me/phones/:id/remove') @HttpCode(200) removePhone(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Headers('x-phone-key') key?: string) { return this.svc.removeMyPhone(u, id, key); }
+  @Post('mark/tablet') @HttpCode(200) tablet(@CurrentUser() u: AuthUser, @Headers('x-device-token') token: string | undefined, @Body() b: unknown) { return this.svc.markFromTablet(u, token, b); }
   @Post('mark/qr') @HttpCode(200) qr(@CurrentUser() u: AuthUser, @Req() req: Request, @Body() b: unknown) { return this.svc.markByQr(u, ctxOf(req), b); }
 }
 

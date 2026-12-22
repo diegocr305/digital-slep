@@ -34,6 +34,7 @@ import { NewSolicitudPage } from '../features/solicitudes/NewSolicitudPage';
 import { SolicitudDetailPage } from '../features/solicitudes/SolicitudDetailPage';
 import { SolicitudesAdminPage } from '../features/solicitudes/SolicitudesAdminPage';
 import { KioskPage } from '../features/marcaje/KioskPage';
+import { KioskClaveUnicaPage } from '../features/marcaje/KioskClaveUnicaPage';
 import { MarcajePage } from '../features/marcaje/MarcajePage';
 import { MarcarQrPage } from '../features/marcaje/MarcarQrPage';
 import { MarcajeAdminPage } from '../features/marcaje/MarcajeAdminPage';
@@ -134,6 +135,7 @@ export function App() {
             {/* Pública: la abre el QR de las actas, sin iniciar sesión. */}
             <Route path="/verificar" element={<VerifyPage />} />
         <Route path="/tableta" element={<KioskPage />} />
+            <Route path="/tableta/marcar" element={<RequireAuth><KioskClaveUnicaPage /></RequireAuth>} />
             <Route path="/verificar/:code" element={<VerifyPage />} />
             {/* Públicas: la ciudadanía no tiene usuario en la plataforma (correo verificado por código). */}
             <Route path="/oirs" element={<OirsLandingPage />} />

@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ReactNode, createContext, useContext, useState } from 'react';
+import { ReactNode, createContext, useContext, useEffect, useState } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, AppFooter, BrandLogo, Button, FormField, TopStripe } from '../../components/ui';
 import { AuthConfig, Me, api, authApi, devSession } from '../../lib/api';
 import { usePageMeta } from '../../lib/seo';
+import { clearKioskCu, kioskCuPending } from '../marcaje/kioskCu';
 
 const Ctx = createContext<{ me: Me | null; loading: boolean; logout: () => void }>({ me: null, loading: true, logout: () => {} });
 export const useMe = () => useContext(Ctx);
@@ -86,6 +87,9 @@ export function LoginPage() {
   const methods = cfg.data?.identityProvider === 'session' ? cfg.data.loginMethods : [];
   const expired = new URLSearchParams(window.location.search).get('motivo') === 'sesion_expirada';
   const message = notice.data?.notice ? NOTICES[notice.data.notice] : expired ? NOTICES.sesion_expirada : null;
+  // Tableta de la oficina: tras terminar con ClaveÚnica (o cerrar su sesión) vuelve sola a la pantalla de la tableta.
+  const fromKiosk = kioskCuPending();
+  useEffect(() => { if (fromKiosk && notice.isSuccess && !notice.data?.notice && !expired) { clearKioskCu(); window.location.replace('/tableta'); } }, [fromKiosk, notice.isSuccess, notice.data, expired]);
   return (
     <div className="flex min-h-screen flex-col bg-[#eef1f6]">
       <TopStripe />
@@ -98,6 +102,7 @@ export function LoginPage() {
           </div>
           <div className="p-6">
             {message && <Alert tone="warning" title="Sesión finalizada">{message}</Alert>}
+            {fromKiosk && message && <p className="mb-4 text-center"><a className="underline" href="/tableta" onClick={() => clearKioskCu()}>Volver a la pantalla de la tableta</a></p>}
             <h2 className="text-center text-lg font-bold text-[var(--color-ink)]">Inicie sesión con su cuenta institucional</h2>
             <p className="mb-5 mt-1 text-center text-sm text-[var(--color-muted)]">El sistema reconoce su perfil automáticamente según su identidad.</p>
             {methods.length > 0 && (
