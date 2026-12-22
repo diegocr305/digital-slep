@@ -23,6 +23,7 @@ import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { computeResult } from './etl/catalogo-etl';
 import { PlanningAccess } from './planning-access';
 import { PENDIENTES_PLANIFICACION, calificacionDe, ruleOf } from './adp-calificacion';
+import { renderCalificacionPdf } from './adp-calificacion.pdf';
 import { applyMatriz } from './adp-matriz';
 import { MatrizFormatError, parseMatrizXlsx } from './adp-matriz-xlsx';
 
@@ -38,9 +39,11 @@ const ymd = (s: string) => new Date(`${s}T00:00:00Z`);
 const num = z.union([z.literal(''), z.string().trim().regex(/^-?\d+([.,]\d+)?$/, 'Número inválido')]).optional();
 const toNum = (s?: string) => (s == null || s === '' ? null : Number(s.replace(',', '.')));
 const target = z.object({ year: z.coerce.number().int().min(1).max(6), hito: z.enum(HITOS) });
-const saveBody = target.extend({ numerator: num, denominator: num, assumptionApplies: z.boolean().optional(), assumptionName: z.string().trim().max(200).optional() });
+const saveBody = target.extend({ numerator: num, denominator: num, assumptionApplies: z.boolean().optional(), assumptionName: z.string().trim().max(200).optional(), reportComment: z.string().trim().max(2000).optional() });
 const sendBody = target;
 const reviewBody = target.extend({ action: z.enum(['OBSERVAR', 'DEVOLVER', 'FINALIZAR']), indicatorId: z.string().uuid().optional(), note: z.string().trim().max(2000).optional().transform((v) => v || undefined) });
+const evalBody = target.extend({ indicatorId: z.string().uuid(), numerator: num, denominator: num, foundation: z.string().trim().max(2000).optional() });
+const docBody = z.object({ kind: z.string().trim().min(3).max(60), convYear: z.coerce.number().int().min(1).max(10).optional().nullable(), number: z.string().trim().max(60).optional(), docDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)), docName: z.string().trim().max(200).optional() });
 const fileBody = target.extend({ kind: z.enum(['MEDIO', 'SUPUESTO']), mediumId: z.string().uuid().optional(), name: z.string().trim().min(3, 'Escriba el nombre del medio de verificación cargado').max(200) });
 const rexBody = z.object({ number: z.string().trim().min(1).max(60), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha AAAA-MM-DD') });
 const mediaBody = z.object({ indicatorId: z.string().uuid(), year: z.coerce.number().int().min(1).max(6), names: z.array(z.string().trim().min(2).max(300)).max(20) });
@@ -131,14 +134,14 @@ export class AdpIiService {
 
   // ---------- Listado y carátula ----------
   async convenios(u: AuthUser) {
-    const plans = await this.prisma.monitoringPlan.findMany({ where: { instrument: 'ADP_II' }, include: { indicators: { select: { code: true } }, adpDocuments: { where: { kind: 'REX' } } }, orderBy: { code: 'asc' } });
+    const plans = await this.prisma.monitoringPlan.findMany({ where: { instrument: 'ADP_II' }, include: { indicators: { select: { code: true } }, adpDocuments: { where: { kind: { in: ['REX_CONVENIO', 'REX'] } }, orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: { code: 'asc' } });
     const out = [];
     for (const p of plans) {
       let visible = false;
       for (const i of p.indicators) if ((await this.abilities(u, i.code)).view) { visible = true; break; }
       if (!visible) continue;
       const rex = p.adpDocuments[0];
-      out.push({ id: p.id, code: p.code, title: p.title, owner: p.owner, status: p.status, periodFrom: iso(p.periodFrom), periodTo: iso(p.periodTo), rex: rex ? { number: rex.number, date: iso(rex.docDate) } : null, resolutionText: ((p.meta ?? {}) as { resolucion?: string }).resolucion ?? null });
+      out.push({ id: p.id, code: p.code, title: p.title, owner: p.owner, status: p.status, periodFrom: iso(p.periodFrom), periodTo: iso(p.periodTo), rex: rex ? { number: rex.number, date: iso(rex.docDate ?? new Date()) } : null, resolutionText: ((p.meta ?? {}) as { resolucion?: string }).resolucion ?? null });
     }
     return out;
   }
@@ -157,7 +160,7 @@ export class AdpIiService {
     const hito = (HITOS as readonly string[]).includes(rawHito ?? '') ? (rawHito as (typeof HITOS)[number]) : def.hito;
     const delivery = await this.prisma.adpDelivery.findUnique({ where: { planId_year_hito: { planId, year, hito } }, include: { entries: { include: { files: { where: { current: true } } } } } });
     const media = await this.prisma.adpMedium.findMany({ where: { indicatorId: { in: visible.map((i) => i.id) }, year, active: true }, orderBy: { position: 'asc' } });
-    const rex = await this.prisma.adpDocument.findUnique({ where: { planId_kind: { planId, kind: 'REX' } } });
+    const rex = await this.prisma.adpDocument.findFirst({ where: { planId, kind: { in: ['REX_CONVENIO', 'REX'] } }, orderBy: { createdAt: 'desc' } });
     const meta = (plan.meta ?? {}) as { resolucion?: string; fechaResolucion?: string; cargo?: string };
     const items = visible.map((i) => {
       const x = (i.extra ?? {}) as { metasPorAnio?: unknown[]; criteriosPorAnio?: string[] };
@@ -178,7 +181,7 @@ export class AdpIiService {
     return {
       id: plan.id, code: plan.code, title: plan.title, owner: plan.owner, cargo: meta.cargo ?? null, status: plan.status,
       periodFrom: iso(plan.periodFrom), periodTo: iso(plan.periodTo),
-      rex: rex ? { number: rex.number, date: iso(rex.docDate), hasFile: true } : meta.resolucion ? { number: meta.resolucion, date: meta.fechaResolucion ?? null, hasFile: false } : null,
+      rex: rex ? { number: rex.number, date: iso(rex.docDate ?? new Date()), hasFile: true } : meta.resolucion ? { number: meta.resolucion, date: meta.fechaResolucion ?? null, hasFile: false } : null,
       years, year, hito, hitoLabel: HITO_LABEL[hito], period: years.find((y) => y.year === year)!.hitos.find((h) => h.hito === hito)!,
       delivery: delivery ? { id: delivery.id, status: delivery.status, statusLabel: STATUS_LABEL[delivery.status], sentCount: delivery.sentCount, submittedAt: delivery.submittedAt?.toISOString() ?? null, reviewedAt: delivery.reviewedAt?.toISOString() ?? null } : { id: null, status: 'BORRADOR', statusLabel: STATUS_LABEL.BORRADOR, sentCount: 0, submittedAt: null, reviewedAt: null },
       items, events: events.map((e) => ({ id: e.id, at: e.at.toISOString(), actor: e.actorName, kind: e.kind, note: e.note, indicatorId: e.indicatorId })),
@@ -192,7 +195,8 @@ export class AdpIiService {
    * del convenio (o la provisoria) lo que el directivo informó en la entrega, sin guardar nada. En producción no existe: responde 404.
    * Falta la evaluación de la jefatura, la aceptación de supuestos y la firma (ver PENDIENTES_PLANIFICACION).
    */
-  async calificacion(u: AuthUser, planId: string, rawYear?: string, rawHito?: string) {
+  /** Cálculo de la evaluación semestral o de la propuesta anual: usa lo evaluado por Planificación y, si falta, lo informado. */
+  private async calificacionData(u: AuthUser, planId: string, rawYear?: string, rawHito?: string) {
     if (!simulation()) throw new NotFoundException();
     const { plan, visible, ab, isAdmin } = await this.load(u, planId);
     if (!isAdmin && !visible.some((i) => ab.get(i.id)!.review)) throw new ForbiddenException('No le corresponde revisar este convenio');
@@ -201,23 +205,66 @@ export class AdpIiService {
     const delivery = await this.deliveryFor(planId, t.year, t.hito, false);
     const entries = delivery ? await this.prisma.adpEntry.findMany({ where: { deliveryId: delivery.id } }) : [];
     const { rule, configured } = ruleOf(plan.meta);
+    const is6M = t.hito === '6M';
+    const evalOf = (e?: (typeof entries)[number]) => (e ? (is6M ? { numerator: d(e.evalNumerator6M), denominator: d(e.evalDenominator6M), result: d(e.evalResult6M), foundation: e.evalFoundation6M ?? '' } : { numerator: d(e.evalNumeratorA), denominator: d(e.evalDenominatorA), result: d(e.evalResultA), foundation: e.evalFoundationA ?? '' }) : null);
     const calc = calificacionDe(visible.map((i) => {
       const x = (i.extra ?? {}) as { metasPorAnio?: unknown[]; criteriosPorAnio?: string[] };
       const e = entries.find((en) => en.indicatorId === i.id);
-      return { id: i.id, code: i.code, name: i.name, weight: d(i.weight), goalRaw: x.metasPorAnio?.[t.year - 1] ?? null, criterion: x.criteriosPorAnio?.[t.year - 1] ?? null, saved: !!e, result: d(e?.result), assumptionInformed: !!e?.assumptionApplies };
+      const ev = evalOf(e);
+      return { id: i.id, code: i.code, name: i.name, weight: d(i.weight), goalRaw: x.metasPorAnio?.[t.year - 1] ?? null, criterion: x.criteriosPorAnio?.[t.year - 1] ?? null, saved: !!e, result: ev?.result ?? d(e?.result), assumptionInformed: !!e?.assumptionApplies };
     }), rule);
+    const rows = calc.rows.map((r) => {
+      const e = entries.find((en) => en.indicatorId === r.id);
+      const ev = evalOf(e);
+      return { ...r, informed: { numerator: d(e?.numerator), denominator: d(e?.denominator), result: d(e?.result) }, evaluated: ev && ev.result != null ? { numerator: ev.numerator, denominator: ev.denominator, result: ev.result } : null, foundation: ev?.foundation ?? '', comment: e?.reportComment ?? '' };
+    });
     const status = delivery?.status ?? 'BORRADOR';
     return {
-      year: t.year, hito: t.hito, hitoLabel: HITO_LABEL[t.hito], annual: t.hito === 'ANUAL',
-      delivery: { status, statusLabel: STATUS_LABEL[status] },
-      provisional: true, ruleConfigured: configured, rule: { method: rule.method, cap: rule.cap, decimals: rule.decimals },
-      partialAccess: visible.length < plan.indicators.length,
-      rows: calc.rows, final: calc.final, complete: calc.complete, missing: calc.missing, weightsOk: calc.weightsOk, totalWeight: calc.totalWeight,
-      pendientes: PENDIENTES_PLANIFICACION,
+      plan, delivery, t,
+      view: {
+        year: t.year, hito: t.hito, hitoLabel: HITO_LABEL[t.hito], annual: t.hito === 'ANUAL',
+        delivery: { status, statusLabel: STATUS_LABEL[status] },
+        provisional: true, ruleConfigured: configured, rule: { method: rule.method, cap: rule.cap, decimals: rule.decimals },
+        partialAccess: visible.length < plan.indicators.length,
+        rows, allEvaluated: rows.length > 0 && rows.every((r) => !!r.evaluated), final: calc.final, complete: calc.complete, missing: calc.missing, weightsOk: calc.weightsOk, totalWeight: calc.totalWeight,
+        pendientes: PENDIENTES_PLANIFICACION,
+      },
     };
   }
-
-  /** Ficha técnica completa del indicador (solo lectura). */
+  async calificacion(u: AuthUser, planId: string, rawYear?: string, rawHito?: string) {
+    const { view, delivery } = await this.calificacionData(u, planId, rawYear, rawHito);
+    const sent = delivery ? await this.prisma.adpEvent.findFirst({ where: { deliveryId: delivery.id, kind: 'PROPUESTA_ENVIADA' }, orderBy: { at: 'desc' } }) : null;
+    return { ...view, proposalSent: sent ? { at: sent.at.toISOString(), by: sent.actorName, note: sent.note } : null };
+  }
+  /** PDF del informe (semestral o anual). Se puede ver y descargar en ambos hitos. */
+  async calificacionPdf(u: AuthUser, planId: string, rawYear?: string, rawHito?: string) {
+    const { plan, view } = await this.calificacionData(u, planId, rawYear, rawHito);
+    const data = await renderCalificacionPdf({
+      annual: view.annual, year: view.year, planCode: plan.code, title: plan.title, owner: plan.owner, generatedAt: new Date(), generatedBy: u.fullName, final: view.final, complete: view.complete, provisional: !view.ruleConfigured,
+      rows: view.rows.map((r) => ({ code: r.code, name: r.name, weight: r.weight, goalText: r.goalText, informed: r.informed, evaluated: r.evaluated, compliance: r.compliance, assumption: r.assumptionInformed, comment: r.comment, foundation: r.foundation })),
+    });
+    return { file: { contentType: 'application/pdf', filename: `ADP-II-${plan.code}-${view.annual ? 'propuesta-anual' : 'evaluacion-semestral'}-año-${view.year}.pdf` }, data };
+  }
+  /** Remite la propuesta anual al Director Ejecutivo. La evaluación semestral es interna y no se remite nunca. */
+  async sendProposal(u: AuthUser, planId: string, raw: unknown) {
+    const b = parse(target, raw);
+    if (b.hito !== 'ANUAL') throw new BadRequestException('La evaluación semestral es interna: no se remite al Director Ejecutivo. El envío es solo en el hito anual.');
+    const { plan, view, delivery } = await this.calificacionData(u, planId, String(b.year), b.hito);
+    if (!delivery) throw new NotFoundException('No hay entrega para ese año');
+    const sinEvaluar = view.rows.filter((r) => !r.evaluated).map((r) => r.code);
+    if (!view.complete || sinEvaluar.length) throw new ConflictException({ code: 'PROPUESTA_INCOMPLETA', message: `Falta la evaluación de Planificación en: ${sinEvaluar.join(', ') || 'algunos indicadores'}. Evalúe todos los indicadores antes de remitir la propuesta.` });
+    const pdf = await this.calificacionPdf(u, planId, String(b.year), b.hito);
+    const filename = safeName(pdf.file.filename);
+    const key = `planificacion/adp-ii/${plan.code}/docs/propuesta-${b.year}-${randomUUID()}-${filename.replace(/ /g, '_')}`;
+    await this.storage.put(key, pdf.data, 'application/pdf');
+    await this.prisma.$transaction(async (tx) => {
+      const evidence = await tx.evidenceFile.create({ data: { key, filename, contentType: 'application/pdf', size: pdf.data.length, sha256: sha256(pdf.data), uploadedById: u.id } });
+      await tx.adpDocument.create({ data: { planId, kind: 'ACTA_INFORME', convYear: b.year, docName: `Propuesta de calificación año ${b.year} (remitida al Director Ejecutivo)`, docDate: ymd(iso(new Date())), evidenceId: evidence.id, uploadedById: u.id } });
+      await tx.adpEvent.create({ data: { deliveryId: delivery.id, actorId: u.id, actorName: u.fullName, kind: 'PROPUESTA_ENVIADA', note: `Propuesta remitida al Director Ejecutivo: ${filename}` } });
+      await this.audit.record({ actorId: u.id, action: 'adp2.proposal.send', entity: 'AdpDelivery', entityId: delivery.id, diff: { year: b.year } }, tx);
+    });
+    return this.calificacion(u, planId, String(b.year), b.hito);
+  }  /** Ficha técnica completa del indicador (solo lectura). */
   async sheet(u: AuthUser, planId: string, indicatorId: string, rawYear?: string) {
     const { plan, visible } = await this.load(u, planId);
     await this.ensureMedia(plan);
@@ -239,15 +286,21 @@ export class AdpIiService {
     if (found || !create) return found;
     return this.prisma.adpDelivery.create({ data: { planId, year, hito } });
   }
-  private async entryView(entryId: string | null, indicatorId: string, year: number) {
+  private async entryView(entryId: string | null, indicatorId: string, year: number, canReview = false, deliveryId: string | null = null) {
     const media = await this.prisma.adpMedium.findMany({ where: { indicatorId, year, active: true }, orderBy: { position: 'asc' } });
     const entry = entryId ? await this.prisma.adpEntry.findUnique({ where: { id: entryId }, include: { files: { include: { evidence: { select: { filename: true, size: true } } }, orderBy: { version: 'desc' } } } }) : null;
     const names = await this.names(entry?.files.map((f) => f.uploadedById) ?? []);
     const fileView = (f: NonNullable<typeof entry>['files'][number]) => ({ id: f.id, name: f.name, filename: f.evidence.filename, size: f.evidence.size, version: f.version, current: f.current, by: names.get(f.uploadedById) ?? null, at: f.createdAt.toISOString() });
     return {
       numerator: d(entry?.numerator), denominator: d(entry?.denominator), result: d(entry?.result), assumptionApplies: !!entry?.assumptionApplies, assumptionName: entry?.assumptionName ?? '',
+      reportComment: entry?.reportComment ?? '',
+      // Observaciones y devoluciones de Planificación: siguen visibles durante la corrección y después de reenviar.
+      observations: deliveryId ? (await this.prisma.adpEvent.findMany({ where: { deliveryId, kind: { in: ['OBSERVACION', 'DEVUELTA'] }, OR: [{ indicatorId }, { indicatorId: null }] }, orderBy: { at: 'desc' }, take: 30 })).map((e) => ({ id: e.id, at: e.at.toISOString(), actor: e.actorName, kind: e.kind, note: e.note })) : [],
       media: media.map((m) => ({ id: m.id, name: m.name, files: (entry?.files ?? []).filter((f) => f.mediumId === m.id && f.kind === 'MEDIO').map(fileView) })),
       assumptionFiles: (entry?.files ?? []).filter((f) => f.kind === 'SUPUESTO').map(fileView),
+      // Evaluación de Planificación, separada por hito. Solo visible para quien tiene permiso de revisar.
+      eval6M: canReview && entry ? { numerator: d(entry.evalNumerator6M), denominator: d(entry.evalDenominator6M), result: d(entry.evalResult6M), foundation: entry.evalFoundation6M ?? '', at: entry.evalAt6M?.toISOString() ?? null } : null,
+      evalA: canReview && entry ? { numerator: d(entry.evalNumeratorA), denominator: d(entry.evalDenominatorA), result: d(entry.evalResultA), foundation: entry.evalFoundationA ?? '', at: entry.evalAtA?.toISOString() ?? null } : null,
     };
   }
   async entry(u: AuthUser, planId: string, indicatorId: string, rawYear?: string, rawHito?: string) {
@@ -260,7 +313,7 @@ export class AdpIiService {
     return {
       indicator: { id: i.id, code: i.code, name: i.name, formula: i.formula, goal: goal != null ? `${goal} %${x.criteriosPorAnio?.[t.year - 1] ? ` (${x.criteriosPorAnio[t.year - 1]})` : ''}` : null },
       year: t.year, hito: t.hito, status: delivery?.status ?? 'BORRADOR', editable: ab.report && p.status !== 'CERRADO' && (!delivery || EDITABLE.includes(delivery.status)),
-      ...(await this.entryView(entry?.id ?? null, indicatorId, t.year)),
+      ...(await this.entryView(entry?.id ?? null, indicatorId, t.year, ab.review, delivery?.id ?? null)),
     };
   }
   private async indicatorOf(u: AuthUser, planId: string, indicatorId: string) {
@@ -291,7 +344,7 @@ export class AdpIiService {
     if (denominator === 0) throw new BadRequestException('El denominador no puede ser 0');
     const applies = b.assumptionApplies ?? false;
     if (applies && !(b.assumptionName ?? '').trim()) throw new BadRequestException('Indique el nombre del medio que respalda el supuesto');
-    const data = { numerator, denominator, result: computeResult(i.kind, numerator, denominator), assumptionApplies: applies, assumptionName: applies ? b.assumptionName ?? null : null, updatedById: u.id };
+    const data = { numerator, denominator, result: computeResult(i.kind, numerator, denominator), assumptionApplies: applies, assumptionName: applies ? b.assumptionName ?? null : null, reportComment: b.reportComment ?? null, updatedById: u.id };
     await this.prisma.adpEntry.upsert({ where: { deliveryId_indicatorId: { deliveryId: delivery.id, indicatorId } }, create: { deliveryId: delivery.id, indicatorId, ...data }, update: data });
     await this.event(delivery.id, u, 'GUARDADA', undefined, indicatorId);
     await this.audit.record({ actorId: u.id, action: 'adp2.entry.save', entity: 'AdpDelivery', entityId: delivery.id, diff: { indicator: i.code, year: b.year, hito: b.hito } });
@@ -418,14 +471,15 @@ export class AdpIiService {
     await this.storage.put(key, file.buffer, 'application/pdf');
     await this.prisma.$transaction(async (tx) => {
       const evidence = await tx.evidenceFile.create({ data: { key, filename, contentType: 'application/pdf', size: file.size, sha256: sha256(file.buffer), uploadedById: u.id } });
-      await tx.adpDocument.upsert({ where: { planId_kind: { planId, kind: 'REX' } }, create: { planId, kind: 'REX', number: b.number, docDate: ymd(b.date), evidenceId: evidence.id, uploadedById: u.id }, update: { number: b.number, docDate: ymd(b.date), evidenceId: evidence.id, uploadedById: u.id } });
+      await tx.adpDocument.create({ data: { planId, kind: 'REX_CONVENIO', number: b.number, docDate: ymd(b.date), evidenceId: evidence.id, uploadedById: u.id, docName: 'Resolución del convenio' } });
       await this.audit.record({ actorId: u.id, action: 'adp2.rex.set', entity: 'MonitoringPlan', entityId: planId, diff: { number: b.number } }, tx);
     });
     return { ok: true };
   }
   async rex(u: AuthUser, planId: string) {
     await this.load(u, planId);
-    const doc = await this.prisma.adpDocument.findUnique({ where: { planId_kind: { planId, kind: 'REX' } }, include: { evidence: true } });
+    const doc = await this.prisma.adpDocument.findFirst({ where: { planId, kind: 'REX_CONVENIO' }, orderBy: { createdAt: 'desc' }, include: { evidence: true } })
+      ?? await this.prisma.adpDocument.findFirst({ where: { planId, kind: 'REX' }, orderBy: { createdAt: 'desc' }, include: { evidence: true } });
     if (!doc) throw new NotFoundException();
     return { file: doc.evidence, data: await this.storage.get(doc.evidence.key) };
   }
@@ -436,6 +490,86 @@ export class AdpIiService {
     const rows = await this.prisma.adpMedium.findMany({ where: { indicator: { planId }, active: true }, orderBy: [{ year: 'asc' }, { position: 'asc' }] });
     return plan.indicators.map((i) => ({ indicatorId: i.id, code: i.code, name: i.name, years: Array.from(new Set(rows.filter((r) => r.indicatorId === i.id).map((r) => r.year))).sort().map((year) => ({ year, names: rows.filter((r) => r.indicatorId === i.id && r.year === year).map((r) => r.name) })) }));
   }
+  // ---------- Evaluación de Planificación por indicador (ADP II ajuste 2) ----------
+  async saveEval(u: AuthUser, planId: string, raw: unknown) {
+    const b = parse(evalBody, raw);
+    const { plan, visible, ab, isAdmin } = await this.load(u, planId);
+    if (!isAdmin && !visible.some((i) => ab.get(i.id)!.review)) throw new ForbiddenException('No le corresponde evaluar este convenio');
+    const ind = visible.find((i) => i.id === b.indicatorId);
+    if (!ind) throw new NotFoundException('Indicador no encontrado');
+    const delivery = await this.deliveryFor(planId, b.year, b.hito, false);
+    if (!delivery) throw new NotFoundException('No hay entrega para ese año e hito');
+    const entry = await this.prisma.adpEntry.findUnique({ where: { deliveryId_indicatorId: { deliveryId: delivery.id, indicatorId: b.indicatorId } } });
+    if (!entry) throw new NotFoundException('El directivo no ha guardado antecedentes para este indicador');
+    const numerator = b.numerator !== undefined ? (b.numerator === '' ? null : Number(String(b.numerator).replace(',', '.'))) : null;
+    const denominator = b.denominator !== undefined ? (b.denominator === '' ? null : Number(String(b.denominator).replace(',', '.'))) : null;
+    if ((numerator == null) !== (denominator == null)) throw new BadRequestException('Indique el numerador y el denominador obtenidos, o ninguno');
+    if (denominator === 0) throw new BadRequestException('El denominador no puede ser 0');
+    const result = computeResult(ind.kind, numerator, denominator);
+    const is6M = b.hito === '6M';
+    const data = is6M
+      ? { evalNumerator6M: numerator !== null ? new Prisma.Decimal(numerator) : null, evalDenominator6M: denominator !== null ? new Prisma.Decimal(denominator) : null, evalResult6M: result !== null ? new Prisma.Decimal(result) : null, evalFoundation6M: b.foundation ?? null, evalBy6MId: u.id, evalAt6M: new Date() }
+      : { evalNumeratorA: numerator !== null ? new Prisma.Decimal(numerator) : null, evalDenominatorA: denominator !== null ? new Prisma.Decimal(denominator) : null, evalResultA: result !== null ? new Prisma.Decimal(result) : null, evalFoundationA: b.foundation ?? null, evalByAId: u.id, evalAtA: new Date() };
+    await this.prisma.adpEntry.update({ where: { id: entry.id }, data });
+    await this.audit.record({ actorId: u.id, action: 'adp2.eval.save', entity: 'AdpDelivery', entityId: delivery.id, diff: { indicator: ind.code, hito: b.hito } });
+    return this.entry(u, planId, b.indicatorId, String(b.year), b.hito);
+  }
+
+  // ---------- Expediente del directivo (ADP II ajuste 5) ----------
+  static readonly DOC_KINDS = ['REX_NOMBRAMIENTO', 'REX_CONVENIO', 'REX_CALIFICACION', 'CONVENIO_FIRMADO', 'REX_MODIFICACION', 'DESIGNACION_COMISION', 'ACTA_INFORME', 'OTRO'] as const;
+  static readonly DOC_LABEL: Record<string, string> = {
+    REX_NOMBRAMIENTO: 'REX de nombramiento', REX_CONVENIO: 'REX del convenio', REX_CALIFICACION: 'REX de calificación', CONVENIO_FIRMADO: 'Convenio firmado',
+    REX_MODIFICACION: 'REX de modificación', DESIGNACION_COMISION: 'Designación de la comisión', ACTA_INFORME: 'Acta e informe de evaluación', OTRO: 'Otro antecedente',
+  };
+  async documents(u: AuthUser, planId: string) {
+    const { plan, isAdmin, ab, visible } = await this.load(u, planId);
+    if (!isAdmin && !visible.some((i) => ab.get(i.id)!.review)) throw new ForbiddenException();
+    const totalYears = yearsOf(iso(plan.periodFrom), iso(plan.periodTo)).length;
+    const docs = await this.prisma.adpDocument.findMany({ where: { planId }, include: { evidence: { select: { id: true, filename: true, size: true, contentType: true } } }, orderBy: { createdAt: 'desc' } });
+    const view = (x: (typeof docs)[number]) => ({ id: x.id, number: x.number, docDate: x.docDate ? iso(x.docDate) : null, docName: x.docName, file: x.evidence, at: x.createdAt.toISOString() });
+    const slot = (kind: string, year: number | null) => {
+      const all = docs.filter((x) => (x.kind === kind || (kind === 'REX_CONVENIO' && x.kind === 'REX')) && (x.convYear ?? null) === year);
+      return all.length ? { ...view(all[0]), versions: all.slice(1).map(view) } : null;
+    };
+    const kind_rows = AdpIiService.DOC_KINDS.map((kind) => {
+      const needsYear = ['REX_CALIFICACION', 'ACTA_INFORME'].includes(kind);
+      return {
+        kind, label: AdpIiService.DOC_LABEL[kind] ?? kind, needsYear,
+        years: needsYear ? Array.from({ length: totalYears }, (_, k) => ({ convYear: k + 1, label: `Año ${k + 1}`, doc: slot(kind, k + 1) })) : null,
+        doc: needsYear ? null : slot(kind, null),
+      };
+    });    return { planId, owner: plan.owner, title: plan.title, totalYears, rows: kind_rows };
+  }
+  async documentFile(u: AuthUser, planId: string, docId: string) {
+    const { isAdmin, ab, visible } = await this.load(u, planId);
+    if (!isAdmin && !visible.some((i) => ab.get(i.id)!.review)) throw new ForbiddenException();
+    const doc = await this.prisma.adpDocument.findFirst({ where: { id: docId, planId }, include: { evidence: true } });
+    if (!doc) throw new NotFoundException();
+    return { file: doc.evidence, data: await this.storage.get(doc.evidence.key) };
+  }  async uploadDocument(u: AuthUser, planId: string, raw: unknown, file: Express.Multer.File | undefined) {
+    const { plan, isAdmin, ab, visible } = await this.load(u, planId);
+    if (!isAdmin && !visible.some((i) => ab.get(i.id)!.review)) throw new ForbiddenException();
+    const b = parse(docBody, raw);
+    if (!AdpIiService.DOC_KINDS.includes(b.kind as (typeof AdpIiService.DOC_KINDS)[number])) throw new BadRequestException(`Tipo no válido. Válidos: ${AdpIiService.DOC_KINDS.join(', ')}`);
+    if (!file?.buffer?.length) throw new BadRequestException('Adjunte el archivo');
+    if (file.size > MAX_EVIDENCE) throw new BadRequestException('El archivo supera 10 MB');
+    const type = sniffEvidence(file.buffer);
+    if (!type) throw new BadRequestException('Formato no permitido. Use PDF, Word, Excel, imagen.');
+    const yearKind = ['REX_CALIFICACION', 'ACTA_INFORME'].includes(b.kind);
+    const totalYears = yearsOf(iso(plan.periodFrom), iso(plan.periodTo)).length;
+    if (yearKind && (!b.convYear || b.convYear > totalYears)) throw new BadRequestException(`Indique el año de convenio (de 1 a ${totalYears}) de este documento`);
+    const convYear = yearKind ? b.convYear ?? null : null;
+    const filename = safeName(file.originalname ?? 'doc.pdf');
+    const key = `planificacion/adp-ii/${plan.code}/docs/${b.kind}-${b.convYear ?? 'g'}-${randomUUID()}-${filename.replace(/ /g, '_')}`;
+    await this.storage.put(key, file.buffer, type);
+    await this.prisma.$transaction(async (tx) => {
+      const evidence = await tx.evidenceFile.create({ data: { key, filename, contentType: type, size: file.size, sha256: sha256(file.buffer), uploadedById: u.id } });
+      await tx.adpDocument.create({ data: { planId, kind: b.kind, convYear, number: b.number || null, docDate: b.docDate ? ymd(b.docDate) : null, docName: b.docName || null, evidenceId: evidence.id, uploadedById: u.id } });
+      await this.audit.record({ actorId: u.id, action: 'adp2.doc.upload', entity: 'MonitoringPlan', entityId: planId, diff: { kind: b.kind, convYear: b.convYear } }, tx);
+    });
+    return this.documents(u, planId);
+  }
+
   /** Reemplaza la lista de medios de un indicador y año. Lo que ya tiene archivos no se borra: se desactiva. */
   async setMedia(u: AuthUser, planId: string, raw: unknown) {
     await this.access.requireAdmin(u);
@@ -471,9 +605,16 @@ export class AdpIiController {
   @Get('plans') plans(@CurrentUser() u: AuthUser) { return this.svc.convenios(u); }
   @Get('plans/:id') cover(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('year') year?: string, @Query('hito') hito?: string) { return this.svc.cover(u, id, year, hito); }
   @Get('plans/:id/calificacion') calificacion(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('year') year?: string, @Query('hito') hito?: string) { return this.svc.calificacion(u, id, year, hito); }
+  @Get('plans/:id/calificacion/pdf') async calificacionPdf(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response, @Query('year') year?: string, @Query('hito') hito?: string) { AdpIiController.pdf(res, await this.svc.calificacionPdf(u, id, year, hito)); }
+  @Post('plans/:id/calificacion/send') @HttpCode(200) sendProposal(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.sendProposal(u, id, b); }
   @Post('matriz') @HttpCode(200) @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
   matriz(@CurrentUser() u: AuthUser, @Body() b: { apply?: string }, @UploadedFile() f: Express.Multer.File | undefined) { return this.svc.importMatriz(u, b?.apply === 'true', f); }  @Get('plans/:id/media') media(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.media(u, id); }
   @Post('plans/:id/media') @HttpCode(200) setMedia(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setMedia(u, id, b); }
+  @Post('plans/:id/indicators/:ind/eval') @HttpCode(200) eval(@Param('id', ParseUUIDPipe) id: string, @Param('ind', ParseUUIDPipe) ind: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.saveEval(u, id, { ...b as object, indicatorId: ind }); }
+  @Get('plans/:id/documents') docs(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.documents(u, id); }
+  @Get('plans/:id/documents/:docId/file') async docFile(@Param('id', ParseUUIDPipe) id: string, @Param('docId', ParseUUIDPipe) docId: string, @CurrentUser() u: AuthUser, @Res() res: Response) { AdpIiController.pdf(res, await this.svc.documentFile(u, id, docId)); }
+  @Post('plans/:id/documents') @HttpCode(201) @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
+  uploadDoc(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown, @UploadedFile() f: Express.Multer.File | undefined) { return this.svc.uploadDocument(u, id, b, f); }
   @Post('plans/:id/rex') @HttpCode(200) @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
   setRex(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown, @UploadedFile() f: Express.Multer.File | undefined) { return this.svc.setRex(u, id, b, f); }
   @Get('plans/:id/rex') async rex(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response) { AdpIiController.pdf(res, await this.svc.rex(u, id)); }

@@ -42,7 +42,7 @@ const phoneBody = z.object({ key: z.string().regex(PHONE_KEY_RE, 'Clave de celul
 const phoneDay = (d: Date) => d.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
 const siteBody = z.object({
   name: z.string().trim().min(3).max(120), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radiusM: z.number().int().min(20).max(1000), accuracyTolM: z.number().int().min(0).max(200),
-  maxAccuracyM: z.number().int().min(20).max(1000), minIntervalMin: z.number().int().min(0).max(240), active: z.boolean(),
+  maxAccuracyM: z.number().int().min(20).max(1000), minIntervalMin: z.number().int().min(0).max(240), active: z.boolean(), kioskPinEnabled: z.boolean().optional(),
 });
 const deviceBody = z.object({ siteId: z.string().uuid(), name: z.string().trim().min(3).max(80) });
 const manualBody = z.object({ userId: z.string().uuid(), kind: kindEnum, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^\d{2}:\d{2}$/), reason: z.string().trim().min(10, 'Explique el motivo (mínimo 10 caracteres)').max(500) });
@@ -96,7 +96,7 @@ export class MarcajeService {
   async kioskQr(token: string | undefined) {
     const d = await this.deviceOf(token);
     const url = `${loadEnv().APP_BASE_URL.replace(/\/$/, '')}/marcar?t=${encodeURIComponent(signQr(this.secret(), d.id))}`;
-    return { url, image: await QRCode.toDataURL(url, { margin: 1, width: 420, errorCorrectionLevel: 'M' }), rotateSeconds: QR_ROTATE_SECONDS, serverNow: new Date().toISOString(), siteName: d.site.name, deviceName: d.name };
+    return { url, image: await QRCode.toDataURL(url, { margin: 1, width: 420, errorCorrectionLevel: 'M' }), rotateSeconds: QR_ROTATE_SECONDS, serverNow: new Date().toISOString(), siteName: d.site.name, deviceName: d.name, pinEnabled: d.site.kioskPinEnabled };
   }
   private throttle(deviceId: string) {
     const now = Date.now();
@@ -111,6 +111,7 @@ export class MarcajeService {
   async kioskMark(token: string | undefined, raw: unknown) {
     const d = await this.deviceOf(token);
     this.throttle(d.id);
+    if (!d.site.kioskPinEnabled) throw fail(403, 'PIN_DESACTIVADO', 'En esta tableta el marcaje con PIN está desactivado. Marque con el código QR desde su celular, con ClaveÚnica.');
     const b = parse(kioskMark, raw);
     const generic = () => fail(401, 'CREDENCIALES', 'RUN o PIN incorrectos. Si aún no creó su PIN, créelo en «Marcar asistencia» desde su computador o celular.');
     const run = isValidRun(b.run) ? normalizeRun(b.run) : null;

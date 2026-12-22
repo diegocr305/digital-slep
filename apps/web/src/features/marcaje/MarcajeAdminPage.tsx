@@ -53,10 +53,10 @@ function TodayTab() {
 }
 
 function SiteForm({ s, onSaved }: { s: Site; onSaved: () => void }) {
-  const [f, setF] = useState({ name: s.name, lat: String(s.lat), lng: String(s.lng), radiusM: String(s.radiusM), accuracyTolM: String(s.accuracyTolM), maxAccuracyM: String(s.maxAccuracyM), minIntervalMin: String(s.minIntervalMin), active: s.active });
+  const [f, setF] = useState({ name: s.name, lat: String(s.lat), lng: String(s.lng), radiusM: String(s.radiusM), accuracyTolM: String(s.accuracyTolM), maxAccuracyM: String(s.maxAccuracyM), minIntervalMin: String(s.minIntervalMin), kioskPinEnabled: s.kioskPinEnabled !== false, active: s.active });
   const [msg, setMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const save = useMutation({
-    mutationFn: () => api(`${BASE}/sites/${s.id}`, { method: 'POST', json: { name: f.name, lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.')), radiusM: Number(f.radiusM), accuracyTolM: Number(f.accuracyTolM), maxAccuracyM: Number(f.maxAccuracyM), minIntervalMin: Number(f.minIntervalMin), active: f.active } }),
+    mutationFn: () => api(`${BASE}/sites/${s.id}`, { method: 'POST', json: { name: f.name, lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.')), radiusM: Number(f.radiusM), accuracyTolM: Number(f.accuracyTolM), maxAccuracyM: Number(f.maxAccuracyM), minIntervalMin: Number(f.minIntervalMin), kioskPinEnabled: f.kioskPinEnabled, active: f.active } }),
     onSuccess: () => { setMsg({ tone: 'success', text: 'Sede guardada.' }); onSaved(); }, onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -72,6 +72,8 @@ function SiteForm({ s, onSaved }: { s: Site; onSaved: () => void }) {
         <FormField label="Error máximo aceptado del GPS (metros)" type="number" value={f.maxAccuracyM} onChange={set('maxAccuracyM')} hint="Con más error, el celular no marca." />
         <FormField label="Minutos mínimos entre entrada y salida" type="number" value={f.minIntervalMin} onChange={set('minIntervalMin')} />
       </div>
+      <label className="mb-1 flex items-center gap-2"><input type="checkbox" checked={f.kioskPinEnabled} onChange={(e) => setF({ ...f, kioskPinEnabled: e.target.checked })} /> Permitir marcar con RUN y PIN en la tableta</label>
+      <p className="mb-3 ml-6 text-sm text-[var(--color-muted)]">Desactívelo cuando todo el personal ya marque con ClaveÚnica. Si ClaveÚnica falla, vuelva a activarlo. Cada cambio queda en la auditoría.</p>
       <label className="mb-3 flex items-center gap-2"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Sede activa</label>
       <Button type="submit" disabled={save.isPending}>Guardar la sede</Button>
     </form>

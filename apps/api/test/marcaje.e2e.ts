@@ -147,6 +147,23 @@ describe('PIN y marcaje en la tableta', () => {
     expect(marks[0].hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('Gestión de Personas apaga y enciende el PIN de la tableta; apagado no se puede marcar con PIN y el QR sigue funcionando', async () => {
+    await setPin(EMP1);
+    const s = (await get(GDP, '/marcaje/admin/sites')).body[0];
+    expect(s.kioskPinEnabled).toBe(true);
+    expect((await kioskGet(token, '/qr')).body.pinEnabled).toBe(true);
+    const off = { name: s.name, lat: s.lat, lng: s.lng, radiusM: s.radiusM, accuracyTolM: s.accuracyTolM, maxAccuracyM: s.maxAccuracyM, minIntervalMin: 0, active: true, kioskPinEnabled: false };
+    expect((await post(EMP1, `/marcaje/admin/sites/${siteId}`, off)).status).toBe(403);
+    expect((await post(GDP, `/marcaje/admin/sites/${siteId}`, off)).status).toBe(200);
+    expect((await kioskGet(token, '/qr')).body.pinEnabled).toBe(false);
+    const r = await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('PIN_DESACTIVADO');
+    expect(await prisma.attendanceMark.count({ where: { userId: ID[EMP1] } })).toBe(0);
+    expect((await prisma.auditEvent.findMany({ where: { action: 'marcaje.site.update' } })).some((a) => (a.diff as { kioskPinEnabled?: boolean } | null)?.kioskPinEnabled === false)).toBe(true);
+    expect((await post(GDP, `/marcaje/admin/sites/${siteId}`, { ...off, kioskPinEnabled: true })).status).toBe(200);
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' })).status).toBe(200);
+  });
   it('el mensaje de error no dice si el RUN existe; el PIN se bloquea tras 5 intentos y Gestión de Personas lo restablece', async () => {
     await setPin(EMP1);
     const unknown = await kioskPost(token, '/mark', { run: run(57999999), pin: '483920', kind: 'ENTRADA' });

@@ -20,7 +20,7 @@ const entry = (over: object = {}) => ({
   indicator: { id: 'i1', code: 'I-1', name: 'Porcentaje de cumplimiento del plan de trabajo anual', formula: '(A/B)*100', goal: '80 % (Igual o mayor)' }, year: 1, hito: '6M', status: 'BORRADOR', editable: true,
   numerator: 40, denominator: 50, result: 80, assumptionApplies: false, assumptionName: '',
   media: [{ id: 'm1', name: 'Informe de avance', files: [{ id: 'f2', name: 'Informe v2', filename: 'informe2.pdf', size: 20000, version: 2, current: true, by: 'Directivo', at: '2026-12-01T12:00:00Z' }, { id: 'f1', name: 'Informe v1', filename: 'informe1.pdf', size: 20000, version: 1, current: false, by: 'Directivo', at: '2026-11-01T12:00:00Z' }] }, { id: 'm2', name: 'Acta de reunión', files: [] }],
-  assumptionFiles: [], ...over,
+  assumptionFiles: [], reportComment: '', observations: [], eval6M: null, evalA: null, ...over,
 });
 const body = (c: { init?: RequestInit }) => JSON.parse(String(c.init!.body));
 const BASE = '/api/v1/planning/adp-ii';
@@ -42,9 +42,8 @@ describe('ADP II: carátula', () => {
     expect(within(table).queryByText(/Numerador|Resultado|Estado/)).not.toBeInTheDocument(); // retirados de la carátula
     expect(screen.getByRole('button', { name: 'Descargar matriz (Excel)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enviar entrega a revisión' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Propuesta de calificación' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('tab', { name: 'Vista preliminar de la calificación' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('tab', { name: 'Documentos y medios' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Evaluación semestral' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('tab', { name: 'Medios de verificación' })).not.toBeInTheDocument();
   });
 
   it('envía la entrega a revisión y avisa lo que quedó pendiente', async () => {
@@ -62,7 +61,7 @@ describe('ADP II: carátula', () => {
     expect(await screen.findByText(/La entrega está en revisión de Planificación/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Enviar entrega a revisión' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Ver antecedentes' })).toHaveLength(2);
-    expect(screen.getByRole('tab', { name: 'Documentos y medios' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Medios de verificación' })).toBeInTheDocument();
   });
 });
 
@@ -161,7 +160,7 @@ describe('ADP II: matriz de monitoreo', () => {
       [`POST ${BASE}/matriz`]: (init?: RequestInit) => ({ body: result((init!.body as FormData).get('apply') === 'true') }),
     });
     open();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Documentos y medios' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Medios de verificación' }));
     const apply = await screen.findByRole('button', { name: 'Aplicar cambios' });
     expect(apply).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Excel de la matriz'), { target: { files: [new File(['x'], 'matriz.xlsx')] } });
@@ -182,7 +181,7 @@ describe('ADP II: matriz de monitoreo', () => {
       [`POST ${BASE}/matriz`]: () => ({ status: 400, body: { message: 'El archivo debe ser un Excel (.xlsx)' } }),
     });
     open();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Documentos y medios' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Medios de verificación' }));
     fireEvent.change(await screen.findByLabelText('Excel de la matriz'), { target: { files: [new File(['x'], 'cosa.txt')] } });
     fireEvent.click(screen.getByRole('button', { name: 'Revisar' }));
     expect(await screen.findByText('El archivo debe ser un Excel (.xlsx)')).toBeInTheDocument();
@@ -228,67 +227,73 @@ describe('ADP II: propuesta de calificación provisoria (solo QA)', () => {
   });
   const routes = (c: object, k: object = calif()) => ({ '/api/v1/me': ME, [`${BASE}/plans`]: [{ id: 'p1', title: 'x' }], [`${BASE}/plans/p1`]: c, [`${BASE}/plans/p1/calificacion`]: k });
 
-  it('en QA, quien administra tiene las dos pestañas activas y ve la propuesta con el cálculo y lo que falta de Planificación', async () => {
+  it('en QA, quien administra tiene la pestaña única activa y ve la evaluación con el cálculo y lo que falta de Planificación', async () => {
     const calls = mockApi(routes(qaAdmin()));
     open();
-    const tab = await screen.findByRole('tab', { name: 'Propuesta de calificación' });
+    const tab = await screen.findByRole('tab', { name: 'Evaluación semestral' });
     expect(tab).not.toHaveAttribute('aria-disabled');
-    expect(screen.getByRole('tab', { name: 'Vista preliminar de la calificación' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByRole('tab', { name: 'Vista preliminar de la calificación' })).not.toBeInTheDocument();
     fireEvent.click(tab);
     expect(await screen.findByText('Versión de prueba (solo ambiente QA)')).toBeInTheDocument();
     expect(screen.getByText(/Regla provisoria, sin confirmar por Planificación: proporcional a la meta, con tope de 100 %/)).toBeInTheDocument();
-    const table = await screen.findByRole('table', { name: 'Propuesta de calificación por indicador' });
+    const table = await screen.findByRole('table', { name: 'Evaluación semestral por indicador' });
     expect(within(table).getByText('80 % (Igual o mayor)')).toBeInTheDocument();
-    expect(within(table).getByText('Sin antecedentes cargados')).toBeInTheDocument();
+    expect(within(table).getAllByText('Sin evaluar').length).toBeGreaterThan(0);
     expect(screen.getByText('Resultado final parcial (provisorio)').nextElementSibling).toHaveTextContent('60 %');
     expect(screen.getByText('Faltan antecedentes de: I-2.')).toBeInTheDocument();
     expect(screen.getByText('Qué falta de Planificación para ajustar esta etapa')).toBeInTheDocument();
-    expect(screen.getByText(/Confirmar la regla de cumplimiento/)).toBeInTheDocument();
-    expect(screen.getByText(/Indicar quién es la jefatura evaluadora/)).toBeInTheDocument();
     expect(calls.some((c) => c.url.includes('/calificacion?year=1&hito=6M'))).toBe(true);
   });
-
-  it('en el hito de seis meses avisa que el cálculo es solo referencial', async () => {
+  it('el semestre es interno: no ofrece enviar al Director Ejecutivo y sí ver el informe', async () => {
     mockApi(routes(qaAdmin(), calif()));
     open('&tab=propuesta');
-    expect(await screen.findByText('Está viendo: Revisión a 6 meses')).toBeInTheDocument();
-    expect(screen.getByText(/en el hito de seis meses no se asigna calificación/i)).toBeInTheDocument();
+    expect(await screen.findByText('Evaluación semestral interna')).toBeInTheDocument();
+    expect(screen.getByText(/no se remite al Director Ejecutivo/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ver informe (PDF)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enviar al Director Ejecutivo' })).not.toBeInTheDocument();
   });
-
-  it('en el hito anual no muestra ese aviso', async () => {
-    mockApi(routes(qaAdmin({ hito: 'ANUAL', hitoLabel: 'Evaluación anual', period: years[0].hitos[1] }), calif({ hito: 'ANUAL', hitoLabel: 'Evaluación anual', annual: true, final: 90, complete: true, missing: [] })));
+  it('el hito anual muestra la propuesta de calificación y habilita el envío solo con todo evaluado', async () => {
+    const annual = qaAdmin({ hito: 'ANUAL', hitoLabel: 'Evaluación anual', period: years[0].hitos[1] });
+    const calls = mockApi({
+      ...routes(annual, calif({ hito: 'ANUAL', hitoLabel: 'Evaluación anual', annual: true, final: 90, complete: true, allEvaluated: true, missing: [] })),
+      [`POST ${BASE}/plans/p1/calificacion/send`]: calif({ hito: 'ANUAL', hitoLabel: 'Evaluación anual', annual: true, final: 90, complete: true, allEvaluated: true, missing: [], proposalSent: { at: '2027-01-05T15:00:00Z', by: 'Planificadora', note: 'Propuesta remitida al Director Ejecutivo: propuesta.pdf' } }),
+    });
     open('&hito=ANUAL&tab=propuesta');
     expect(await screen.findByRole('table', { name: 'Propuesta de calificación por indicador' })).toBeInTheDocument();
-    expect(screen.queryByText(/Está viendo/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Evaluación semestral interna')).not.toBeInTheDocument();
     expect(screen.getByText('Resultado final provisorio').nextElementSibling).toHaveTextContent('90 %');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar al Director Ejecutivo' }));
+    expect(await screen.findByText('Propuesta remitida')).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/calificacion/send'))).toBe(true);
   });
-
-  it('la vista preliminar resume el convenio y el resultado, sin firma, y repite lo pendiente', async () => {
-    mockApi(routes(qaAdmin(), calif({ final: 90, complete: true, missing: [] })));
-    open('&tab=preliminar');
-    expect(await screen.findByRole('table', { name: 'Cumplimiento por indicador (vista preliminar)' })).toBeInTheDocument();
-    expect(screen.getByText('Resultado final provisorio').nextElementSibling).toHaveTextContent('90 %');
-    expect(screen.getByText(/sin la evaluación de la jefatura ni la firma del Director Ejecutivo/)).toBeInTheDocument();
-    expect(screen.getByText('Qué falta de Planificación para ajustar esta etapa')).toBeInTheDocument();
+  it('en el anual incompleto el envío está deshabilitado', async () => {
+    mockApi(routes(qaAdmin({ hito: 'ANUAL', hitoLabel: 'Evaluación anual', period: years[0].hitos[1] }), calif({ hito: 'ANUAL', hitoLabel: 'Evaluación anual', annual: true })));
+    open('&hito=ANUAL&tab=propuesta');
+    expect(await screen.findByRole('button', { name: 'Enviar al Director Ejecutivo' })).toBeDisabled();
   });
-
-  it('en producción las pestañas siguen desactivadas y no se llama al servidor', async () => {
+  it('distingue lo informado de lo evaluado y muestra los comentarios completos', async () => {
+    const rows = calif().rows.map((r, i) => (i === 0 ? { ...r, informed: { numerator: 5, denominator: 10, result: 50 }, evaluated: { numerator: 6, denominator: 8, result: 75 }, comment: 'Avance 5 de 10 etapas. Brecha: validación pendiente.', foundation: 'Se verifican 6 de 8 etapas revisadas.' } : r));
+    mockApi(routes(qaAdmin(), calif({ rows })));
+    open('&tab=propuesta');
+    expect(await screen.findByText('5 / 10 = 50 %')).toBeInTheDocument();
+    expect(screen.getByText('6 / 8 = 75 %')).toBeInTheDocument();
+    expect(screen.getByText(/Avance 5 de 10 etapas\. Brecha: validación pendiente\./)).toBeInTheDocument();
+    expect(screen.getByText(/Se verifican 6 de 8 etapas revisadas\./)).toBeInTheDocument();
+  });
+  it('en producción la pestaña sigue desactivada y no se llama al servidor', async () => {
     const calls = mockApi(routes(cover({ simulation: false, can: { report: false, review: true, admin: true, reopen: false } })));
     open('&tab=propuesta');
-    expect(await screen.findByRole('tab', { name: 'Propuesta de calificación' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('tab', { name: 'Vista preliminar de la calificación' })).toHaveAttribute('aria-disabled', 'true');
+    expect(await screen.findByRole('tab', { name: 'Evaluación semestral' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText('Versión de prueba (solo ambiente QA)')).not.toBeInTheDocument();
     expect(calls.some((c) => c.url.includes('/calificacion'))).toBe(false);
   });
-
-  it('en QA, quien solo informa no las tiene activas', async () => {
+  it('en QA, quien solo informa no la tiene activa', async () => {
     const calls = mockApi(routes(cover({ simulation: true, can: { report: true, review: false, admin: false, reopen: false } })));
     open('&tab=propuesta');
-    expect(await screen.findByRole('tab', { name: 'Propuesta de calificación' })).toHaveAttribute('aria-disabled', 'true');
+    expect(await screen.findByRole('tab', { name: 'Evaluación semestral' })).toHaveAttribute('aria-disabled', 'true');
     expect(calls.some((c) => c.url.includes('/calificacion'))).toBe(false);
-  });
-
-  it('si el servidor rechaza el cálculo lo muestra', async () => {
+  });  it('si el servidor rechaza el cálculo lo muestra', async () => {
     mockApi({ ...routes(qaAdmin()), [`${BASE}/plans/p1/calificacion`]: () => ({ status: 403, body: { message: 'No le corresponde revisar este convenio' } }) });
     open('&tab=propuesta');
     expect(await screen.findByText('No tiene permisos para esta acción.')).toBeInTheDocument();

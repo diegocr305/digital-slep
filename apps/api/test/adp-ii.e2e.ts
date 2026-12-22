@@ -353,3 +353,128 @@ describe('Propuesta de calificación provisoria (solo en QA)', () => {
     });
   });
 });
+
+describe('Ajustes de Planificación (diciembre)', () => {
+  const asQa = async (fn: () => Promise<void>) => {
+    const prev = process.env.DEPLOYMENT_ENV;
+    process.env.DEPLOYMENT_ENV = 'qa';
+    try { await fn(); } finally { if (prev === undefined) delete process.env.DEPLOYMENT_ENV; else process.env.DEPLOYMENT_ENV = prev; }
+  };
+  const save = (who: string, ind: string, hito: string, n: string, d: string, extra: object = {}) => post(who, `/plans/${planId}/indicators/${ind}/entry`, { year: 1, hito, numerator: n, denominator: d, ...extra });
+  const evalOf = (who: string, ind: string, hito: string, n: string, d: string, foundation = 'Se verifican las etapas revisadas.') => post(who, `/plans/${planId}/indicators/${ind}/eval`, { year: 1, hito, numerator: n, denominator: d, foundation });
+
+  it('el comentario del informante se conserva al guardar y reabrir, con o sin supuesto', async () => {
+    expect((await save(INFORMA, ind1, '6M', '5', '10', { reportComment: 'Estado: diseño en ejecución. Avance 5 de 10. Brecha: validación pendiente.' })).status).toBe(200);
+    expect((await entry(INFORMA, ind1)).reportComment).toBe('Estado: diseño en ejecución. Avance 5 de 10. Brecha: validación pendiente.');
+    const con = await save(INFORMA, ind1, '6M', '5', '10', { assumptionApplies: true, assumptionName: 'Informe de aplicación', reportComment: 'Comentario con supuesto' });
+    expect(con.body).toMatchObject({ assumptionApplies: true, reportComment: 'Comentario con supuesto' });
+    const sin = await save(INFORMA, ind1, '6M', '5', '10', { assumptionApplies: false, reportComment: 'Comentario sin supuesto' });
+    expect(sin.body).toMatchObject({ assumptionApplies: false, reportComment: 'Comentario sin supuesto' });
+    expect((await save(INFORMA, ind1, '6M', '5', '10', { reportComment: 'x'.repeat(2001) })).status).toBe(400);
+  });
+
+  it('la observación de Planificación al devolver llega completa al directivo y sigue visible después de reenviar', async () => {
+    await save(INFORMA, ind1, '6M', '40', '50');
+    await upload(INFORMA, ind1, { year: '1', hito: '6M', kind: 'MEDIO', mediumId: (await entry(INFORMA, ind1)).media[0].id, name: 'Informe de avance' });
+    expect((await post(INFORMA, `/plans/${planId}/send`, { year: 1, hito: '6M' })).status).toBe(200);
+    expect((await entry(INFORMA, ind1)).observations).toEqual([]);
+    const texto = 'Complemente el informe con las etapas realizadas y el respaldo de su aprobación.';
+    expect((await post(REVISA, `/plans/${planId}/review`, { year: 1, hito: '6M', action: 'OBSERVAR', indicatorId: ind1, note: texto })).status).toBe(200);
+    expect((await post(REVISA, `/plans/${planId}/review`, { year: 1, hito: '6M', action: 'DEVOLVER' })).status).toBe(200);
+    const visto = (await entry(INFORMA, ind1)).observations;
+    expect(visto.find((o: { kind: string }) => o.kind === 'OBSERVACION')).toMatchObject({ note: texto, actor: 'Revisora Planificacion' });
+    expect(visto.map((o: { kind: string }) => o.kind)).toContain('DEVUELTA');
+    expect((await post(INFORMA, `/plans/${planId}/send`, { year: 1, hito: '6M' })).status).toBe(200);
+    expect((await entry(INFORMA, ind1)).observations.some((o: { note: string | null }) => o.note === texto)).toBe(true);
+  });
+
+  it('el evaluador guarda su numerador y denominador por hito, sin pisar lo informado ni al otro hito', async () => {
+    await save(INFORMA, ind1, '6M', '5', '10');
+    await save(INFORMA, ind1, 'ANUAL', '8', '10');
+    const s = await evalOf(REVISA, ind1, '6M', '6', '8', 'Se verifican 6 de 8 etapas revisadas.');
+    expect(s.status).toBe(200);
+    expect(s.body.eval6M).toMatchObject({ numerator: 6, denominator: 8, result: 75, foundation: 'Se verifican 6 de 8 etapas revisadas.' });
+    expect(s.body).toMatchObject({ numerator: 5, denominator: 10, result: 50, evalA: { numerator: null, result: null } }); // lo informado y el otro hito quedan intactos
+    const a = await evalOf(REVISA, ind1, 'ANUAL', '7', '8');
+    expect(a.body.evalA).toMatchObject({ numerator: 7, denominator: 8, result: 87.5 });
+    // Cada hito tiene su propia entrega: evaluar el anual no toca la evaluación semestral ni lo informado.
+    expect((await entry(REVISA, ind1, 1, '6M')).eval6M).toMatchObject({ numerator: 6, denominator: 8, result: 75, foundation: 'Se verifican 6 de 8 etapas revisadas.' });
+    expect((await entry(REVISA, ind1, 1, '6M')).numerator).toBe(5);
+    expect((await entry(REVISA, ind1, 1, 'ANUAL')).numerator).toBe(8);
+  });
+
+  it('la evaluación no se ve ni se guarda sin permiso de revisar; el denominador no puede ser 0', async () => {
+    await save(INFORMA, ind1, '6M', '5', '10');
+    await evalOf(REVISA, ind1, '6M', '6', '8');
+    expect((await entry(INFORMA, ind1)).eval6M).toBeNull(); // quien informa no ve la evaluación
+    expect((await entry(REVISA, ind1)).eval6M).toMatchObject({ result: 75 });
+    expect((await evalOf(INFORMA, ind1, '6M', '1', '2')).status).toBe(403);
+    expect((await evalOf(REVISA, ind1, '6M', '1', '0')).status).toBe(400);
+    expect((await evalOf(REVISA, ind2, '6M', '1', '2')).status).toBe(404); // el directivo no cargó antecedentes de I-2
+  });
+
+  it('el expediente reúne los documentos por tipo y año de convenio, conserva versiones y se descarga', async () => {
+    const send = (who: string, fields: Record<string, string>, name = 'rex.pdf') => {
+      let r = http().post(`/api/v1/planning/adp-ii/plans/${planId}/documents`).set(as(who));
+      for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
+      return r.attach('file', PDF, { filename: name, contentType: 'application/pdf' });
+    };
+    const antes = (await get(ADMIN, `/plans/${planId}/documents`)).body;
+    expect(antes).toMatchObject({ owner: 'Directivo Informante', totalYears: 3 });
+    expect(antes.rows.find((r: { kind: string }) => r.kind === 'REX_CALIFICACION').years.map((y: { label: string; doc: unknown }) => [y.label, y.doc])).toEqual([['Año 1', null], ['Año 2', null], ['Año 3', null]]);
+    expect((await send(ADMIN, { kind: 'REX_NOMBRAMIENTO', number: '45', docDate: '2026-02-10', docName: 'Nombramiento' })).status).toBe(201);
+    expect((await send(ADMIN, { kind: 'REX_CALIFICACION', convYear: '2', number: '88', docDate: '2028-04-01', docName: 'Calificación año 2' })).status).toBe(201);
+    const r2 = await send(ADMIN, { kind: 'REX_CALIFICACION', convYear: '2', number: '89', docDate: '2028-04-15', docName: 'Calificación año 2 (corregida)' });
+    const rows = r2.body.rows;
+    const nom = rows.find((r: { kind: string }) => r.kind === 'REX_NOMBRAMIENTO').doc;
+    expect(nom).toMatchObject({ number: '45', docDate: '2026-02-10', docName: 'Nombramiento', versions: [] });
+    const cal = rows.find((r: { kind: string }) => r.kind === 'REX_CALIFICACION').years[1].doc;
+    expect(cal).toMatchObject({ number: '89', docName: 'Calificación año 2 (corregida)' });
+    expect(cal.versions).toHaveLength(1);
+    expect(cal.versions[0]).toMatchObject({ number: '88' });
+    expect((await http().get(`/api/v1/planning/adp-ii/plans/${planId}/documents/${cal.id}/file`).set(as(REVISA))).status).toBe(200);
+    expect((await send(ADMIN, { kind: 'INVENTADO' })).status).toBe(400);
+    expect((await send(ADMIN, { kind: 'REX_CALIFICACION', convYear: '9' })).status).toBe(400);
+    expect((await send(INFORMA, { kind: 'OTRO' })).status).toBe(403);
+    expect((await get(INFORMA, `/plans/${planId}/documents`)).status).toBe(403);
+  });
+
+  it('la evaluación de Planificación manda en el cálculo y el informe distingue lo informado de lo evaluado', async () => {
+    await asQa(async () => {
+      await save(ADMIN, ind1, '6M', '5', '10', { reportComment: 'Avance 5 de 10.' });
+      await evalOf(ADMIN, ind1, '6M', '6', '8', 'Se verifican 6 de 8 etapas.');
+      const r = (await get(ADMIN, `/plans/${planId}/calificacion?year=1&hito=6M`)).body;
+      const row = r.rows.find((x: { code: string }) => x.code === 'I-1');
+      expect(row).toMatchObject({ result: 75, informed: { numerator: 5, denominator: 10, result: 50 }, evaluated: { numerator: 6, denominator: 8, result: 75 }, comment: 'Avance 5 de 10.', foundation: 'Se verifican 6 de 8 etapas.' });
+      expect(row.compliance).toBeCloseTo(93.75, 2); // 75 % sobre la meta de 80 %
+      const pdf = await get(ADMIN, `/plans/${planId}/calificacion/pdf?year=1&hito=6M`);
+      expect(pdf.status).toBe(200);
+      expect(pdf.headers['content-type']).toMatch(/pdf/);
+      expect(pdf.headers['content-disposition']).toMatch(/evaluacion-semestral/);
+      expect(Buffer.from(pdf.body).subarray(0, 4).toString()).toBe('%PDF');
+    });
+  });
+
+  it('la evaluación semestral nunca se envía al Director Ejecutivo; la propuesta anual sí, con todos los indicadores evaluados', async () => {
+    await asQa(async () => {
+      expect((await post(ADMIN, `/plans/${planId}/calificacion/send`, { year: 1, hito: '6M' })).status).toBe(400);
+      await save(ADMIN, ind1, 'ANUAL', '8', '10');
+      await save(ADMIN, ind2, 'ANUAL', '7', '10');
+      await evalOf(ADMIN, ind1, 'ANUAL', '8', '10');
+      const falta = await post(ADMIN, `/plans/${planId}/calificacion/send`, { year: 1, hito: 'ANUAL' });
+      expect(falta.status).toBe(409);
+      expect(falta.body.message).toMatch(/I-2/);
+      expect((await get(ADMIN, `/plans/${planId}/calificacion?year=1&hito=ANUAL`)).body).toMatchObject({ allEvaluated: false, proposalSent: null });
+      await evalOf(ADMIN, ind2, 'ANUAL', '7', '10');
+      const ok = await post(ADMIN, `/plans/${planId}/calificacion/send`, { year: 1, hito: 'ANUAL' });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ allEvaluated: true, annual: true, proposalSent: { by: 'Admin Plataforma' } });
+      // El documento remitido queda en el expediente, en el año 1 del convenio, y el envío en el historial.
+      const docs = (await get(ADMIN, `/plans/${planId}/documents`)).body;
+      expect(docs.rows.find((r: { kind: string }) => r.kind === 'ACTA_INFORME').years[0].doc).toMatchObject({ docName: expect.stringContaining('Propuesta de calificación año 1') });
+      expect((await get(ADMIN, `/plans/${planId}?year=1&hito=ANUAL`)).body.events.some((e: { kind: string }) => e.kind === 'PROPUESTA_ENVIADA')).toBe(true);
+      const pdf = await get(ADMIN, `/plans/${planId}/calificacion/pdf?year=1&hito=ANUAL`);
+      expect(pdf.headers['content-disposition']).toMatch(/propuesta-anual/);
+    });
+  });
+});

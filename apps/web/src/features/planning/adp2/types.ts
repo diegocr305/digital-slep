@@ -15,9 +15,18 @@ export interface FileRow { id: string; name: string; filename: string; size: num
 export interface Entry {
   indicator: { id: string; code: string; name: string; formula: string | null; goal: string | null }; year: number; hito: string; status: string; editable: boolean;
   numerator: number | null; denominator: number | null; result: number | null; assumptionApplies: boolean; assumptionName: string;
+  reportComment: string;
+  observations: { id: string; at: string; actor: string; kind: string; note: string | null }[];
   media: { id: string; name: string; files: FileRow[] }[]; assumptionFiles: FileRow[];
+  eval6M: { numerator: number | null; denominator: number | null; result: number | null; foundation: string; at: string | null } | null;
+  evalA: { numerator: number | null; denominator: number | null; result: number | null; foundation: string; at: string | null } | null;
 }
-export interface Sheet {
+export interface DocVersion { id: string; number: string | null; docDate: string | null; docName: string | null; file: { id: string; filename: string; size: number }; at: string }
+export interface DocSlot extends DocVersion { versions: DocVersion[] }
+export interface DocsResult {
+  planId: string; owner: string | null; title: string; totalYears: number;
+  rows: { kind: string; label: string; needsYear: boolean; years: { convYear: number; label: string; doc: DocSlot | null }[] | null; doc: DocSlot | null }[];
+}export interface Sheet {
   code: string; name: string; objective: string | null; formula: string | null; unit: string | null; weight: number | null; responsibleUnit: string | null; notes: string | null; warning: string | null; correction: { formula: string; status: string | null; sent: string | null } | null; selectedYear: number | null;
   goals: { year: number; goal: number | string | null; criterion: string | null; media: string[] }[];
 }
@@ -28,6 +37,7 @@ export const fmtSize = (n: number) => (n > 1_000_000 ? `${(n / 1_000_000).toFixe
 export const fmtNum = (n: number | null) => (n == null ? '—' : n.toLocaleString('es-CL', { maximumFractionDigits: 2 }));
 export interface CalificacionRow {
   id: string; code: string; name: string; weight: number | null; goal: number | null; goalText: string | null; result: number | null;
+  informed?: { numerator: number | null; denominator: number | null; result: number | null }; evaluated?: { numerator: number | null; denominator: number | null; result: number | null } | null; foundation?: string; comment?: string;
   achievement: number | null; compliance: number | null; assumptionInformed: boolean; note: string | null;
 }
 export interface Pendiente { id: string; titulo: string; detalle: string }
@@ -35,5 +45,5 @@ export interface Pendiente { id: string; titulo: string; detalle: string }
 export interface Calificacion {
   year: number; hito: '6M' | 'ANUAL'; hitoLabel: string; annual: boolean; delivery: { status: string; statusLabel: string };
   provisional: boolean; ruleConfigured: boolean; rule: { method: 'PROPORCIONAL' | 'TODO_O_NADA' | 'TRAMOS'; cap: number; decimals: number }; partialAccess: boolean;
-  rows: CalificacionRow[]; final: number | null; complete: boolean; missing: string[]; weightsOk: boolean; totalWeight: number; pendientes: Pendiente[];
+  rows: CalificacionRow[]; allEvaluated?: boolean; final: number | null; complete: boolean; missing: string[]; weightsOk: boolean; totalWeight: number; pendientes: Pendiente[];
 }

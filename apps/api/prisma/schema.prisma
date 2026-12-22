@@ -1592,6 +1592,22 @@ model AdpEntry {
   result            Decimal?    @db.Decimal(18, 4)
   assumptionApplies Boolean     @default(false)
   assumptionName    String?
+  /// Comentario libre del informante sobre el avance, desafíos y brechas del indicador.
+  reportComment     String?
+  /// Evaluación de Planificación en la revisión a 6 meses (interna, no se remite al Director Ejecutivo).
+  evalNumerator6M   Decimal?    @db.Decimal(18, 4)
+  evalDenominator6M Decimal?    @db.Decimal(18, 4)
+  evalResult6M      Decimal?    @db.Decimal(18, 4)
+  evalFoundation6M  String?
+  evalBy6MId        String?     @db.Uuid
+  evalAt6M          DateTime?
+  /// Evaluación de Planificación en el hito anual (se usa en la propuesta de calificación).
+  evalNumeratorA    Decimal?    @db.Decimal(18, 4)
+  evalDenominatorA  Decimal?    @db.Decimal(18, 4)
+  evalResultA       Decimal?    @db.Decimal(18, 4)
+  evalFoundationA   String?
+  evalByAId         String?     @db.Uuid
+  evalAtA           DateTime?
   updatedById       String?     @db.Uuid
   updatedAt         DateTime    @updatedAt
   delivery          AdpDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
@@ -1636,16 +1652,19 @@ model AdpEvent {
 model AdpDocument {
   id           String         @id @default(uuid()) @db.Uuid
   planId       String         @db.Uuid
-  /// REX
+  /// REX_NOMBRAMIENTO | REX_CONVENIO | REX_CALIFICACION | CONVENIO_FIRMADO | REX_MODIFICACION | DESIGNACION_COMISION | ACTA_INFORME | OTRO
   kind         String
-  number       String
-  docDate      DateTime       @db.Date
+  /// null = antecedente general del convenio; 1,2,3... = año de convenio (calificaciones, actas, informes anuales)
+  convYear     Int?
+  number       String?
+  docDate      DateTime?      @db.Date
+  docName      String?
   evidenceId   String         @db.Uuid
   uploadedById String         @db.Uuid
   createdAt    DateTime       @default(now())
   plan         MonitoringPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
   evidence     EvidenceFile   @relation(fields: [evidenceId], references: [id])
-  @@unique([planId, kind])
+  @@index([planId, kind])
 }
 
 // ---------- Marcaje de asistencia (administración central) ----------
@@ -1663,6 +1682,8 @@ model AttendanceSite {
   maxAccuracyM  Int                @default(150)
   /// Minutos mínimos entre la entrada y la salida.
   minIntervalMin Int               @default(5)
+  /// Si la tableta de la sede acepta marcar con RUN y PIN. Lo decide Gestión de Personas.
+  kioskPinEnabled Boolean          @default(true)
   active        Boolean            @default(true)
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt

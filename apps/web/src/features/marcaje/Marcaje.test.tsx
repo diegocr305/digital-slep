@@ -61,6 +61,18 @@ describe('Marca por QR', () => {
     expect(sent.phoneKey).toMatch(/^[A-Za-z0-9_-]{22,64}$/);
     expect(sent.phoneKey).toBe(localStorage.getItem('slep.marcaje.celular')); // la misma clave en cada marca
   });
+  it('«Cambiar de persona» muestra de quién es la sesión y la cierra para que otra persona escanee el QR', async () => {
+    geo((ok) => ok({ coords: { latitude: -33.0404, longitude: -71.6257, accuracy: 18 } } as GeolocationPosition));
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /auth/logout': () => ({ body: { redirect: '/login' } }) });
+    open();
+    expect(await screen.findByText('Funcionaria Uno')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cambiar de persona' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+    expect(calls.some((c) => c.method === 'POST' && c.url.includes('/auth/logout'))).toBe(true);
+    vi.unstubAllGlobals();
+  });
   it('fuera del área muestra el motivo y la distancia, sin registrar', async () => {
     geo((ok) => ok({ coords: { latitude: -33.02, longitude: -71.55, accuracy: 20 } } as GeolocationPosition));
     mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ status: 422, body: { code: 'FUERA_DEL_AREA', message: 'Está fuera del área del Servicio: no se puede registrar la marca desde el celular.', distanceM: 8123 } }) });
@@ -106,7 +118,7 @@ describe('Marca por QR', () => {
 });
 
 describe('Tableta de la oficina', () => {
-  const qr = { url: 'https://x/marcar?t=1', image: 'data:image/png;base64,AAAA', rotateSeconds: 25, serverNow: '2026-12-14T11:00:00Z', siteName: 'Blanco 937, Valparaíso', deviceName: 'Recepción' };
+  const qr = { url: 'https://x/marcar?t=1', image: 'data:image/png;base64,AAAA', rotateSeconds: 25, serverNow: '2026-12-14T11:00:00Z', siteName: 'Blanco 937, Valparaíso', deviceName: 'Recepción', pinEnabled: true };
   it('se inscribe con el código de la tableta, una sola vez', async () => {
     const calls = mockApi({ '/api/v1/marcaje/kiosk/qr': qr });
     render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
@@ -136,6 +148,14 @@ describe('Tableta de la oficina', () => {
     expect(body(post)).toEqual({ run: '12.345.678-5', pin: '483920', kind: 'ENTRADA' });
     expect(header(post, 'x-device-token')).toBe(TOKEN);
     expect(header(post, 'x-requested-with')).toBe('slep-digital');
+  });
+  it('con el PIN desactivado por Gestión de Personas la tableta solo ofrece el QR', async () => {
+    localStorage.setItem('slep-tableta', TOKEN);
+    mockApi({ '/api/v1/marcaje/kiosk/qr': { ...qr, pinEnabled: false } });
+    render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
+    expect(await screen.findByText(/Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('PIN de 6 dígitos')).not.toBeInTheDocument();
+    expect(screen.getByAltText('Código QR para marcar desde el celular')).toBeInTheDocument();
   });
   it('un PIN incorrecto muestra el mensaje, limpia el PIN y no cierra nada', async () => {
     localStorage.setItem('slep-tableta', TOKEN);
@@ -178,7 +198,7 @@ describe('Administrar marcaje', () => {
     expect(document.body).toHaveTextContent(/Sin entrada este día.*Funcionario Dos/);
   });
   it('crea la sede inicial, inscribe una tableta y muestra su código una sola vez', async () => {
-    const site = { id: 's1', name: 'Blanco 937, Valparaíso', lat: -33.0404, lng: -71.6257, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, active: true };
+    const site = { id: 's1', name: 'Blanco 937, Valparaíso', lat: -33.0404, lng: -71.6257, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, kioskPinEnabled: true, active: true };
     let sites: object[] = [];
     const calls = mockApi({
       '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary, '/api/v1/marcaje/admin/sites': () => ({ body: sites }), '/api/v1/marcaje/admin/devices': [],

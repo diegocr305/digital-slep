@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, PageTitle } from '../../components/ui';
 import { ApiError, api, errorMessage } from '../../lib/api';
+import { useMe } from '../auth/auth';
 import { phoneKey } from './phoneKey';
 import { QrScanner } from './QrScanner';
 import { KIND_LABEL, MarkResult, Today } from './types';
@@ -60,6 +61,7 @@ function LocationNotice({ state, onRecheck }: { state: GeoPermission; onRecheck:
 export function MarcarQrPage() {
   const [permission, recheck] = useGeoPermission();
   const nav = useNavigate();
+  const { me, logout } = useMe();
   const [scanning, setScanning] = useState(false);
   const qc = useQueryClient();
   const [params] = useSearchParams();
@@ -101,6 +103,7 @@ export function MarcarQrPage() {
           {next && (
             <>
               <p className="mb-3 text-lg">Va a registrar su <strong>{KIND_LABEL[next].toLowerCase()}</strong>.</p>
+              {me && <p className="mb-3 text-sm">Sesión de <strong>{me.fullName}</strong>. ¿No es usted? <button type="button" className="underline" onClick={() => logout()}>Cambiar de persona</button> (cierra esta sesión y la de ClaveÚnica; luego escanee el QR otra vez).</p>}
               <LocationNotice state={permission} onRecheck={recheck} />
               <Button type="button" disabled={mark.isPending || permission === 'denied'} onClick={() => { setError(null); mark.mutate(); }}>{mark.isPending ? 'Obteniendo su ubicación y registrando…' : `Registrar mi ${KIND_LABEL[next].toLowerCase()}`}</Button>
             </>

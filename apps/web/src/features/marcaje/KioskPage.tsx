@@ -80,7 +80,13 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
         <p className="mt-2 text-sm">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
       </section>
       <section aria-label="Marcar con RUN y PIN">
-        {result ? (
+        {qr.data?.pinEnabled === false ? (
+          <div role="status" className="rounded border border-[var(--color-border)] bg-white p-6">
+            <h1 className="mb-3 text-2xl font-bold">Marcar asistencia</h1>
+            <p className="text-lg">Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica.</p>
+            <p className="mt-3 text-sm text-[var(--color-muted)]">Si olvidó su celular, puede usar el de un colega: escanee el QR e ingrese con su propia ClaveÚnica. Si no es posible, avise a Gestión de Personas.</p>
+          </div>
+        ) : result ? (
           <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] bg-white p-6 text-center">
             <p className="text-2xl font-bold">{result.name}</p>
             <p className="text-xl">{result.message}</p>
