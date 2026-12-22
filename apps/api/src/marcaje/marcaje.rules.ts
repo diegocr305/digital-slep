@@ -164,3 +164,21 @@ export function phoneDecision(p: { hasKey: boolean; mineActive: number; matchesM
   if (p.mineActive === 0) return { check: 'PRIMERO', observed: null };
   return { check: 'DISTINTO', observed: 'celular distinto al registrado' };
 }
+
+// ---------- PIN inicial (carga masiva de Gestión de Personas) ----------
+/** PIN inicial de las pruebas: los 6 primeros dígitos del RUN, sin el dígito verificador. Null si el RUN no tiene al menos 6. */
+export function initialPinFromRun(run: string): string | null {
+  const body = run.replace(/[^0-9kK]/g, '').slice(0, -1);
+  return /^\d{6,}$/.test(body) ? body.slice(0, 6) : null;
+}
+/** Un PIN que sale del RUN lo puede adivinar cualquiera que conozca el RUN: solo se permite fuera de producción. */
+export const runPinAllowed = (deploymentEnv: string) => deploymentEnv !== 'production';
+/**
+ * Revisión de un PIN escrito por Gestión de Personas en la planilla. Fuera de producción no se aplica la regla «parte del RUN»,
+ * porque ahí el PIN inicial puede serlo; en producción sí.
+ */
+export function bulkPinProblem(pin: string, run: string, deploymentEnv: string): string | null {
+  return pinProblem(pin, runPinAllowed(deploymentEnv) ? undefined : run);
+}
+/** Cómo se registra la marca de la tableta: con PIN inicial queda avisado. */
+export const pinAuthMethod = (initial: boolean) => (initial ? 'pin-inicial' : 'pin');

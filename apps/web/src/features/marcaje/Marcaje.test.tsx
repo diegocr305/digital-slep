@@ -160,7 +160,7 @@ describe('Tableta de la oficina', () => {
 });
 
 describe('Administrar marcaje', () => {
-  const summary = { date: '2026-12-14', rows: [{ userId: 'u1', name: 'Funcionaria Uno', run: '***678-5', entry: { kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'VALIDA', geo: 'DENTRO', distanceM: 35, accuracyM: 12 }, exit: undefined, minutes: null, flags: ['Mismo celular que otra persona'] }], withoutEntry: [{ userId: 'u2', name: 'Funcionario Dos' }], rejections: [{ at: '2026-12-14T12:00:00Z', time: '09:00', name: 'Funcionario Dos', code: 'FUERA_DEL_AREA', distanceM: 42110, accuracyM: 15 }], totals: { people: 1, marks: 1, rejected: 1 } };
+  const summary = { date: '2026-12-14', rows: [{ userId: 'u1', name: 'Funcionaria Uno', run: '***678-5', entry: { kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'VALIDA', geo: 'DENTRO', distanceM: 35, accuracyM: 12 }, exit: undefined, minutes: null, flags: ['Mismo celular que otra persona'] }], withoutEntry: [{ userId: 'u2', name: 'Funcionario Dos' }], rejections: [{ at: '2026-12-14T12:00:00Z', time: '09:00', name: 'Funcionario Dos', code: 'FUERA_DEL_AREA', distanceM: 42110, accuracyM: 15 }], pinFailures: [{ userId: 'u2', name: 'Funcionario Dos', count: 2 }], pinStats: { withPin: 4, initial: 3 }, totals: { people: 1, marks: 1, rejected: 1 } };
   it('muestra las marcas del día con sus avisos y quién no ha marcado', async () => {
     mockApi({ '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary });
     renderApp(<MarcajeAdminPage />);
@@ -172,6 +172,8 @@ describe('Administrar marcaje', () => {
     expect(within(rej).getByText('Fuera del área')).toBeInTheDocument();
     expect(within(rej).getByText('42.110 m')).toBeInTheDocument();
     expect(screen.getByText('Intentos rechazados del día (1)')).toBeInTheDocument();
+    expect(screen.getByText(/3 de 4 personas con PIN siguen con el/)).toBeInTheDocument();
+    expect(screen.getByText(/Funcionario Dos \(2\)/)).toBeInTheDocument();
     expect(within(table).getByText('Mismo celular que otra persona')).toBeInTheDocument();
     expect(document.body).toHaveTextContent(/Sin entrada este día.*Funcionario Dos/);
   });
@@ -296,7 +298,7 @@ describe('Celular de confianza y escáner', () => {
   it('Gestión de Personas ve y quita los celulares de una persona', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const calls = mockApi({
-      '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': { date: '2026-12-14', rows: [], withoutEntry: [], rejections: [], totals: { people: 0, marks: 0, rejected: 0 } },
+      '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': { date: '2026-12-14', rows: [], withoutEntry: [], rejections: [], pinFailures: [], pinStats: { withPin: 0, initial: 0 }, totals: { people: 0, marks: 0, rejected: 0 } },
       '/api/v1/marcaje/admin/people': [{ id: 'u2', fullName: 'Funcionario Dos', position: 'Analista' }],
       '/api/v1/marcaje/admin/users/u2/phones': [{ id: 'p9', name: 'Mi Samsung', createdAt: '2026-12-10T12:00:00Z', lastUsedAt: null, current: false }],
       'POST /api/v1/marcaje/admin/phones/p9/remove': () => ({ body: [] }),

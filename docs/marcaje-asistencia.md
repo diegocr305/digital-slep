@@ -199,3 +199,15 @@ Cada punto necesita un responsable y una evidencia antes de la puesta en marcha.
 - Borrar los datos del sitio, usar otro navegador o, en iPhone, alternar entre Safari y la app instalada (tienen almacenamiento separado) hace que el celular se vea como uno nuevo: la marca queda observada hasta que se registre. Recomendación: marcar siempre desde la app instalada.
 - Una página web no puede saber si el GPS es simulado. La señal «red del Servicio» (IP de la oficina) quedó pendiente.
 **Aviso de privacidad.** Informar a los funcionarios que se registra un identificador aleatorio del celular, la distancia aproximada a la sede y si la marca quedó observada. Debe ir en el aviso de privacidad y en el acto administrativo del marcaje (Jurídica).
+## 11. PIN inicial y carga masiva (v1.2)
+
+Gestión de Personas deja listos los PIN sin esperar a que cada persona ingrese: **Administrar marcaje → PIN de las personas**.
+
+- **Planilla:** `GET /api/v1/marcaje/admin/pins/template` entrega un CSV (`run;nombre;estado_pin;pin`) con las personas que pueden marcar (no incluye al personal de establecimientos).
+- **Carga:** `POST /api/v1/marcaje/admin/pins/import` (multipart, campo `file`). Con `dryRun=true` (valor por omisión) solo revisa y no guarda. `useRunPin=true` arma el PIN con los 6 primeros dígitos del RUN (sin dígito verificador) cuando la columna `pin` va vacía. `replaceOwn=true` reemplaza también el PIN que la persona creó. Máximo 600 filas.
+- **PIN inicial:** `AttendancePin.initial = true`. Se pone en falso cuando la persona crea el suyo (`POST /marcaje/me/pin`). La marca en la tableta con un PIN inicial se registra con `authMethod = pin-inicial`, la tableta muestra el recordatorio y «Marcas del día» la avisa con «PIN inicial sin cambiar». El resumen indica cuántas personas siguen con PIN inicial.
+- **Producción:** el PIN armado con el RUN se rechaza (`DEPLOYMENT_ENV=production`) y se aplica la regla «el PIN no puede ser parte del RUN» también a los PIN cargados. Cualquiera que conozca un RUN podría marcar por esa persona.
+- **Vigilancia:** cada intento fallido de PIN de una persona existente queda en la auditoría (`marcaje.pin.failed`) y «Marcas del día» muestra el conteo por persona.
+- El PIN nunca se guarda en claro, ni se devuelve, ni va a la auditoría. La carga deja `marcaje.pin.load` por persona.
+
+Pendiente para producción: que la tableta obligue a cambiar el PIN inicial en el primer uso, y un aviso por ubicación sospechosa (precisión de 0 m o coordenadas idénticas repetidas).

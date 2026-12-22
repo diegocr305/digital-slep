@@ -1701,6 +1701,8 @@ model AttendancePin {
   id          String    @id @default(uuid()) @db.Uuid
   userId      String    @unique @db.Uuid
   pinHash     String
+  /// true: lo dejó cargado Gestión de Personas y la persona aún no lo cambió. Las marcas con PIN inicial quedan con aviso.
+  initial     Boolean   @default(false)
   failedCount Int       @default(0)
   lockedUntil DateTime?
   createdAt   DateTime  @default(now())

@@ -2,14 +2,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
-import { api, downloadFile, errorMessage } from '../../lib/api';
+import { AuthConfig, api, authApi, downloadFile, errorMessage } from '../../lib/api';
+import { PinsTab } from './PinsTab';
 import { CHANNEL_LABEL, Device, MarkView, Phone, REJECTION_LABEL, Rejection, Site, Summary, SummaryRow, fmtMinutes, geoDetail } from './types';
 function MarkCell({ m }: { m?: MarkView }) {
   if (!m) return <>—</>;
   return <>{m.time} · {CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block text-sm text-[var(--color-muted)]">{geoDetail(m)}</span></>;
 }
 
-type Tab = 'hoy' | 'sede' | 'tabletas' | 'exportar' | 'contingencia';
+type Tab = 'hoy' | 'sede' | 'tabletas' | 'pines' | 'exportar' | 'contingencia';
 const BASE = '/marcaje/admin';
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 const COLUMNS: [string, string][] = [['run', 'RUN'], ['nombre', 'Nombre'], ['fecha', 'Fecha'], ['entrada', 'Entrada'], ['salida', 'Salida'], ['minutos', 'Minutos'], ['estado', 'Estado'], ['via_entrada', 'Vía de entrada'], ['via_salida', 'Vía de salida']];
@@ -31,6 +32,8 @@ function TodayTab() {
             { header: 'Tiempo', cell: (r) => fmtMinutes(r.minutes) },
             { header: 'Avisos', cell: (r) => (r.flags.length ? <span className="font-semibold text-[var(--color-danger)]">{r.flags.join('; ')}</span> : '—') },
           ]} />
+          {q.data.pinStats.initial > 0 && <Alert tone="info">{q.data.pinStats.initial} de {q.data.pinStats.withPin} personas con PIN siguen con el <strong>PIN inicial</strong> (no lo han cambiado). Sus marcas en la tableta salen con el aviso «PIN inicial sin cambiar».</Alert>}
+          {!!q.data.pinFailures.length && <p className="mb-2 text-sm"><strong>Intentos fallidos de PIN hoy:</strong> {q.data.pinFailures.map((f) => `${f.name} (${f.count})`).join(', ')}.</p>}
           <h3 className="mt-4 font-semibold">Intentos rechazados del día ({q.data.totals.rejected})</h3>
           <p className="mb-2 text-sm text-[var(--color-muted)]">Marcas desde el celular que el sistema no aceptó. Sirven para comprobar que la geocerca funciona; la distancia es aproximada y no se guardan coordenadas.</p>
           {q.data.rejections.length ? (
@@ -239,14 +242,17 @@ function PhonesCard() {
 /** Administración del marcaje: Gestión de Personas y la administración de la plataforma. */
 export function MarcajeAdminPage() {
   const [tab, setTab] = useState<Tab>('hoy');
+  const cfg = useQuery({ queryKey: ['auth-config'], queryFn: () => authApi<AuthConfig>('/config'), staleTime: Infinity });
+  const demo = cfg.data?.deploymentEnv !== 'production';
   return (
     <>
       <Breadcrumb items={[{ label: 'Inicio', to: '/inicio' }, { label: 'Administrar marcaje' }]} />
       <PageTitle>Administrar marcaje</PageTitle>
-      <Tabs label="Administración del marcaje" value={tab} onChange={setTab} tabs={[{ id: 'hoy', label: 'Marcas del día' }, { id: 'sede', label: 'Sede y geocerca' }, { id: 'tabletas', label: 'Tabletas' }, { id: 'exportar', label: 'Exportar' }, { id: 'contingencia', label: 'Contingencia y PIN' }]} />
+      <Tabs label="Administración del marcaje" value={tab} onChange={setTab} tabs={[{ id: 'hoy', label: 'Marcas del día' }, { id: 'sede', label: 'Sede y geocerca' }, { id: 'tabletas', label: 'Tabletas' }, { id: 'pines', label: 'PIN de las personas' }, { id: 'exportar', label: 'Exportar' }, { id: 'contingencia', label: 'Contingencia y PIN' }]} />
       {tab === 'hoy' && <TodayTab />}
       {tab === 'sede' && <SiteTab />}
       {tab === 'tabletas' && <DevicesTab />}
+      {tab === 'pines' && <PinsTab demo={demo} />}
       {tab === 'exportar' && <ExportTab />}
       {tab === 'contingencia' && <ContingencyTab />}
     </>

@@ -84,6 +84,7 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
           <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] bg-white p-6 text-center">
             <p className="text-2xl font-bold">{result.name}</p>
             <p className="text-xl">{result.message}</p>
+            {result.notice && <p className="mt-3 rounded bg-[var(--color-warning-bg)] p-2 text-base font-semibold text-[var(--color-warning)]">{result.notice}</p>}
           </div>
         ) : (
           <form onSubmit={(e) => e.preventDefault()} aria-label="Marcar asistencia" className="rounded border border-[var(--color-border)] bg-white p-6">

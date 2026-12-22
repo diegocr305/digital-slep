@@ -4,8 +4,9 @@
  * Las marcas no se editan ni se borran; se encadenan con una huella. Ver docs/marcaje-asistencia.md.
  */
 import {
-  BadRequestException, Body, Controller, Get, Headers, HttpCode, HttpException, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res,
+  BadRequestException, Body, Controller, Get, Headers, HttpCode, HttpException, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Prisma } from '@prisma/client';
 import { isSchoolOnly, isValidRun, normalizeRun } from '@slep/shared';
 import type { Request, Response } from 'express';
@@ -18,8 +19,9 @@ import { parse } from '../common/zod';
 import { loadEnv } from '../config/env';
 import { maskRun } from '../documents/signature-common';
 import { PrismaService } from '../prisma/prisma.service';
+import { parseCsv } from '../users/csv';
 import {
-  Kind, PIN_LOCK_MINUTES, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, formatDeviceCode, hashDeviceToken, hashPhoneKey, hashPin, MAX_PHONES, markHash, newDeviceToken, normalizeDeviceCode, phoneDecision, PHONE_KEY_RE, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
+  Kind, PIN_LOCK_MINUTES, bulkPinProblem, initialPinFromRun, pinAuthMethod, runPinAllowed, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, formatDeviceCode, hashDeviceToken, hashPhoneKey, hashPin, MAX_PHONES, markHash, newDeviceToken, normalizeDeviceCode, phoneDecision, PHONE_KEY_RE, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
 } from './marcaje.rules';
 
 /** Sede inicial: Blanco 937, Valparaíso. La administración puede ajustar el punto central y los radios. */
@@ -121,14 +123,15 @@ export class MarcajeService {
       this.noteFailure(d.id);
       if (user && pin) {
         const fails = pin.failedCount + 1;
+        if (!ok) await this.audit.record({ actorId: user.id, action: 'marcaje.pin.failed', entity: 'AttendancePin', entityId: pin.id, diff: { deviceId: d.id } });
         await this.prisma.attendancePin.update({ where: { id: pin.id }, data: fails >= PIN_MAX_FAILS ? { failedCount: 0, lockedUntil: new Date(Date.now() + PIN_LOCK_MINUTES * 60_000) } : { failedCount: fails } });
         if (fails >= PIN_MAX_FAILS) await this.audit.record({ actorId: user.id, action: 'marcaje.pin.locked', entity: 'AttendancePin', entityId: pin.id, diff: { deviceId: d.id } });
       }
       throw generic();
     }
     if (pin!.failedCount || pin!.lockedUntil) await this.prisma.attendancePin.update({ where: { id: pin!.id }, data: { failedCount: 0, lockedUntil: null } });
-    const m = await this.register({ userId: user.id, kind: b.kind, channel: 'TABLETA', deviceId: d.id, siteId: d.siteId, authMethod: 'pin', geo: 'NA', minIntervalMin: d.site.minIntervalMin });
-    return { name: user.fullName, kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.` };
+    const m = await this.register({ userId: user.id, kind: b.kind, channel: 'TABLETA', deviceId: d.id, siteId: d.siteId, authMethod: pinAuthMethod(pin!.initial), geo: 'NA', minIntervalMin: d.site.minIntervalMin });
+    return { name: user.fullName, kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.`, notice: pin!.initial ? 'Su PIN es inicial. Cree el suyo en «Marcar asistencia», desde su computador o celular.' : null };
   }
 
   // ---------- Celular ----------
@@ -242,7 +245,7 @@ export class MarcajeService {
     const problem = pinProblem(b.pin, u.run);
     if (problem) throw new BadRequestException(problem);
     const pinHash = await hashPin(b.pin);
-    await this.prisma.attendancePin.upsert({ where: { userId: u.id }, create: { userId: u.id, pinHash }, update: { pinHash, failedCount: 0, lockedUntil: null } });
+    await this.prisma.attendancePin.upsert({ where: { userId: u.id }, create: { userId: u.id, pinHash, initial: false }, update: { pinHash, initial: false, failedCount: 0, lockedUntil: null } });
     await this.audit.record({ actorId: u.id, action: 'marcaje.pin.set', entity: 'AttendancePin', entityId: u.id });
     return { ok: true };
   }
@@ -288,6 +291,79 @@ export class MarcajeService {
     await this.audit.record({ actorId: u.id, action: 'marcaje.device.active', entity: 'AttendanceDevice', entityId: id, diff: b });
     return { id };
   }
+  // ---------- Carga masiva de PIN (Gestión de Personas) ----------
+  /** Planilla con las personas que pueden marcar: RUN, nombre y estado del PIN, más la columna `pin` para completar. */
+  async pinTemplate(u: AuthUser) {
+    const users = await this.prisma.user.findMany({ where: { active: true }, select: { run: true, fullName: true, attendancePin: { select: { initial: true } }, roles: { select: { role: true } } }, orderBy: { fullName: 'asc' } });
+    const eligible = users.filter((x) => !isSchoolOnly(x.roles.map((r) => r.role)));
+    const state = (x: (typeof users)[number]) => (!x.attendancePin ? 'sin PIN' : x.attendancePin.initial ? 'PIN inicial' : 'PIN propio');
+    const text = ['run;nombre;estado_pin;pin', ...eligible.map((x) => [x.run, x.fullName, state(x), ''].map((c) => csvCell(c)).join(';'))].join('\r\n');
+    await this.audit.record({ actorId: u.id, action: 'marcaje.pin.template', entity: 'AttendancePin', diff: { personas: eligible.length } });
+    return { name: `plantilla-pin-${santiagoDay(new Date())}.csv`, text: `\uFEFF${text}\r\n` };
+  }
+  /**
+   * Carga los PIN que deja Gestión de Personas. Con `dryRun` solo revisa. Un PIN cargado queda como «inicial» hasta que la persona cree el suyo.
+   * Si la columna `pin` va vacía y se pide `useRunPin`, el PIN son los 6 primeros dígitos del RUN (solo fuera de producción).
+   * Quien ya creó su propio PIN no se pisa, salvo que se pida `replaceOwn`. El PIN nunca se devuelve ni se registra.
+   */
+  async importPins(u: AuthUser, buf: Buffer, q: { dryRun: boolean; useRunPin: boolean; replaceOwn: boolean }) {
+    const env = loadEnv().DEPLOYMENT_ENV;
+    if (q.useRunPin && !runPinAllowed(env)) throw new BadRequestException('El PIN inicial armado con el RUN solo se permite en el ambiente de pruebas. En producción, cargue un PIN en la planilla.');
+    let text: string;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); }
+    const { header, rows } = parseCsv(text);
+    if (!header.includes('run')) throw new BadRequestException('Falta la columna run. Descargue la planilla y úsela tal cual.');
+    if (rows.length > 600) throw new BadRequestException('Máximo 600 filas por carga.');
+    const col = (cells: string[], name: string) => { const i = header.indexOf(name); return i >= 0 ? (cells[i] ?? '').trim() : ''; };
+    const runs = rows.map((r) => col(r.cells, 'run')).filter((x) => isValidRun(x)).map((x) => normalizeRun(x));
+    const users = await this.prisma.user.findMany({ where: { run: { in: runs } }, include: { attendancePin: true, roles: true } });
+    const byRun = new Map(users.map((x) => [x.run, x]));
+    type Action = 'crear' | 'reemplazar' | 'sin_cambios' | 'omitida' | 'error';
+    const out: { line: number; run: string; name: string; action: Action; note: string }[] = [];
+    const todo: { userId: string; pin: string; derived: boolean }[] = [];
+    const seen = new Set<string>();
+    for (const r of rows) {
+      const raw = col(r.cells, 'run');
+      const row = { line: r.line, run: raw, name: '', action: 'error' as Action, note: '' };
+      out.push(row);
+      if (!isValidRun(raw)) { row.note = 'RUN no válido'; continue; }
+      const run = normalizeRun(raw);
+      row.run = maskRun(run);
+      if (seen.has(run)) { row.note = 'RUN repetido en el archivo'; continue; }
+      seen.add(run);
+      const user = byRun.get(run);
+      if (!user || !user.active) { row.note = 'No existe en la plataforma o está inactiva'; continue; }
+      row.name = user.fullName;
+      if (isSchoolOnly(user.roles.map((x) => x.role))) { row.note = 'Personal de establecimientos: no marca en la administración central'; continue; }
+      const typed = col(r.cells, 'pin');
+      const existing = user.attendancePin;
+      if (existing && !existing.initial && !q.replaceOwn) { row.action = 'omitida'; row.note = 'Ya creó su propio PIN'; continue; }
+      if (!typed && !q.useRunPin) { row.action = 'sin_cambios'; row.note = 'Sin PIN en la planilla'; continue; }
+      let pin = typed;
+      if (typed) {
+        const problem = bulkPinProblem(typed, run, env);
+        if (problem) { row.note = problem; continue; }
+      } else {
+        const derived = initialPinFromRun(run);
+        if (!derived) { row.note = 'El RUN es demasiado corto para armar el PIN'; continue; }
+        pin = derived;
+      }
+      row.action = existing ? 'reemplazar' : 'crear';
+      todo.push({ userId: user.id, pin, derived: !typed });
+    }
+    if (!q.dryRun) {
+      for (let i = 0; i < todo.length; i += 8) {
+        await Promise.all(todo.slice(i, i + 8).map(async (t) => {
+          const pinHash = await hashPin(t.pin);
+          await this.prisma.attendancePin.upsert({ where: { userId: t.userId }, create: { userId: t.userId, pinHash, initial: true }, update: { pinHash, initial: true, failedCount: 0, lockedUntil: null } });
+        }));
+      }
+      for (const t of todo) await this.audit.record({ actorId: u.id, action: 'marcaje.pin.load', entity: 'AttendancePin', entityId: t.userId, diff: { via: 'carga', derivadoDelRun: t.derived } });
+    }
+    const totals = { crear: 0, reemplazar: 0, sin_cambios: 0, omitida: 0, error: 0 };
+    for (const r of out) totals[r.action] += 1;
+    return { dryRun: q.dryRun, applied: !q.dryRun, rows: out, totals };
+  }
   async resetPin(u: AuthUser, userId: string) {
     const pin = await this.prisma.attendancePin.findUnique({ where: { userId } });
     if (!pin) throw new NotFoundException('La persona no tiene PIN');
@@ -308,6 +384,7 @@ export class MarcajeService {
       const r = rows.get(m.userId) ?? { userId: m.userId, name: m.user.fullName, run: maskRun(m.user.run), minutes: null, flags: [] };
       if (m.kind === 'ENTRADA') r.entry = this.markView(m); else r.exit = this.markView(m);
       if (m.status === 'CONTINGENCIA') r.flags.push('Marca de contingencia');
+      if (m.authMethod === 'pin-inicial') r.flags.push('PIN inicial sin cambiar');
       if (m.status === 'OBSERVADA') r.flags.push(m.note ? `Marca observada (${m.note.replace(/^Observada: /, '')})` : 'Marca observada');
       if (m.clientKey && shared.has(m.clientKey)) r.flags.push('Mismo celular que otra persona');
       rows.set(m.userId, r);
@@ -324,7 +401,15 @@ export class MarcajeService {
       const d = (e.diff ?? {}) as { code?: string; distanceM?: number; accuracyM?: number };
       return { at: e.at.toISOString(), time: santiagoTime(e.at), name: (e.actorId && names.get(e.actorId)) || '—', code: d.code ?? 'RECHAZADA', distanceM: typeof d.distanceM === 'number' ? d.distanceM : null, accuracyM: typeof d.accuracyM === 'number' ? d.accuracyM : null };
     });
-    return { date, rows: [...rows.values()], withoutEntry: known.filter((k) => !rows.get(k.id)?.entry).map((k) => ({ userId: k.id, name: k.fullName })), rejections, totals: { people: rows.size, marks: marks.length, rejected: rejections.length } };
+    // Intentos fallidos de PIN por persona y cuántas personas siguen con el PIN inicial.
+    const failed = (await this.prisma.auditEvent.findMany({ where: { action: 'marcaje.pin.failed', at: { gte: new Date(utcMidnight - 86_400_000), lt: new Date(utcMidnight + 2 * 86_400_000) } }, select: { actorId: true, at: true } })).filter((e) => santiagoDay(e.at) === date);
+    const failCount = new Map<string, number>();
+    for (const e of failed) if (e.actorId) failCount.set(e.actorId, (failCount.get(e.actorId) ?? 0) + 1);
+    const failUsers = await this.prisma.user.findMany({ where: { id: { in: [...failCount.keys()] } }, select: { id: true, fullName: true } });
+    const pinFailures = failUsers.map((x) => ({ userId: x.id, name: x.fullName, count: failCount.get(x.id) ?? 0 })).sort((a, b) => b.count - a.count);
+    const [withPin, initialPins] = await Promise.all([this.prisma.attendancePin.count(), this.prisma.attendancePin.count({ where: { initial: true } })]);
+    const rowsOut = [...rows.values()].map((r) => (failCount.get(r.userId) ? { ...r, flags: [...r.flags, `${failCount.get(r.userId)} intento(s) fallido(s) de PIN`] } : r));
+    return { date, rows: rowsOut, pinFailures, pinStats: { withPin, initial: initialPins }, withoutEntry: known.filter((k) => !rows.get(k.id)?.entry).map((k) => ({ userId: k.id, name: k.fullName })), rejections, totals: { people: rows.size, marks: marks.length, rejected: rejections.length } };
   }
   async exportCsv(u: AuthUser, q: { from?: string; to?: string; columns?: string }) {
     const re = /^\d{4}-\d{2}-\d{2}$/;
@@ -419,6 +504,20 @@ export class MarcajeAdminController {
   @Post('devices/:id/active') @HttpCode(200) active(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setDeviceActive(u, id, b); }
   @Get('users/:id/phones') userPhones(@Param('id', ParseUUIDPipe) id: string) { return this.svc.userPhones(id); }
   @Post('phones/:id/remove') @HttpCode(200) removePhone(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.removePhone(u, id); }
+  @Get('pins/template') async pinTemplate(@CurrentUser() u: AuthUser, @Res() res: Response) {
+    const f = await this.svc.pinTemplate(u);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
+    res.send(f.text);
+  }
+  @Post('pins/import') @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 1024 * 1024, files: 1 } }))
+  importPins(@UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() u: AuthUser, @Query('dryRun') dryRun?: string, @Query('useRunPin') useRunPin?: string, @Query('replaceOwn') replaceOwn?: string) {
+    if (!file) throw new BadRequestException('Adjunte la planilla CSV');
+    return this.svc.importPins(u, file.buffer, { dryRun: dryRun !== 'false', useRunPin: useRunPin === 'true', replaceOwn: replaceOwn === 'true' });
+  }
   @Post('users/:id/pin/reset') @HttpCode(200) resetPin(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.resetPin(u, id); }
   @Post('manual') @HttpCode(200) manual(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.manualMark(u, b); }
   @Get('export') async export(@CurrentUser() u: AuthUser, @Res() res: Response, @Query('from') from?: string, @Query('to') to?: string, @Query('columns') columns?: string) {

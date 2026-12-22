@@ -59,11 +59,19 @@ En **Marcar asistencia**, la tarjeta **Mis marcas** muestra, por día, su entrad
 ## 3. Gestión de Personas
 Menú **Administrar marcaje** (perfil Gestión de Personas o administración):
 1. **Marcas del día:** resumen de quién marcó, con la columna **Avisos** para lo que merece revisión. Cambie el día con el selector.
-2. **Exportar:** elija las columnas y el rango de fechas y pulse **Descargar CSV**. Revise que las columnas sean las que su proceso necesita (el formato final dependerá del sistema que se licite).
-3. **Contingencia y PIN:**
+2. **PIN de las personas (carga masiva):** para dejar los PIN listos sin que cada persona ingrese primero.
+   - **Descargar planilla:** trae a todas las personas que pueden marcar, con RUN, nombre y el estado de su PIN (sin PIN, PIN inicial o PIN propio).
+   - Complete la columna **pin** (6 números) o, solo en QA, marque la opción **«usar como PIN inicial los 6 primeros dígitos del RUN»** (sin el dígito verificador) y deje la columna vacía.
+   - **Subir y Revisar:** muestra qué haría, sin guardar nada. Las filas con error no se cargan y dicen el motivo.
+   - **Aplicar:** deja los PIN como **PIN inicial**. Quien ya creó su propio PIN no se pisa, salvo que se marque «Reemplazar también el PIN de quien ya creó el suyo».
+   - La marca hecha con PIN inicial sale en **Marcas del día** con el aviso «PIN inicial sin cambiar», y la tableta le pide a la persona que cree el suyo. Cuando lo crea, el aviso desaparece.
+   - **En producción el PIN armado con el RUN no se permite**: cualquiera que conozca un RUN podría marcar por esa persona.
+   - En **Marcas del día** también se ven los **intentos fallidos de PIN** por persona.
+3. **Exportar:** elija las columnas y el rango de fechas y pulse **Descargar CSV**. Revise que las columnas sean las que su proceso necesita (el formato final dependerá del sistema que se licite).
+4. **Contingencia y PIN:**
    - **Registrar una marca de contingencia:** para cortes de internet o una tableta caída. Elija la persona, entrada o salida, día, hora y escriba el **motivo** (mínimo 10 caracteres). Queda marcada como contingencia y en la auditoría.
    - **Restablecer el PIN de una persona:** la persona deberá crear uno nuevo.
-4. Ninguna marca se edita ni se borra: una corrección se hace con una nueva marca de contingencia que deja el original.
+5. Ninguna marca se edita ni se borra: una corrección se hace con una nueva marca de contingencia que deja el original.
 
 ## 4. TI
 1. **Sede y geocerca:** la sede inicial es Blanco 937. Los datos de la geocerca (punto central, radio de 100 m, tolerancia de 50 m) **no se cambian sin acordarlo con Gestión de Personas**. Todo cambio queda en la auditoría.
@@ -107,7 +115,6 @@ Menú **Administrar marcaje** (perfil Gestión de Personas o administración):
 - Cálculo de atrasos y horas (falta la jornada y la tolerancia que confirme Gestión de Personas).
 - Colación (la versión 1 tiene una entrada y una salida).
 - Marcar fuera de la sede con un cometido autorizado.
-- Escáner de QR dentro de la app (hoy se escanea con la cámara del celular).
 - Marcar en la tableta sin internet (se usa la marca de contingencia).
 - El formato del archivo de salida para remuneraciones (depende del sistema que se licite) y el acto administrativo que formaliza el mecanismo.
 
