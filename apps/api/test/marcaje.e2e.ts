@@ -164,6 +164,23 @@ describe('PIN y marcaje en la tableta', () => {
     expect((await post(GDP, `/marcaje/admin/sites/${siteId}`, { ...off, kioskPinEnabled: true })).status).toBe(200);
     expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' })).status).toBe(200);
   });
+  it('una tableta creada por error se elimina solo si está desactivada y nunca registró marcas', async () => {
+    const extra = (await post(GDP, '/marcaje/admin/devices', { siteId, name: 'Tableta por error' })).body.id;
+    expect((await post(EMP1, `/marcaje/admin/devices/${extra}/delete`)).status).toBe(403);
+    expect((await post(GDP, `/marcaje/admin/devices/${extra}/delete`)).body.code).toBe('TABLETA_ACTIVA');
+    await post(GDP, `/marcaje/admin/devices/${extra}/active`, { active: false });
+    expect((await post(GDP, `/marcaje/admin/devices/${extra}/delete`)).status).toBe(200);
+    expect(await prisma.attendanceDevice.count({ where: { id: extra } })).toBe(0);
+    expect(await prisma.auditEvent.count({ where: { action: 'marcaje.device.delete' } })).toBe(1);
+    // La tableta que sí tiene marcas no se puede eliminar, aunque esté desactivada.
+    await setPin(EMP1);
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' })).status).toBe(200);
+    await post(GDP, `/marcaje/admin/devices/${deviceId}/active`, { active: false });
+    const r = await post(GDP, `/marcaje/admin/devices/${deviceId}/delete`);
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('TABLETA_CON_MARCAS');
+    expect(await prisma.attendanceDevice.count({ where: { id: deviceId } })).toBe(1);
+  });
   it('el mensaje de error no dice si el RUN existe; el PIN se bloquea tras 5 intentos y Gestión de Personas lo restablece', async () => {
     await setPin(EMP1);
     const unknown = await kioskPost(token, '/mark', { run: run(57999999), pin: '483920', kind: 'ENTRADA' });

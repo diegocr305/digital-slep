@@ -108,6 +108,7 @@ function DevicesTab() {
     onSuccess: (r) => { setCopied(false); setSecret({ name, token: r.token }); setName(''); setError(''); refresh(); }, onError: (e) => setError(errorMessage(e)),
   });
   const rotate = useMutation({ mutationFn: (d: Device) => api<{ token: string }>(`${BASE}/devices/${d.id}/rotate`, { method: 'POST', json: {} }).then((r) => ({ name: d.name, token: r.token })), onSuccess: (r) => { setCopied(false); setSecret(r); refresh(); }, onError: (e) => setError(errorMessage(e)) });
+  const remove = useMutation({ mutationFn: (d: Device) => api(`${BASE}/devices/${d.id}/delete`, { method: 'POST', json: {} }), onSuccess: refresh, onError: (e) => setError(errorMessage(e)) });
   const toggle = useMutation({ mutationFn: (d: Device) => api(`${BASE}/devices/${d.id}/active`, { method: 'POST', json: { active: !d.active } }), onSuccess: refresh, onError: (e) => setError(errorMessage(e)) });
   return (
     <div className="grid gap-4">
@@ -136,7 +137,7 @@ function DevicesTab() {
             { header: 'Tableta', cell: (d) => <>{d.name}<span className="block text-sm text-[var(--color-muted)]">{d.site}</span></> },
             { header: 'Estado', cell: (d) => (d.active ? 'Activa' : 'Desactivada') },
             { header: 'Último contacto', cell: (d) => (d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }) : 'Nunca') },
-            { header: 'Acciones', cell: (d) => <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" onClick={() => toggle.mutate(d)} aria-label={`${d.active ? 'Desactivar' : 'Activar'} ${d.name}`}>{d.active ? 'Desactivar' : 'Activar'}</Button><Button type="button" variant="secondary" onClick={() => { if (window.confirm('Se genera un código nuevo y el anterior deja de servir. ¿Continuar?')) rotate.mutate(d); }} aria-label={`Generar un código nuevo para ${d.name}`}>Código nuevo</Button></div> },
+            { header: 'Acciones', cell: (d) => <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" onClick={() => toggle.mutate(d)} aria-label={`${d.active ? 'Desactivar' : 'Activar'} ${d.name}`}>{d.active ? 'Desactivar' : 'Activar'}</Button><Button type="button" variant="secondary" onClick={() => { if (window.confirm('Se genera un código nuevo y el anterior deja de servir. ¿Continuar?')) rotate.mutate(d); }} aria-label={`Generar un código nuevo para ${d.name}`}>Código nuevo</Button>{!d.active && <Button type="button" variant="secondary" onClick={() => { if (window.confirm('Se elimina esta tableta. Solo es posible si nunca registró marcas. ¿Continuar?')) remove.mutate(d); }} aria-label={`Eliminar ${d.name}`}>Eliminar</Button>}</div> },
           ]} />
         )}
       </Card>

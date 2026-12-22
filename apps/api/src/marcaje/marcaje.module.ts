@@ -292,6 +292,16 @@ export class MarcajeService {
     await this.audit.record({ actorId: u.id, action: 'marcaje.device.active', entity: 'AttendanceDevice', entityId: id, diff: b });
     return { id };
   }
+  /** Elimina una tableta creada por error: solo si está desactivada y nunca registró marcas (las marcas son evidencia y no se borran). */
+  async deleteDevice(u: AuthUser, id: string) {
+    const d = await this.prisma.attendanceDevice.findUnique({ where: { id } });
+    if (!d) throw new NotFoundException();
+    if (d.active) throw fail(409, 'TABLETA_ACTIVA', 'Desactive la tableta antes de eliminarla.');
+    if (await this.prisma.attendanceMark.count({ where: { deviceId: id } })) throw fail(409, 'TABLETA_CON_MARCAS', 'La tableta tiene marcas registradas y no se puede eliminar. Déjela desactivada.');
+    await this.prisma.attendanceDevice.delete({ where: { id } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.device.delete', entity: 'AttendanceDevice', entityId: id, diff: { name: d.name } });
+    return { id };
+  }
   // ---------- Carga masiva de PIN (Gestión de Personas) ----------
   /** Planilla con las personas que pueden marcar: RUN, nombre y estado del PIN, más la columna `pin` para completar. */
   async pinTemplate(u: AuthUser) {
@@ -502,6 +512,7 @@ export class MarcajeAdminController {
   @Get('devices') devices() { return this.svc.devices(); }
   @Post('devices') @HttpCode(200) createDevice(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.createDevice(u, b); }
   @Post('devices/:id/rotate') @HttpCode(200) rotate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.rotateDevice(u, id); }
+  @Post('devices/:id/delete') @HttpCode(200) deleteDevice(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.deleteDevice(u, id); }
   @Post('devices/:id/active') @HttpCode(200) active(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setDeviceActive(u, id, b); }
   @Get('users/:id/phones') userPhones(@Param('id', ParseUUIDPipe) id: string) { return this.svc.userPhones(id); }
   @Post('phones/:id/remove') @HttpCode(200) removePhone(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.removePhone(u, id); }
