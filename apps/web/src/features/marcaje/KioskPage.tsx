@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Alert, Button, FormField } from '../../components/ui';
 import { CSRF_HEADERS } from '../../lib/api';
+import { ClaveUnicaButton } from '../auth/auth';
 import { KIOSK_CU_FLAG, KIOSK_KEY, clearKioskCu } from './kioskCu';
 import { KioskQr, MarkResult } from './types';
 
@@ -82,7 +83,7 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
         <p className="mt-2 text-sm">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
       </section>
       <section aria-label="Marcar con RUN y PIN">
-        <a href="/auth/claveunica/login?returnTo=%2Ftableta%2Fmarcar" onClick={() => localStorage.setItem(KIOSK_CU_FLAG, String(Date.now()))} className="mb-4 block rounded bg-[#0f69c4] px-4 py-4 text-center text-lg font-bold text-white hover:bg-[#0b57a4] focus-visible:outline-4">Marcar con ClaveÚnica</a>
+        <div className="mb-4 text-center"><p className="mb-2 text-sm">¿Olvidó su celular? Marque con su ClaveÚnica:</p><ClaveUnicaButton returnTo="/tableta/marcar" onClick={() => localStorage.setItem(KIOSK_CU_FLAG, String(Date.now()))} /></div>
         {qr.data?.pinEnabled === false ? (
           <div role="status" className="rounded border border-[var(--color-border)] bg-white p-6">
             <h1 className="mb-3 text-2xl font-bold">Marcar asistencia</h1>

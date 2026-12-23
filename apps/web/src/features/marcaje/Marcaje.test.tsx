@@ -54,7 +54,7 @@ describe('Marcar con ClaveÚnica en la tableta', () => {
     localStorage.setItem('slep-tableta', TOKEN);
     mockApi({ '/api/v1/marcaje/kiosk/qr': qr });
     render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
-    const link = await screen.findByRole('link', { name: 'Marcar con ClaveÚnica' });
+    const link = await screen.findByRole('link', { name: 'Iniciar sesión con ClaveÚnica' });
     expect(link).toHaveAttribute('href', '/auth/claveunica/login?returnTo=%2Ftableta%2Fmarcar');
     expect(await screen.findByAltText('Código QR para marcar desde el celular')).toBeInTheDocument();
     fireEvent.click(link);

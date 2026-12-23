@@ -54,9 +54,9 @@ const NOTICES: Record<string, string> = {
  * - Hay más métodos de ingreso: texto "ClaveÚnica", aria-label "Continuar con ClaveÚnica".
  * Enlace de navegación a pantalla completa: sin iframe ni popup (requisito de certificación).
  */
-export function ClaveUnicaButton({ only = true, returnTo }: { only?: boolean; returnTo?: string }) {
+export function ClaveUnicaButton({ only = true, returnTo, onClick }: { only?: boolean; returnTo?: string; onClick?: () => void }) {
   return (
-    <a className="btn-cu btn-m rounded-middle" href={withReturn('/auth/claveunica/login', returnTo)} aria-label={only ? 'Iniciar sesión con ClaveÚnica' : 'Continuar con ClaveÚnica'}>
+    <a className="btn-cu btn-m rounded-middle" href={withReturn('/auth/claveunica/login', returnTo)} onClick={onClick} aria-label={only ? 'Iniciar sesión con ClaveÚnica' : 'Continuar con ClaveÚnica'}>
       <span className="cl-claveunica" aria-hidden="true"></span>
       <span className="texto" aria-hidden="true">{only ? 'Iniciar sesión' : 'ClaveÚnica'}</span>
     </a>
