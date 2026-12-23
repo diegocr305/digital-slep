@@ -86,10 +86,10 @@ export function LoginPage() {
   const devMode = import.meta.env.DEV && cfg.data?.identityProvider === 'dev';
   const methods = cfg.data?.identityProvider === 'session' ? cfg.data.loginMethods : [];
   const expired = new URLSearchParams(window.location.search).get('motivo') === 'sesion_expirada';
-  const message = notice.data?.notice ? NOTICES[notice.data.notice] : expired ? NOTICES.sesion_expirada : null;
-  // Tableta de la oficina: tras terminar con ClaveÚnica (o cerrar su sesión) vuelve sola a la pantalla de la tableta.
   const fromKiosk = kioskCuPending();
-  useEffect(() => { if (fromKiosk && notice.isSuccess && !notice.data?.notice && !expired) { clearKioskCu(); window.location.replace('/tableta'); } }, [fromKiosk, notice.isSuccess, notice.data, expired]);
+  const message = notice.data?.notice ? NOTICES[notice.data.notice] : expired && !fromKiosk ? NOTICES.sesion_expirada : null;
+  // Tableta de la oficina: tras terminar con ClaveÚnica (o cerrar su sesión) vuelve sola a la pantalla de la tableta.
+  useEffect(() => { if (fromKiosk && notice.isSuccess && !notice.data?.notice) { clearKioskCu(); window.location.replace('/tableta'); } }, [fromKiosk, notice.isSuccess, notice.data]);
   return (
     <div className="flex min-h-screen flex-col bg-[#eef1f6]">
       <TopStripe />

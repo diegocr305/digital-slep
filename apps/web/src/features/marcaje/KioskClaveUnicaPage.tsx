@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button } from '../../components/ui';
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { useMe } from '../auth/auth';
@@ -14,7 +14,11 @@ const DONE_SECONDS = 5;
 export function KioskClaveUnicaPage() {
   const { me, logout } = useMe();
   const token = localStorage.getItem(KIOSK_KEY) ?? '';
-  const today = useQuery({ queryKey: ['marcaje', 'today'], queryFn: () => api<Today>('/marcaje/me/today'), retry: false });
+  const leavingRef = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  /** Cierra la sesión una sola vez y deja de consultar la API: una consulta con la sesión ya cerrada (401) mandaría a la pantalla de sesión expirada antes de cerrar ClaveÚnica. */
+  const leave = () => { if (leavingRef.current) return; leavingRef.current = true; setLeaving(true); void logout(); };
+  const today = useQuery({ queryKey: ['marcaje', 'today'], queryFn: () => api<Today>('/marcaje/me/today'), retry: false, enabled: !leaving, refetchOnWindowFocus: false });
   const [done, setDone] = useState<MarkResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState(IDLE_SECONDS);
@@ -29,7 +33,7 @@ export function KioskClaveUnicaPage() {
     return () => clearInterval(id);
   }, []);
   useEffect(() => { if (done) setLeft(DONE_SECONDS); }, [done]);
-  useEffect(() => { if (left <= 0) logout(); }, [left, logout]);
+  useEffect(() => { if (left <= 0) leave(); });
   const next = today.data?.next;
   return (
     <main className="mx-auto mt-10 max-w-lg rounded border border-[var(--color-border)] bg-white p-6 text-center">
@@ -54,7 +58,7 @@ export function KioskClaveUnicaPage() {
           <p className="mt-3 text-sm text-[var(--color-muted)]">Por seguridad, la sesión se cierra sola en {Math.max(left, 0)} s.</p>
         </>
       )}
-      <div className="mt-4"><Button type="button" variant="secondary" onClick={() => logout()}>{done ? 'Cerrar sesión ahora' : 'Cancelar y cerrar sesión'}</Button></div>
+      <div className="mt-4"><Button type="button" variant="secondary" onClick={leave}>{done ? 'Cerrar sesión ahora' : 'Cancelar y cerrar sesión'}</Button></div>
     </main>
   );
 }

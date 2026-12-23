@@ -299,6 +299,17 @@ describe('Ingreso por el QR', () => {
     expect(await screen.findByRole('link', { name: 'Continuar con ClaveÚnica' })).toHaveAttribute('href', '/auth/claveunica/login?returnTo=%2Fmarcar%3Ft%3Dv1.abc.def');
     expect(screen.getByRole('link', { name: 'Sign in with Google' })).toHaveAttribute('href', '/auth/google/login?returnTo=%2Fmarcar%3Ft%3Dv1.abc.def');
   });
+  it('la tableta vuelve a su pantalla al cerrar la sesión, incluso si el cierre llega como sesión expirada', async () => {
+    localStorage.setItem('slep-tableta', TOKEN);
+    localStorage.setItem('slep-tableta-cu', String(Date.now()));
+    const replace = vi.fn();
+    vi.stubGlobal('location', { ...window.location, replace, assign: vi.fn() });
+    mockApi({ '/api/v1/me': () => ({ status: 401, body: {} }), '/auth/config': { identityProvider: 'session', loginMethods: ['claveunica', 'google'], claveunicaEnv: 'qa' }, '/auth/notice': { notice: null } });
+    renderApp(<LoginPage />, { path: '/login', route: '/login?motivo=sesion_expirada' });
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/tableta'));
+    expect(localStorage.getItem('slep-tableta-cu')).toBeNull();
+    vi.unstubAllGlobals();
+  });
   it('un destino que no es interno se ignora', async () => {
     mockApi({ '/api/v1/me': () => ({ status: 401, body: {} }), '/auth/config': { identityProvider: 'session', loginMethods: ['claveunica'], claveunicaEnv: 'qa' }, '/auth/notice': { notice: null } });
     renderApp(<LoginPage />, { path: '/login', route: '/login?returnTo=https%3A%2F%2Fmalo.example%2F' });
