@@ -192,9 +192,10 @@ describe('Tableta de la oficina', () => {
     localStorage.setItem('slep-tableta', TOKEN);
     mockApi({ '/api/v1/marcaje/kiosk/qr': { ...qr, pinEnabled: false } });
     render(<QueryClientProvider client={new QueryClient()}><KioskPage /></QueryClientProvider>);
-    expect(await screen.findByText(/Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('PIN de 6 dígitos')).not.toBeInTheDocument();
-    expect(screen.getByAltText('Código QR para marcar desde el celular')).toBeInTheDocument();
+    expect(await screen.findByAltText('Código QR para marcar desde el celular')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText('PIN de 6 dígitos')).not.toBeInTheDocument());
+    expect(screen.getByText(/Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Iniciar sesión con ClaveÚnica' })).toBeInTheDocument();
   });
   it('un PIN incorrecto muestra el mensaje, limpia el PIN y no cierra nada', async () => {
     localStorage.setItem('slep-tableta', TOKEN);

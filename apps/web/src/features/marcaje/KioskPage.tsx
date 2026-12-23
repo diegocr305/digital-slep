@@ -73,50 +73,59 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
     } finally { setBusy(false); }
   };
   const unauthorized = error?.unauthorized || (qr.error as KioskError | null)?.code === 'TABLETA_NO_AUTORIZADA';
+  const pinOn = qr.data?.pinEnabled !== false;
+  const OR = <p className="my-4 flex items-center gap-3 text-sm text-[var(--color-muted)]" aria-hidden="true"><span className="h-px flex-1 bg-[var(--color-border)]" />o<span className="h-px flex-1 bg-[var(--color-border)]" /></p>;
   return (
     <main className="mx-auto grid max-w-5xl gap-6 p-6 md:grid-cols-2">
-      <section aria-label="Reloj y código QR" className="text-center">
-        <p className="text-sm text-[var(--color-muted)]">{qr.data?.siteName ?? 'Servicio Local de Educación Pública Valparaíso'}</p>
-        <p className="text-6xl font-bold tabular-nums" aria-live="off">{now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>
-        <p className="mb-4">{now.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <section aria-label="Reloj y código QR" className="rounded-lg border border-[var(--color-border)] bg-white p-6 text-center shadow-sm">
+        <p className="text-sm font-semibold text-[var(--color-muted)]">{qr.data?.siteName ?? 'Servicio Local de Educación Pública Valparaíso'}</p>
+        <p className="text-6xl font-bold tabular-nums text-[#1b2559]" aria-live="off">{now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>
+        <p className="mb-4 capitalize">{now.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
         {qr.data && <img src={qr.data.image} alt="Código QR para marcar desde el celular" width={300} height={300} className="mx-auto" />}
         <p className="mt-2 text-sm">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
       </section>
-      <section aria-label="Marcar con RUN y PIN">
-        <div className="mb-4 text-center"><p className="mb-2 text-sm">¿Olvidó su celular? Marque con su ClaveÚnica:</p><ClaveUnicaButton returnTo="/tableta/marcar" onClick={() => localStorage.setItem(KIOSK_CU_FLAG, String(Date.now()))} /></div>
-        {qr.data?.pinEnabled === false ? (
-          <div role="status" className="rounded border border-[var(--color-border)] bg-white p-6">
-            <h1 className="mb-3 text-2xl font-bold">Marcar asistencia</h1>
-            <p className="text-lg">Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica.</p>
-            <p className="mt-3 text-sm text-[var(--color-muted)]">Si olvidó su celular, puede usar el de un colega: escanee el QR e ingrese con su propia ClaveÚnica. Si no es posible, avise a Gestión de Personas.</p>
-          </div>
-        ) : result ? (
-          <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] bg-white p-6 text-center">
-            <p className="text-2xl font-bold">{result.name}</p>
-            <p className="text-xl">{result.message}</p>
-            {result.notice && <p className="mt-3 rounded bg-[var(--color-warning-bg)] p-2 text-base font-semibold text-[var(--color-warning)]">{result.notice}</p>}
-          </div>
-        ) : (
-          <form onSubmit={(e) => e.preventDefault()} aria-label="Marcar asistencia" className="rounded border border-[var(--color-border)] bg-white p-6">
-            <h1 className="mb-3 text-2xl font-bold">Marcar asistencia</h1>
-            <FormField ref={runRef} label="RUN" value={run} onChange={(e) => setRun(e.target.value)} autoComplete="off" autoFocus placeholder="12.345.678-5" />
-            <FormField label="PIN de 6 dígitos" type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
-            {error && <Alert tone="danger">{error.text}</Alert>}
-            <div className="mt-2 grid grid-cols-2 gap-3">
-              <Button type="button" className="py-4 text-lg" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('ENTRADA')}>Marcar entrada</Button>
-              <Button type="button" className="py-4 text-lg" variant="secondary" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('SALIDA')}>Marcar salida</Button>
+      <section aria-label="Marcar asistencia" className="self-start overflow-hidden rounded-lg border border-[var(--color-border)] bg-white shadow-sm">
+        <div className="border-b-4 border-[#e4332c] bg-[#1b2559] px-6 py-4 text-white">
+          <h1 className="text-2xl font-bold">Marcar asistencia</h1>
+        </div>
+        <div className="p-6">
+          {result ? (
+            <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] p-6 text-center">
+              <p className="text-2xl font-bold">{result.name}</p>
+              <p className="text-xl">{result.message}</p>
+              {result.notice && <p className="mt-3 rounded bg-[var(--color-warning-bg)] p-2 text-base font-semibold text-[var(--color-warning)]">{result.notice}</p>}
             </div>
-            <p className="mt-3 text-sm text-[var(--color-muted)]">¿Aún no tiene PIN? Créelo en «Marcar asistencia» desde su computador o celular.</p>
-          </form>
-        )}
-        {unauthorized && <div className="mt-3"><Alert tone="warning">Esta tableta no está inscrita o fue desactivada.</Alert><Button type="button" variant="secondary" onClick={onReset}>Volver a inscribir</Button></div>}
-        {qr.isError && !unauthorized && <Alert tone="warning">Sin conexión con el servidor. Si el problema continúa, avise a Gestión de Personas: se usa el procedimiento de contingencia.</Alert>}
+          ) : (
+            <>
+              <p className="text-lg font-semibold">Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica.</p>
+              {OR}
+              <p className="mb-3 text-lg font-semibold">Marcar con ClaveÚnica en esta tableta</p>
+              <div className="flex"><ClaveUnicaButton returnTo="/tableta/marcar" onClick={() => localStorage.setItem(KIOSK_CU_FLAG, String(Date.now()))} /></div>
+              {pinOn && (
+                <>
+                  {OR}
+                  <form onSubmit={(e) => e.preventDefault()} aria-label="Marcar con RUN y PIN">
+                    <p className="mb-3 text-lg font-semibold">Marcar con RUN y PIN</p>
+                    <FormField ref={runRef} label="RUN" value={run} onChange={(e) => setRun(e.target.value)} autoComplete="off" placeholder="12.345.678-5" />
+                    <FormField label="PIN de 6 dígitos" type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+                    {error && <Alert tone="danger">{error.text}</Alert>}
+                    <div className="mt-2 grid grid-cols-2 gap-3">
+                      <Button type="button" className="py-4 text-lg" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('ENTRADA')}>Marcar entrada</Button>
+                      <Button type="button" className="py-4 text-lg" variant="secondary" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('SALIDA')}>Marcar salida</Button>
+                    </div>
+                    <p className="mt-3 text-sm text-[var(--color-muted)]">¿Aún no tiene PIN? Créelo en «Marcar asistencia» desde su computador o celular.</p>
+                  </form>
+                </>
+              )}
+            </>
+          )}
+          {unauthorized && <div className="mt-3"><Alert tone="warning">Esta tableta no está inscrita o fue desactivada.</Alert><Button type="button" variant="secondary" onClick={onReset}>Volver a inscribir</Button></div>}
+          {qr.isError && !unauthorized && <Alert tone="warning">Sin conexión con el servidor. Si el problema continúa, avise a Gestión de Personas: se usa el procedimiento de contingencia.</Alert>}
+        </div>
       </section>
     </main>
   );
-}
-
-/** Pantalla de la tableta de la oficina (sin sesión de persona). */
+}/** Pantalla de la tableta de la oficina (sin sesión de persona). */
 export function KioskPage() {
   const [token, setToken] = useState(() => localStorage.getItem(KEY) ?? '');
   const reset = () => { localStorage.removeItem(KEY); setToken(''); };
