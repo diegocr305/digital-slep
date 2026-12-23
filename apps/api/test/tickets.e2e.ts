@@ -162,6 +162,35 @@ describe('Atención por la cola', () => {
     expect(r.body.status).toBe('EN_CURSO');
     expect((await prisma.ticket.findUniqueOrThrow({ where: { id } })).resolvedAt).toBeNull();
   });
+  it('fusiona un ticket duplicado en otro: se cierra, deja nota interna en el destino y se puede reabrir', async () => {
+    const a = (await create(FUNC)).body;
+    const b = (await create(FUNC2, { title: 'Lo mismo, otra vez' })).body;
+    expect((await act(FUNC2, b.id, { action: 'merge', targetCode: a.code })).status).toBe(403); // solo quien atiende la cola
+    expect((await act(AGENT, b.id, { action: 'merge', targetCode: b.code })).status).toBe(400); // consigo misma
+    expect((await act(AGENT, b.id, { action: 'merge', targetCode: 'MA-2000-9999' })).status).toBe(400); // no existe
+    const m = await act(AGENT, b.id, { action: 'merge', targetCode: a.code.toLowerCase(), note: 'Es la misma falla de la sala 3.' });
+    expect(m.status).toBe(200);
+    expect(m.body).toMatchObject({ status: 'CERRADO', mergedInto: { code: a.code } });
+    // quien pidió la duplicada ve el aviso, pero no accede al ticket destino
+    const mine = (await get(FUNC2, b.id)).body;
+    expect(mine.entries.some((e: { body: string }) => e.body.includes(`se unió a ${a.code}`))).toBe(true);
+    expect(mine.mergedInto.id).toBeNull();
+    expect((await get(FUNC2, a.id)).status).toBe(404);
+    // el destino registra la fusión solo para quienes atienden
+    const dest = (await get(AGENT, a.id)).body;
+    expect(dest.mergedFrom.map((x: { code: string }) => x.code)).toEqual([b.code]);
+    expect(dest.entries.some((e: { kind: string; body: string }) => e.kind === 'INTERNAL' && e.body.includes(b.code) && e.body.includes('Lo mismo, otra vez'))).toBe(true);
+    expect((await get(FUNC, a.id)).body.entries.some((e: { body: string }) => e.body.includes(b.code))).toBe(false);
+    // no se fusiona en un ticket cerrado
+    const c = (await create(FUNC2)).body;
+    expect((await act(AGENT, c.id, { action: 'merge', targetCode: b.code })).status).toBe(409);
+    // quien pidió la duplicada puede reabrirla si no era lo mismo
+    const re = await act(FUNC2, b.id, { action: 'reopen', note: 'No era lo mismo: es otro equipo.' });
+    expect(re.status).toBe(200);
+    expect(re.body.status).toBe('EN_CURSO');
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: b.id } })).mergedIntoId).toBeNull();
+    expect((await get(AGENT, a.id)).body.mergedFrom).toEqual([]);
+  });
   it('asignar solo a quien atiende la cola', async () => {
     const id = (await create(FUNC)).body.id;
     const other = (await prisma.user.findUniqueOrThrow({ where: { run: INFRA } })).id;

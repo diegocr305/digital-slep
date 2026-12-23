@@ -42,6 +42,7 @@ const actionBody = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cancel'), note: z.string().trim().max(2000).optional() }),
   z.object({ action: z.literal('confirm'), rating: z.number().int().min(1).max(5).optional(), comment: z.string().trim().max(1000).optional() }),
   z.object({ action: z.literal('reopen'), note: z.string().trim().min(5).max(2000) }),
+  z.object({ action: z.literal('merge'), targetCode: z.string().trim().min(5).max(30), note: z.string().trim().max(1000).optional() }),
 ]);
 export const replyDef = z.object({
   title: z.string().trim().min(3).max(120), folder: z.string().trim().max(60).optional().default(''), body: z.string().trim().min(1).max(5000),
@@ -298,14 +299,16 @@ export class TicketsService {
     const base = this.row(t);
     const staffInfo = isAgent ? await this.prisma.schoolStaff.findUnique({ where: { userId: t.requesterId }, select: { roleLabel: true, phone: true } }) : null;
     const school = isAgent && t.schoolRbd ? await this.prisma.school.findFirst({ where: { rbd: t.schoolRbd }, select: { rbd: true, name: true, techProfile: true, techUpdatedAt: true } }) : null;
-    const canReopen = isRequester && (t.status === 'RESUELTO' || (t.status === 'CERRADO' && t.autoClosed));
+    const canReopen = isRequester && (t.status === 'RESUELTO' || (t.status === 'CERRADO' && (t.autoClosed || !!t.mergedIntoId)));
+    const mergedInto = t.mergedIntoId ? await this.prisma.ticket.findUnique({ where: { id: t.mergedIntoId }, select: { id: true, code: true } }) : null;
+    const mergedFrom = isAgent ? await this.prisma.ticket.findMany({ where: { mergedIntoId: t.id }, select: { id: true, code: true }, orderBy: { createdAt: 'asc' } }) : [];
     return {
       ...base, description: t.description, assetId: t.assetId, firstResponseAt: t.firstResponseAt, resolvedAt: t.resolvedAt, closedAt: t.closedAt, rating: t.rating, autoClosed: t.autoClosed,
-      data: t.data, schoolRbd: t.schoolRbd, fields: fieldsSchema.safeParse(t.category.fields).data ?? [],
+      mergedInto: mergedInto ? { code: mergedInto.code, id: isAgent ? mergedInto.id : null } : null, mergedFrom, data: t.data, schoolRbd: t.schoolRbd, fields: fieldsSchema.safeParse(t.category.fields).data ?? [],
       requesterInfo: isAgent ? { name: t.requester.fullName, email: t.requester.email, position: t.requester.position, contact: staffInfo } : null, school, isRequester, isAgent,
       abilities: {
         comment: !['CERRADO', 'CANCELADO'].includes(t.status), internal: writer && !['CERRADO', 'CANCELADO'].includes(t.status), reply: writer && !['CERRADO', 'CANCELADO'].includes(t.status),
-        take: writer && open && t.assigneeId !== u.id, assign: writer && open, status: writer && open, resolve: writer && open, close: writer && t.status === 'RESUELTO', transfer: writer && open, priority: writer && open,
+        take: writer && open && t.assigneeId !== u.id, assign: writer && open, status: writer && open, resolve: writer && open, close: writer && t.status === 'RESUELTO', merge: writer && open, transfer: writer && open, priority: writer && open,
         cancel: isRequester && open, confirm: isRequester && t.status === 'RESUELTO', reopen: canReopen, supervisor,
       },
       entries: entries.map((e) => ({
@@ -469,8 +472,21 @@ export class TicketsService {
           await log('cancel');
           break;
         }
-        case 'confirm': {
-          if (!isRequester) throw new ForbiddenException();
+        case 'merge': {
+          needAgent(); needOpen();
+          const target = await tx.ticket.findUnique({ where: { code: a.targetCode.toUpperCase() }, select: { id: true, code: true, queueId: true, status: true } });
+          if (!target || target.id === id) throw new BadRequestException('No se encontró esa solicitud, o es la misma que se quiere fusionar');
+          if (target.queueId !== t.queueId) throw new BadRequestException('Solo se fusionan solicitudes de la misma cola');
+          if (!WORKING.includes(target.status)) throw new ConflictException('La solicitud destino no está abierta');
+          await tx.ticket.updateMany({ where: { mergedIntoId: id }, data: { mergedIntoId: target.id } }); // lo que ya se había fusionado en esta pasa al destino
+          await tx.ticket.update({ where: { id }, data: { status: 'CERRADO', closedAt: now, resolvedAt: t.resolvedAt ?? now, firstResponseAt: t.firstResponseAt ?? now, assigneeId: t.assigneeId ?? u.id, slaPausedAt: null, mergedIntoId: target.id } });
+          await tx.ticketEntry.create({ data: { ticketId: id, kind: 'PUBLIC', body: `Esta solicitud se unió a ${target.code}, que trata el mismo tema, y se atenderá allí.${a.note ? ` ${a.note}` : ''} Si no corresponde, puede reabrirla.`, authorId: u.id } });
+          await event(`Se fusionó en ${target.code}`, { into: target.code });
+          await tx.ticketEntry.create({ data: { ticketId: target.id, kind: 'INTERNAL', body: `Se fusionó ${t.code} (de ${t.requester.fullName}): ${t.title}\n${t.description.slice(0, 1500)}`, authorId: u.id, data: { merged: t.code } } });
+          await log('merge', { into: target.id, code: target.code });
+          break;
+        }
+        case 'confirm': {          if (!isRequester) throw new ForbiddenException();
           if (t.status !== 'RESUELTO') throw new ConflictException('El ticket no está resuelto');
           await tx.ticket.update({ where: { id }, data: { status: 'CERRADO', closedAt: now, rating: a.rating ?? null, ratingComment: a.comment || null } });
           await event(`Confirmó la solución${a.rating ? ` (calificación ${a.rating}/5)` : ''}`);
@@ -479,11 +495,13 @@ export class TicketsService {
         }
         case 'reopen': {
           if (!isRequester) throw new ForbiddenException();
-          const auto = t.status === 'CERRADO' && t.autoClosed;
+          const merged = t.status === 'CERRADO' && !!t.mergedIntoId;
+          const auto = t.status === 'CERRADO' && (t.autoClosed || merged);
           if (t.status !== 'RESUELTO' && !auto) throw new ConflictException('Solo se reabre una solicitud resuelta o cerrada automáticamente');
           // Reabrir una solicitud que se cerró sola cuenta el plazo de nuevo desde ahora.
           const due = auto ? await this.sla.dueDates({ createdAt: now, queueId: t.queueId, priority: t.priority, slaPausedMin: 0 }, t.category) : null;
           await tx.ticket.update({ where: { id }, data: { status: 'EN_CURSO', resolvedAt: null, closedAt: null, ...(auto ? { autoClosed: false, firstResponseAt: null, firstResponseDueAt: due!.firstResponseDueAt, slaDueAt: due!.slaDueAt, slaPausedMin: 0, slaPausedAt: null } : {}) } });
+          if (merged) await tx.ticket.update({ where: { id }, data: { mergedIntoId: null } });
           await tx.ticketEntry.create({ data: { ticketId: id, kind: 'PUBLIC', body: a.note, authorId: u.id } });
           await event(auto ? 'Reabrió una solicitud que se cerró automáticamente' : 'Reabrió la solicitud: la solución no resolvió el problema');
           await log('reopen');

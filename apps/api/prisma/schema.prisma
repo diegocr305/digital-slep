@@ -1019,8 +1019,13 @@ model Ticket {
   slaPausedAt        DateTime?
   slaPausedMin       Int            @default(0)
   autoClosed         Boolean        @default(false)
+  /// Si este ticket era un duplicado: el ticket en que se fusionó.
+  mergedIntoId       String?        @db.Uuid
+  mergedInto         Ticket?        @relation("TicketMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom         Ticket[]       @relation("TicketMerge")
 
   @@unique([source, externalId])
+  @@index([mergedIntoId])
   @@index([requesterId, status])
   @@index([queueId, status])
   @@index([assigneeId, status])

@@ -126,6 +126,28 @@ describe('Detalle del ticket', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     expect(body(calls.find((c) => c.method === 'POST')!)).toMatchObject({ action: 'confirm', rating: 5 });
   });
+  it('quien atiende fusiona un duplicado por código y ve las fusionadas', async () => {
+    const calls = mockApi({
+      '/api/v1/me': ME, '/api/v1/tickets/catalog': [],
+      '/api/v1/tickets/t1': detail({ isRequester: false, isAgent: true, mergedFrom: [{ id: 't7', code: 'MA-2026-0007' }], abilities: { ...detail().abilities, merge: true, comment: false, cancel: false } }),
+      'POST /api/v1/tickets/t1/actions': () => ({ body: {} }),
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp(<TicketDetailPage />, at);
+    expect(await screen.findByRole('link', { name: 'MA-2026-0007' })).toBeInTheDocument();
+    const btn = screen.getByRole('button', { name: 'Fusionar' });
+    expect(btn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Fusionar con la solicitud/), { target: { value: 'MA-2026-0001' } });
+    fireEvent.click(btn);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(body(calls.find((c) => c.method === 'POST')!)).toEqual({ action: 'merge', targetCode: 'MA-2026-0001' });
+  });
+  it('la duplicada avisa a qué solicitud se unió y se puede reabrir', async () => {
+    mockApi({ '/api/v1/me': ME, '/api/v1/tickets/t1': detail({ status: 'CERRADO', mergedInto: { code: 'MA-2026-0001', id: null }, abilities: { ...detail().abilities, comment: false, cancel: false, reopen: true } }) });
+    renderApp(<TicketDetailPage />, at);
+    expect(await screen.findByText(/se unió a MA-2026-0001/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reabrir la solicitud' })).toBeInTheDocument();
+  });
   it('una solicitud cerrada automáticamente se puede reabrir con un motivo', async () => {
     const calls = mockApi({
       '/api/v1/me': ME,

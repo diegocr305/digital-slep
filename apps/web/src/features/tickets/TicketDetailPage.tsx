@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
 import { EvidenceDrop } from './EvidenceDrop';
 import { api, downloadTicketFile, errorMessage, postForm } from '../../lib/api';
@@ -13,8 +13,9 @@ interface Detail {
   id: string; code: string; title: string; description: string; status: string; priority: string; queue: string; category: string; requester: string; assignee: string | null;
   createdAt: string; slaDueAt: string; firstResponseDueAt: string | null; firstResponseAt: string | null; overdue: boolean; firstResponseOverdue: boolean; paused: boolean; slaState: string; autoClosed: boolean;
   rating: number | null; requesterInfo: { name: string; email: string | null; position: string | null; contact?: { roleLabel: string; phone: string | null } | null } | null; school?: { rbd: string; name: string; techProfile: Record<string, unknown> | null; techUpdatedAt: string | null } | null; isRequester: boolean; isAgent: boolean; source?: string;
+  mergedInto: { code: string; id: string | null } | null; mergedFrom: { id: string; code: string }[];
   data: Record<string, unknown> | null; fields: FieldDef[];
-  abilities: { comment: boolean; internal: boolean; reply: boolean; take: boolean; assign: boolean; status: boolean; resolve: boolean; close: boolean; transfer: boolean; priority: boolean; cancel: boolean; confirm: boolean; reopen: boolean };
+  abilities: { comment: boolean; internal: boolean; reply: boolean; take: boolean; assign: boolean; status: boolean; resolve: boolean; close: boolean; merge: boolean; transfer: boolean; priority: boolean; cancel: boolean; confirm: boolean; reopen: boolean };
   entries: Entry[]; agents: { id: string; name: string }[];
 }
 interface Queue { id: string; name: string; categories: { id: string; name: string }[] }
@@ -37,8 +38,10 @@ function AgentPanel({ d, onError }: { d: Detail; onError: (m: string) => void })
   const [note, setNote] = useState('');
   const [priority, setPriority] = useState(d.priority);
   const [category, setCategory] = useState('');
+  const [mergeCode, setMergeCode] = useState('');
+  const [mergeNote, setMergeNote] = useState('');
   const run = (body: object, after?: () => void) => act.mutate(body, { onSuccess: after });
-  if (!d.abilities.take && !d.abilities.assign && !d.abilities.priority && !d.abilities.status && !d.abilities.transfer && !d.abilities.close) return null;
+  if (!d.abilities.take && !d.abilities.assign && !d.abilities.priority && !d.abilities.status && !d.abilities.transfer && !d.abilities.merge && !d.abilities.close) return null;
   return (
     <Card title="Atención">
       <div className="grid gap-4 md:grid-cols-2">
@@ -66,6 +69,13 @@ function AgentPanel({ d, onError }: { d: Detail; onError: (m: string) => void })
             </SelectField>
             <div className="md:col-span-2"><FormField label="Mensaje para quien solicita (obligatorio al resolver, cerrar o esperar)" value={note} onChange={(e) => setNote(e.target.value)} /></div>
             <div><Button type="button" disabled={act.isPending} onClick={() => run({ action: 'status', status, note }, () => setNote(''))}>Aplicar estado</Button></div>
+          </div>
+        )}
+        {d.abilities.merge && (
+          <div className="md:col-span-2 grid gap-2 md:grid-cols-3">
+            <FormField label="Fusionar con la solicitud (código)" value={mergeCode} onChange={(e) => setMergeCode(e.target.value)} placeholder="MA-2026-0001" hint="Para un duplicado: esta solicitud se cierra y queda anotada en la otra, que sigue abierta." />
+            <FormField label="Aviso para quien solicita (opcional)" value={mergeNote} onChange={(e) => setMergeNote(e.target.value)} />
+            <div className="flex items-end"><Button type="button" variant="secondary" disabled={mergeCode.trim().length < 5 || act.isPending} onClick={() => window.confirm('Esta solicitud se cerrará como duplicada. ¿Continuar?') && run({ action: 'merge', targetCode: mergeCode.trim(), note: mergeNote.trim() || undefined }, () => { setMergeCode(''); setMergeNote(''); })}>Fusionar</Button></div>
           </div>
         )}
         {d.abilities.transfer && (
@@ -102,7 +112,7 @@ function RequesterPanel({ d, onError }: { d: Detail; onError: (m: string) => voi
       )}
       {d.abilities.reopen && !d.abilities.confirm && (
         <div className="grid gap-2">
-          <p>Esta solicitud se cerró automáticamente con una respuesta. Si igual necesitas ayuda, reábrela y cuéntanos.</p>
+          <p>{d.mergedInto ? 'Esta solicitud se unió a otra que trata el mismo tema. Si no es lo mismo, reábrela y cuéntanos.' : 'Esta solicitud se cerró automáticamente con una respuesta. Si igual necesitas ayuda, reábrela y cuéntanos.'}</p>
           <FormField label="¿Qué necesitas? (obligatorio)" value={text} onChange={(e) => setText(e.target.value)} />
           <div><Button type="button" disabled={act.isPending || text.trim().length < 5} onClick={() => act.mutate({ action: 'reopen', note: text })}>Reabrir la solicitud</Button></div>
         </div>
@@ -137,6 +147,8 @@ export function TicketDetailPage() {
     <>
       <Breadcrumb items={[{ label: 'Mesa de ayuda', to: '/mesa-ayuda' }, { label: d.code }]} />
       <PageTitle>{d.code} · {d.title}</PageTitle>
+      {d.mergedInto && <Alert tone="info" title="Solicitud duplicada">Esta solicitud se unió a {d.mergedInto.id ? <Link className="underline" to={`/mesa-ayuda/${d.mergedInto.id}`}>{d.mergedInto.code}</Link> : d.mergedInto.code}, que trata el mismo tema.</Alert>}
+      {(d.mergedFrom ?? []).length > 0 && <Alert tone="info" title="Duplicadas fusionadas aquí">{(d.mergedFrom ?? []).map((m, i) => <span key={m.id}>{i > 0 && ', '}<Link className="underline" to={`/mesa-ayuda/${m.id}`}>{m.code}</Link></span>)}</Alert>}
       <Card>
         <dl className="grid gap-2 text-sm md:grid-cols-3">
           <div><dt className="font-semibold">Estado</dt><dd>{STATUS_LABEL[d.status] ?? d.status}{d.autoClosed && ' (cerrada automáticamente)'}</dd></div>
