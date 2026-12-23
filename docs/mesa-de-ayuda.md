@@ -21,7 +21,13 @@ Módulos `mesa_ayuda` (solicitudes) y `mesa_ayuda_admin` (configuración), en `/
 - Se pausa en «Esperando respuesta» y se recalcula al cambiar la prioridad. La bandeja filtra «Vencidos».
 - Informe para supervisión: totales, cumplimiento de plazos, por tipo y por agente.
 
-## Trazabilidad para importar desde Freshdesk
+## Evidencia
+Al crear una solicitud o escribir un mensaje se pueden adjuntar hasta **5 archivos**: arrastrándolos a la zona de evidencia, pegando una captura con **Ctrl+V** o eligiéndolos. Se aceptan PDF, Word, Excel, PowerPoint, PNG, JPG y WebP de hasta 10 MB, y videos cortos (MP4, MOV, WebM) de hasta 25 MB. El tipo se valida por el contenido del archivo, no por su extensión. Cada archivo queda como un mensaje «Archivo adjunto» de la solicitud. Si un archivo no sirve, no se guarda ninguno del envío. El proxy permite hasta 60 MB por envío en `/api/v1/tickets`.
+## Supervisión
+- **Panel de vencimientos** (Informe, primera pestaña): abiertas, vencidas, las que vencen en 2 horas, sin asignar y esperando respuesta, con la carga de cada agente y las listas de lo vencido. Se actualiza cada minuto. Lo ven la administración y quienes supervisan.
+- **Reporte mensual** (Informe, tercera pestaña): libro de Excel con resumen de cumplimiento, por tipo, por agente, por establecimiento y el detalle de cada solicitud creada en el mes. No incluye lo importado de Freshdesk ni las duplicadas fusionadas. Cada descarga queda en la auditoría (`ticket.report.export`).
+## Fusionar duplicados
+Quien atiende una cola puede fusionar una solicitud duplicada en otra de la **misma cola** que siga abierta, escribiendo su código. La duplicada se cierra con un aviso a quien la pidió y queda marcada como fusionada. La otra recibe una nota interna con el asunto y la descripción de la duplicada, que quien solicita no ve. Si quien pidió la duplicada responde que no era lo mismo, la reabre. Las fusionadas no cuentan en los informes ni en el panel.## Trazabilidad para importar desde Freshdesk
 Ticket guarda `source`, `externalId` (único con `source`), `externalRequester` y `schoolRbd`. La importación está construida: ver `docs/freshdesk-importacion.md` (códigos `FD-<ID>`, historial, cuentas inactivas para solicitantes nuevos, fuera del informe de plazos).
 ## Auditoría
 Crear, tomar, asignar, cambiar estado o prioridad, derivar, cancelar, confirmar, reabrir, generar claves, cambios de firma y de configuración quedan en la auditoría. Las claves generadas no se registran.
@@ -39,6 +45,6 @@ un;nombre;correo;rbd;cargo;telefono), se **revisa** y luego se carga. También s
 ## Versiones siguientes
 - **V3:** importación desde Freshdesk (construida; falta ejecutarla con los datos reales).
 - Solicitudes visibles para todo el establecimiento (hoy cada persona ve solo las suyas).
-- Correo entrante como ticket y avisos por correo, cuando exista el buzón.
+- Correo entrante como ticket y avisos por correo: ver `docs/mesa-ayuda-correo.md` (la salida se activa con variables de entorno; la entrada es una versión futura).
 ## Decisiones pendientes
 Ver `docs/mesa-ayuda-checklist.md`.

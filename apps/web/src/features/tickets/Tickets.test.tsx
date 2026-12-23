@@ -365,10 +365,37 @@ describe('Administrar la mesa', () => {
     });
     renderApp(<TicketAdminPage />);
     fireEvent.click(await screen.findByRole('tab', { name: 'Informe' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Cumplimiento' }));
     expect(await screen.findByText('90 % (9 de 10)')).toBeInTheDocument();
     expect(screen.getByText('75 % (6 de 8)')).toBeInTheDocument();
     expect(screen.getByText('1 h 35 min hábiles')).toBeInTheDocument();
     expect(screen.getByText('Restablecer o cambiar contraseña')).toBeInTheDocument();
+  });
+  it('el panel de vencimientos muestra la carga por agente y lo vencido', async () => {
+    const row = { id: 't5', code: 'MA-2026-0005', title: 'Sin internet en la escuela', status: 'EN_CURSO', priority: 'ALTA', queue: 'TI', requester: 'Directora', assignee: 'Agente Uno', slaDueAt: '2026-12-22T15:00:00Z', firstResponseOverdue: false };
+    mockApi({
+      ...routes, '/api/v1/tickets/panel': {
+        generatedAt: '2026-12-23T12:00:00Z', totals: { open: 6, new: 1, overdue: 1, soon: 2, unassigned: 1, waiting: 1 },
+        overdue: [row], soon: [], unassigned: [], byAgent: [{ id: 'a1', name: 'Agente Uno', open: 4, overdue: 1, soon: 1, waiting: 0, resolved30: 12 }],
+      },
+    });
+    renderApp(<TicketAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Informe' }));
+    expect(await screen.findByRole('link', { name: 'MA-2026-0005' })).toHaveAttribute('href', '/mesa-ayuda/t5');
+    expect(screen.getAllByText('Agente Uno')).toHaveLength(2); // en la carga por agente y en la solicitud vencida
+    expect(screen.getByText('Nada por vencer en las próximas 2 horas')).toBeInTheDocument();
+    expect(screen.getByText('Todo está asignado')).toBeInTheDocument();
+  });
+  it('el reporte mensual descarga el libro del mes elegido', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const calls = mockApi({ ...routes, '/api/v1/tickets/panel': { generatedAt: '', totals: { open: 0, new: 0, overdue: 0, soon: 0, unassigned: 0, waiting: 0 }, overdue: [], soon: [], unassigned: [], byAgent: [] }, '/api/v1/tickets/report/monthly': { ok: true } });
+    renderApp(<TicketAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Informe' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Reporte mensual' }));
+    fireEvent.change(screen.getByLabelText('Mes'), { target: { value: '2026-11' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar el libro' }));
+    await waitFor(() => expect(calls.some((c) => c.url.includes('/tickets/report/monthly?month=2026-11'))).toBe(true));
   });
   it('sin permiso muestra un aviso', async () => {
     mockApi({ '/api/v1/me': ME, '/api/v1/ticket-admin/queues': () => ({ status: 403, body: {} }) });

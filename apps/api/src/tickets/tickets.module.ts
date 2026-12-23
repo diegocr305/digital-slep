@@ -23,6 +23,15 @@ export class TicketsController {
   @Get('schools') schools() { return this.svc.schools(); }
   @Get('mine') mine(@CurrentUser() u: AuthUser, @Query('scope') scope?: string, @Query('page') page?: string) { return this.svc.mine(u, scope, Number(page) || 1); }
   @Get('queue') queue(@CurrentUser() u: AuthUser, @Query() q: { queueId?: string; status?: string; who?: string; query?: string; sla?: string; page?: number }) { return this.svc.queue(u, q); }
+  @Get('panel') panel(@CurrentUser() u: AuthUser, @Query() q: { queueId?: string }) { return this.svc.panel(u, q); }
+  @Get('report/monthly')
+  async monthly(@CurrentUser() u: AuthUser, @Res() res: Response, @Query() q: { month?: string; queueId?: string }) {
+    const { month, buffer } = await this.svc.monthly(u, q);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="mesa-ayuda-${month}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  }
   @Get('report') report(@CurrentUser() u: AuthUser, @Query() q: { queueId?: string; days?: number }) { return this.svc.report(u, q); }
   @Get('replies') replies(@CurrentUser() u: AuthUser, @Query('queueId') queueId?: string) { return this.svc.listReplies(u, queueId); }
   @Post('replies') @HttpCode(200) createReply(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.saveOwnReply(u, b); }

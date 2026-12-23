@@ -1,0 +1,49 @@
+# Mesa de ayuda: correo de tecnología
+
+Estado: **la salida de correo está construida y se activa con variables de entorno; la entrada (correo a ticket) es de una versión futura.**
+
+## 1. Activar los avisos por correo (salida)
+
+Sin configuración, cada aviso queda en la auditoría como `mail.skipped` y no se envía nada. Para activarlos, en el archivo de entorno de cada ambiente (QA primero, luego producción):
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=tecnologia@slepvalparaiso.cl
+SMTP_PASS=<contraseña de aplicación de 16 caracteres>
+MAIL_FROM="Mesa de ayuda TI <tecnologia@slepvalparaiso.cl>"
+```
+
+La contraseña **no** se escribe en el repositorio, en el chat ni en un correo.
+
+**Cómo obtener la contraseña de aplicación** (lo hace quien administra el Google Workspace):
+1. Entrar a la cuenta `tecnologia@slepvalparaiso.cl`.
+2. Activar la verificación en dos pasos (Seguridad). Sin ella, Google no ofrece contraseñas de aplicación.
+3. Seguridad → Contraseñas de aplicaciones → crear una con el nombre «SLEP Digital».
+4. Si la opción no aparece, el administrador del Workspace la tiene bloqueada: debe permitirla en la consola de administración.
+
+**Qué se envía:** copia al equipo cuando entra una solicitud nueva o responde quien solicita, aviso al solicitante cuando le responden o le resuelven, y aviso a quien recibe una asignación. Las claves provisorias nunca van por correo.
+
+**Quién recibe:** solo direcciones de `MAIL_ALLOWED_DOMAINS` (por defecto `slepvalparaiso.cl`). Si las escuelas usan otro dominio y deben recibir avisos, se agrega ahí.
+
+**Cómo probar en QA:** reiniciar la API de QA, crear una solicitud con un usuario de prueba que tenga correo `@slepvalparaiso.cl` y comprobar que llega el aviso al equipo. En la auditoría debe aparecer el envío y no `mail.skipped`.
+
+**Antes de producción:** probar en QA, y avisar a TI que la casilla `tecnologia@` empezará a enviar desde la plataforma (puede aparecer en la carpeta de enviados).
+
+## 2. Correo entrante como ticket (versión futura)
+
+Objetivo: que un correo a `tecnologia@slepvalparaiso.cl` cree una solicitud, y que las respuestas por correo se sumen a la solicitud correcta.
+
+Decisiones ya tomadas:
+- **Solo remitentes de `slepvalparaiso.cl`.** Correos de otros dominios no crean tickets y reciben un aviso de rechazo.
+- **Contraseña de aplicación** de la misma casilla, leída por IMAP (`imap.gmail.com:993`).
+
+Diseño propuesto:
+1. Un proceso programado (cada 2 a 5 minutos) lee los correos no leídos de la bandeja de entrada.
+2. **Respuesta a un ticket existente:** si el asunto trae el código (`MA-2026-0001`) y el remitente es quien solicitó o quien atiende, el texto se agrega como mensaje de la solicitud, sin la cita del correo anterior ni la firma.
+3. **Ticket nuevo:** si no hay código, se crea en una cola y categoría fijas («Otra consulta de TI»), con el asunto como título y el cuerpo como descripción. El remitente debe ser un usuario activo (se busca por correo); si no existe, se rechaza con aviso.
+4. **Adjuntos:** los mismos tipos y tamaños que en el portal (PDF, Office, PNG, JPG, WebP, video corto), hasta 5 por correo. Lo demás se descarta y se avisa en el ticket.
+5. **Evitar bucles y ruido:** se ignoran rebotes, respuestas automáticas (`Auto-Submitted`, `Precedence: bulk`), correos de la propia casilla y duplicados (por `Message-ID`, guardado en el ticket). Un límite de correos por remitente y hora evita el abuso.
+6. Todo queda en la auditoría y el ticket muestra `source = CORREO` (el campo ya existe).
+
+Lo que falta para construirlo: una librería IMAP (`imapflow`) y de lectura de mensajes (`mailparser`), la tabla de `Message-ID` procesados, y decidir cola y categoría por defecto.

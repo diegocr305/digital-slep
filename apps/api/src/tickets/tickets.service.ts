@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth';
 import { ModuleAccessService } from '../catalog/modules.module';
 import { MAX_TICKET_FILES, maxFor, safeName, sniffTicketEvidence } from '../common/evidence';
+import { MonthlyReport, buildMonthlyWorkbook } from './tickets.workbook';
 import { parse } from '../common/zod';
 import { Notice, NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -601,7 +602,7 @@ export class TicketsService {
     const supervisorOf = c.all ? null : [...c.queues].filter(([, v]) => v.role === 'SUPERVISOR').map(([k]) => k);
     if (supervisorOf && !supervisorOf.length) throw new ForbiddenException();
     const days = Math.min(365, Math.max(7, Number(q.days) || 30));
-    const where: Prisma.TicketWhereInput = { source: { not: 'FRESHDESK' }, createdAt: { gte: new Date(Date.now() - days * 86_400_000) }, ...(q.queueId && (!supervisorOf || supervisorOf.includes(q.queueId)) ? { queueId: q.queueId } : supervisorOf ? { queueId: { in: supervisorOf } } : {}) };
+    const where: Prisma.TicketWhereInput = { source: { not: 'FRESHDESK' }, mergedIntoId: null, createdAt: { gte: new Date(Date.now() - days * 86_400_000) }, ...(q.queueId && (!supervisorOf || supervisorOf.includes(q.queueId)) ? { queueId: q.queueId } : supervisorOf ? { queueId: { in: supervisorOf } } : {}) };
     const rows = await this.prisma.ticket.findMany({ where, take: 5000, include: { category: { select: { name: true } }, queue: { select: { name: true } } } });
     const cals = new Map<string, Awaited<ReturnType<TicketSlaService['calendarFor']>>>();
     const cal = async (qid: string) => { if (!cals.has(qid)) cals.set(qid, await this.sla.calendarFor(qid)); return cals.get(qid)!; };
@@ -626,7 +627,109 @@ export class TicketsService {
     };
   }
 
+  // ---------- panel de supervisión y reporte mensual ----------
+  private async supervisorScope(u: AuthUser, queueId?: string): Promise<Prisma.TicketWhereInput> {
+    const c = await this.ctx(u);
+    const supervisorOf = c.all ? null : [...c.queues].filter(([, v]) => v.role === 'SUPERVISOR').map(([k]) => k);
+    if (supervisorOf && !supervisorOf.length) throw new ForbiddenException();
+    const queues: Prisma.TicketWhereInput = queueId && (!supervisorOf || supervisorOf.includes(queueId)) ? { queueId } : supervisorOf ? { queueId: { in: supervisorOf } } : {};
+    return { source: { not: 'FRESHDESK' }, mergedIntoId: null, ...queues };
+  }
+  /** Vencimientos y carga por agente de lo que está abierto ahora. */
+  async panel(u: AuthUser, q: { queueId?: string }) {
+    const scope = await this.supervisorScope(u, q.queueId);
+    const open = await this.prisma.ticket.findMany({ where: { ...scope, status: { in: WORKING } }, include: this.include, orderBy: { slaDueAt: 'asc' }, take: 3000 });
+    const rows = open.map((t) => ({ ...this.row(t), assigneeId: t.assigneeId }));
+    const overdue = rows.filter((r) => r.slaState === 'VENCIDO');
+    const soon = rows.filter((r) => r.slaState === 'POR_VENCER');
+    const view = (r: (typeof rows)[number]) => ({ id: r.id, code: r.code, title: r.title, status: r.status, priority: r.priority, queue: r.queue, requester: r.requester, assignee: r.assignee, slaDueAt: r.slaDueAt, firstResponseOverdue: r.firstResponseOverdue });
+    const resolved = await this.prisma.ticket.groupBy({ by: ['assigneeId'], where: { ...scope, resolvedAt: { gte: new Date(Date.now() - 30 * 86_400_000) }, assigneeId: { not: null } }, _count: { _all: true } });
+    const ids = [...new Set([...rows.map((r) => r.assigneeId), ...resolved.map((r) => r.assigneeId)].filter((x): x is string => !!x))];
+    const names = new Map((await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const byAgent = ids.map((id) => {
+      const mine = rows.filter((r) => r.assigneeId === id);
+      return { id, name: names.get(id) ?? 'Sin nombre', open: mine.length, overdue: mine.filter((r) => r.slaState === 'VENCIDO').length, soon: mine.filter((r) => r.slaState === 'POR_VENCER').length, waiting: mine.filter((r) => r.status === 'EN_ESPERA').length, resolved30: resolved.find((r) => r.assigneeId === id)?._count._all ?? 0 };
+    }).sort((a, b) => b.overdue - a.overdue || b.open - a.open);
+    const unassigned = rows.filter((r) => !r.assigneeId);
+    return {
+      generatedAt: new Date(), totals: { open: rows.length, new: rows.filter((r) => r.status === 'NUEVO').length, overdue: overdue.length, soon: soon.length, unassigned: unassigned.length, waiting: rows.filter((r) => r.status === 'EN_ESPERA').length },
+      overdue: overdue.slice(0, 30).map(view), soon: soon.slice(0, 30).map(view), unassigned: unassigned.slice(0, 30).map(view), byAgent,
+    };
+  }
+  /** Libro mensual: solicitudes creadas en el mes (hora de Santiago) con su cumplimiento de plazos. */
+  async monthly(u: AuthUser, q: { month?: string; queueId?: string }) {
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(q.month ?? '') ? q.month! : null;
+    if (!month) throw new BadRequestException('Indique el mes como AAAA-MM');
+    const scope = await this.supervisorScope(u, q.queueId);
+    const { from, to } = santiagoMonth(month);
+    const [rows, merged] = await Promise.all([
+      this.prisma.ticket.findMany({ where: { ...scope, createdAt: { gte: from, lt: to } }, include: this.include, orderBy: { createdAt: 'asc' }, take: 10_000 }),
+      this.prisma.ticket.count({ where: { source: { not: 'FRESHDESK' }, mergedIntoId: { not: null }, createdAt: { gte: from, lt: to }, ...(scope.queueId ? { queueId: scope.queueId } : {}) } }),
+    ]);
+    const cals = new Map<string, Awaited<ReturnType<TicketSlaService['calendarFor']>>>();
+    const cal = async (qid: string) => { if (!cals.has(qid)) cals.set(qid, await this.sla.calendarFor(qid)); return cals.get(qid)!; };
+    const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
+    let frMeasured = 0, frWithin = 0, frSum = 0, resMeasured = 0, resWithin = 0, rated = 0, ratingSum = 0, overdueNow = 0, resolvedInMonth = 0;
+    const cat = new Map<string, { created: number; resolved: number; within: number }>();
+    const agent = new Map<string, { assigned: number; resolved: number; within: number }>();
+    const school = new Map<string, number>();
+    const detail: MonthlyReport['detail'] = [];
+    const rbds = [...new Set(rows.map((t) => t.schoolRbd).filter((x): x is string => !!x))];
+    const schools = new Map((await this.prisma.school.findMany({ where: { rbd: { in: rbds } }, select: { rbd: true, name: true } })).map((s) => [s.rbd, s.name]));
+    const STATUS: Record<string, string> = { NUEVO: 'Nuevo', EN_CURSO: 'En curso', EN_ESPERA: 'Esperando respuesta', RESUELTO: 'Resuelto', CERRADO: 'Cerrado', CANCELADO: 'Cancelado' };
+    const PRIO: Record<string, string> = { BAJA: 'Baja', MEDIA: 'Media', ALTA: 'Alta', URGENTE: 'Urgente' };
+    for (const t of rows) {
+      const done = t.resolvedAt ?? t.closedAt;
+      const counted = !!done && t.status !== 'CANCELADO';
+      const frOk = t.firstResponseAt && t.firstResponseDueAt ? t.firstResponseAt <= t.firstResponseDueAt : null;
+      const resOk = counted ? done! <= t.slaDueAt : null;
+      if (t.firstResponseAt && t.firstResponseDueAt) { frMeasured++; if (frOk) frWithin++; frSum += businessMinutesBetween(t.createdAt, t.firstResponseAt, await cal(t.queueId)); }
+      if (counted) { resMeasured++; if (resOk) resWithin++; }
+      if (done && done >= from && done < to && t.status !== 'CANCELADO') resolvedInMonth++;
+      if (t.rating) { rated++; ratingSum += t.rating; }
+      if (this.sla.state(t).overdue) overdueNow++;
+      const c = cat.get(t.category.name) ?? { created: 0, resolved: 0, within: 0 };
+      c.created++; if (counted) { c.resolved++; if (resOk) c.within++; }
+      cat.set(t.category.name, c);
+      const an = t.assignee?.fullName ?? 'Sin asignar';
+      const a = agent.get(an) ?? { assigned: 0, resolved: 0, within: 0 };
+      a.assigned++; if (counted) { a.resolved++; if (resOk) a.within++; }
+      agent.set(an, a);
+      if (t.schoolRbd) school.set(t.schoolRbd, (school.get(t.schoolRbd) ?? 0) + 1);
+      detail.push({
+        code: t.code, createdAt: t.createdAt, queue: t.queue.name, category: t.category.name, priority: PRIO[t.priority] ?? t.priority, status: STATUS[t.status] ?? t.status, requester: t.requester.fullName,
+        school: t.schoolRbd ? `${schools.get(t.schoolRbd) ?? ''} (RBD ${t.schoolRbd})`.trim() : '', assignee: t.assignee?.fullName ?? '', firstResponseAt: t.firstResponseAt, resolvedAt: done ?? null, dueAt: t.slaDueAt,
+        firstResponseOk: frOk === null ? '' : frOk ? 'Sí' : 'No', resolutionOk: resOk === null ? '' : resOk ? 'Sí' : 'No', rating: t.rating,
+      });
+    }
+    const queueName = scope.queueId && typeof scope.queueId === 'string' ? (await this.prisma.ticketQueue.findUnique({ where: { id: scope.queueId }, select: { name: true } }))?.name ?? 'Todas' : 'Todas las que supervisa';
+    const report: MonthlyReport = {
+      month, queueName, generatedAt: new Date(),
+      summary: {
+        created: rows.length, resolvedInMonth, openNow: rows.filter((t) => WORKING.includes(t.status) || t.status === 'RESUELTO').length, overdueNow, merged, autoClosed: rows.filter((t) => t.autoClosed).length,
+        firstResponsePct: pct(frWithin, frMeasured), firstResponseAvgMin: frMeasured ? Math.round(frSum / frMeasured) : null, resolutionPct: pct(resWithin, resMeasured), ratingAvg: rated ? Math.round((ratingSum / rated) * 10) / 10 : null, ratingCount: rated,
+      },
+      byCategory: [...cat].map(([name, v]) => ({ name, created: v.created, resolved: v.resolved, withinPct: pct(v.within, v.resolved) })).sort((x, y) => y.created - x.created),
+      byAgent: [...agent].map(([name, v]) => ({ name, assigned: v.assigned, resolved: v.resolved, withinPct: pct(v.within, v.resolved) })).sort((x, y) => y.assigned - x.assigned),
+      bySchool: [...school].map(([rbd, count]) => ({ rbd, name: schools.get(rbd) ?? '', count })).sort((x, y) => y.count - x.count),
+      detail,
+    };
+    await this.audit.record({ actorId: u.id, action: 'ticket.report.export', entity: 'Ticket', diff: { month, queueId: q.queueId ?? null, rows: rows.length } });
+    return { month, buffer: await buildMonthlyWorkbook(report) };
+  }
   /** Atajo para quien decide si mostrar la sección de informes. */
   async canReport(u: AuthUser) { const c = await this.ctx(u); return c.all || [...c.queues.values()].some((v) => v.role === 'SUPERVISOR'); }
 }
-
+/** Primer instante del mes y del siguiente, en hora de Santiago (UTC-3 en verano, UTC-4 en invierno). */
+function santiagoMonth(month: string) {
+  const [y, m] = month.split('-').map(Number);
+  const at = (yy: number, mm: number) => {
+    const key = `${yy}-${String(mm).padStart(2, '0')}-01`;
+    for (const off of ['-04:00', '-03:00']) {
+      const d = new Date(`${key}T00:00:00${off}`);
+      if (d.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }) === key && d.toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour12: false }).startsWith('00:00')) return d;
+    }
+    return new Date(`${key}T00:00:00-04:00`);
+  };
+  return { from: at(y, m), to: m === 12 ? at(y + 1, 1) : at(y, m + 1) };
+}
