@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLES, ROLE_LABEL, RoleName, USER_CSV_COLUMNS } from '@slep/shared';
 import { useRef, useState } from 'react';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, Pager, PageTitle, SelectField, StatusChip } from '../../components/ui';
-import { ApiError, api, errorMessage, upload } from '../../lib/api';
+import { ApiError, api, downloadFile, errorMessage, upload } from '../../lib/api';
 
 interface AdminUser {
   id: string; run: string; fullName: string; email?: string | null; position?: string | null; unitName?: string | null;
@@ -105,6 +105,7 @@ function CsvImport() {
       </p>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Button type="button" variant="secondary" onClick={template}>Descargar plantilla</Button>
+        <Button type="button" variant="secondary" onClick={() => downloadFile('/api/v1/admin/users/export', 'usuarios-slep-digital.csv').catch((e) => setError(errorMessage(e)))}>Exportar usuarios (CSV)</Button>
         <label htmlFor="csv" className="sr-only">Archivo CSV</label>
         <input id="csv" ref={fileRef} type="file" accept=".csv,text/csv" className="min-h-[var(--target-min)]" onChange={() => setResult(null)} />
         <Button type="button" disabled={run.isPending} onClick={() => go(true)}>Vista previa</Button>

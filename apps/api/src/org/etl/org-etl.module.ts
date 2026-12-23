@@ -12,6 +12,7 @@ import { AuthUser, CurrentUser, Roles } from '../../auth/auth';
 import { maskRun } from '../../documents/signature-common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Finding, PlannedPerson, planOrganigrama } from './organigrama-etl';
+import { OrgTransferController, OrgTransferService } from './org-transfer';
 
 type Tx = Prisma.TransactionClient;
 export type EtlAction = 'crear' | 'actualizar' | 'sin_cambios' | 'desactivar' | 'omitido';
@@ -172,5 +173,5 @@ export class OrgEtlController {
   }
 }
 
-@Module({ controllers: [OrgEtlController], providers: [OrgEtlService] })
+@Module({ controllers: [OrgEtlController, OrgTransferController], providers: [OrgEtlService, OrgTransferService] })
 export class OrgEtlModule {}

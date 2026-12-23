@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, Breadcrumb, Button, Card, DataTable, PageTitle } from '../../components/ui';
 import { TemplateButton } from '../../components/TemplateButton';
 import { ApiError, errorMessage, uploadFiles } from '../../lib/api';
+import { OrgTransferCard } from './OrgTransferCard';
 import { ORG_AREA_USUARIOS_TEMPLATE, ORG_FUNCIONARIOS_TEMPLATE, ORG_RUTAS_TEMPLATE } from '../../lib/templates';
 
 type Severity = 'error' | 'warning' | 'info';
@@ -109,6 +110,7 @@ export function OrgEtlPage() {
           </Card>
         </>
       )}
+      <div className="mt-6"><OrgTransferCard /></div>
     </>
   );
 }

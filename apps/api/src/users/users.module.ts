@@ -1,7 +1,8 @@
 import { RecoveryService } from '../assets/recovery.service';
 import {
   BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe,
-  Patch, Post, Query, UnprocessableEntityException, UploadedFile, UseInterceptors, ForbiddenException } from '@nestjs/common';
+  Patch, Post, Query, Res, UnprocessableEntityException, UploadedFile, UseInterceptors, ForbiddenException } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Prisma } from '@prisma/client';
 import { ROLES, RoleName, USER_CSV_COLUMNS, UserUpdateInput, UserUpsertInput, userUpdateSchema, userUpsertSchema } from '@slep/shared';
@@ -22,7 +23,7 @@ export function decodeCsv(buf: Buffer): string {
     return new TextDecoder('windows-1252').decode(buf);
   }
 }
-const MAX_ROWS = 3000;
+const MAX_ROWS = 6000;
 const userInclude = { roles: true, memberships: { include: { orgUnit: true } }, manager: { select: { run: true, fullName: true } } } as const;
 type UserFull = Prisma.UserGetPayload<{ include: typeof userInclude }>;
 
@@ -138,7 +139,9 @@ export class UsersService {
       if (input.unitName !== current) {
         await tx.orgMembership.deleteMany({ where: { userId: user.id } });
         if (input.unitName) {
-          const unit = (await tx.orgUnit.findFirst({ where: { name: input.unitName, parentId: null } })) ?? (await tx.orgUnit.create({ data: { name: input.unitName } }));
+          // La unidad se busca por nombre en todo el organigrama (no solo entre las de primer nivel); si hay varias iguales, se prefiere la de primer nivel.
+          const sameName = await tx.orgUnit.findMany({ where: { name: input.unitName }, orderBy: { id: 'asc' } });
+          const unit = sameName.find((x) => !x.parentId) ?? sameName[0] ?? (await tx.orgUnit.create({ data: { name: input.unitName } }));
           await tx.orgMembership.create({ data: { userId: user.id, orgUnitId: unit.id } });
         }
         changed = true;
@@ -185,6 +188,22 @@ export class UsersService {
     return this.get(id);
   }
 
+  /** Exporta los usuarios en el formato de la carga masiva. Por defecto no incluye las cuentas de prueba «(prueba QA)». */
+  async exportCsv(actor: AuthUser, withTest: boolean) {
+    if (!actor.roles.includes('ADMIN_PLATAFORMA')) throw new ForbiddenException('La exportación de usuarios la hace la administración de la plataforma');
+    const users = await this.prisma.user.findMany({ include: userInclude, orderBy: { fullName: 'asc' } });
+    const rows = users.filter((x) => withTest || !/\(prueba QA\)/i.test(x.fullName));
+    const cell = (v: string) => {
+      const safe = /^[=+@]/.test(v) ? `'${v}` : v; // evita que Excel lo trate como fórmula
+      return /[";\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+    };
+    const lines = [USER_CSV_COLUMNS.join(';')];
+    for (const x of rows) {
+      lines.push([x.run, x.fullName, x.email ?? '', x.position ?? '', x.memberships[0]?.orgUnit.name ?? '', x.roles.filter((r) => !r.orgUnitId).map((r) => r.role).sort().join('|'), x.active ? 'si' : 'no', x.manager?.run ?? ''].map(cell).join(';'));
+    }
+    await this.audit.record({ actorId: actor.id, action: 'user.export', entity: 'User', diff: { rows: rows.length, withTest } });
+    return `\uFEFF${lines.join('\r\n')}\r\n`;
+  }
   /** Carga masiva desde CSV. Con dryRun solo valida y muestra qué haría. Sin dryRun, todo o nada. */
   async importCsv(text: string, actor: AuthUser, dryRun: boolean) {
     if (!actor.roles.includes('ADMIN_PLATAFORMA')) throw new ForbiddenException('La carga masiva la hace la administración de la plataforma');
@@ -301,6 +320,15 @@ export class UsersController {
     return this.svc.list(q);
   }
 
+  /** CSV con todos los usuarios, en el mismo formato de la carga masiva (para pasarlos a otro ambiente). */
+  @Get('users/export')
+  async exportCsv(@CurrentUser() u: AuthUser, @Res() res: Response, @Query('pruebas') pruebas?: string) {
+    const csv = await this.svc.exportCsv(u, pruebas === 'true');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="usuarios-slep-digital.csv"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(csv);
+  }
   @Get('users/:id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.svc.get(id);
