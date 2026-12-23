@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser } from '../auth/auth';
 import { RequireModule } from '../catalog/modules.module';
-import { MAX_EVIDENCE } from '../common/evidence';
+import { MAX_TICKET_FILES, MAX_VIDEO } from '../common/evidence';
 import { SchoolPortalController, SchoolPortalService, SchoolStaffAdminController } from './school-portal';
 import { TicketAdminService } from './tickets-admin.service';
 import { TicketsService } from './tickets.service';
@@ -11,6 +11,8 @@ import { TicketSlaService } from './tickets.sla';
 
 export { TicketsService } from './tickets.service';
 
+type UploadedSet = { file?: Express.Multer.File[]; files?: Express.Multer.File[] };
+const filesOf = (f?: UploadedSet) => [...(f?.file ?? []), ...(f?.files ?? [])];
 /** Mesa de ayuda: solicitar, seguir y, para quienes atienden, responder. */
 @Controller('api/v1/tickets')
 @RequireModule('mesa_ayuda')
@@ -30,20 +32,20 @@ export class TicketsController {
   @Post('me/signature') @HttpCode(200) setSignature(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setSignature(u, b); }
 
   @Post() @HttpCode(200)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
-  create(@CurrentUser() u: AuthUser, @Body() body: unknown, @UploadedFile() f?: Express.Multer.File) { return this.svc.create(u, body, f); }
+  @UseInterceptors(FileFieldsInterceptor([{ name: 'file', maxCount: 1 }, { name: 'files', maxCount: MAX_TICKET_FILES }], { limits: { fileSize: MAX_VIDEO, files: MAX_TICKET_FILES } }))
+  create(@CurrentUser() u: AuthUser, @Body() body: unknown, @UploadedFiles() f?: UploadedSet) { return this.svc.create(u, body, filesOf(f)); }
 
   @Get(':id') get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.get(u, id); }
   @Get(':id/composer') composer(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.composer(u, id); }
   @Post(':id/render-reply') @HttpCode(200) renderReply(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.renderReply(u, id, b); }
 
   @Post(':id/comments') @HttpCode(200)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
-  comment(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() body: unknown, @UploadedFile() f?: Express.Multer.File) { return this.svc.comment(u, id, body, f); }
+  @UseInterceptors(FileFieldsInterceptor([{ name: 'file', maxCount: 1 }, { name: 'files', maxCount: MAX_TICKET_FILES }], { limits: { fileSize: MAX_VIDEO, files: MAX_TICKET_FILES } }))
+  comment(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() body: unknown, @UploadedFiles() f?: UploadedSet) { return this.svc.comment(u, id, body, filesOf(f)); }
 
   @Post(':id/reply') @HttpCode(200)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
-  reply(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() body: unknown, @UploadedFile() f?: Express.Multer.File) { return this.svc.reply(u, id, body, f); }
+  @UseInterceptors(FileFieldsInterceptor([{ name: 'file', maxCount: 1 }, { name: 'files', maxCount: MAX_TICKET_FILES }], { limits: { fileSize: MAX_VIDEO, files: MAX_TICKET_FILES } }))
+  reply(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() body: unknown, @UploadedFiles() f?: UploadedSet) { return this.svc.reply(u, id, body, filesOf(f)); }
 
   @Post(':id/actions') @HttpCode(200) act(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() body: unknown) { return this.svc.act(u, id, body); }
 

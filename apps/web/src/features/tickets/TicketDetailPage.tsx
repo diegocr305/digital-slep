@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
+import { EvidenceDrop } from './EvidenceDrop';
 import { api, downloadTicketFile, errorMessage, postForm } from '../../lib/api';
 import { FieldDef, SlaChip, TECH_LABEL } from './ticketTypes';
 import { TicketComposer } from './TicketComposer';
@@ -122,10 +123,10 @@ export function TicketDetailPage() {
   const [error, setError] = useState('');
   const q = useQuery({ queryKey: ['tickets', 'detail', id], queryFn: () => api<Detail>(`/tickets/${id}`), retry: false });
   const [body, setBody] = useState('');
-  const [file, setFile] = useState<File | undefined>();
+  const [files, setFiles] = useState<File[]>([]);
   const send = useMutation({
-    mutationFn: () => postForm(`/tickets/${id}/comments`, { body }, file),
-    onSuccess: () => { setBody(''); setFile(undefined); setError(''); qc.invalidateQueries({ queryKey: ['tickets'] }); },
+    mutationFn: () => postForm(`/tickets/${id}/comments`, { body }, files),
+    onSuccess: () => { setBody(''); setFiles([]); setError(''); qc.invalidateQueries({ queryKey: ['tickets'] }); },
     onError: (e) => setError(errorMessage(e)),
   });
   const d = q.data;
@@ -188,7 +189,7 @@ export function TicketDetailPage() {
         ) : d.abilities.comment && (
           <form className="mt-4 grid gap-2" onSubmit={(e) => { e.preventDefault(); send.mutate(); }} aria-label="Escribir un mensaje">
             <TextAreaField label="Escribir un mensaje" value={body} onChange={(e) => setBody(e.target.value)} required />
-            <FormField label="Adjunto (opcional)" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg" onChange={(e) => setFile(e.target.files?.[0])} />
+            <EvidenceDrop files={files} onChange={setFiles} />
             <div><Button type="submit" disabled={send.isPending || !body.trim()}>Enviar</Button></div>
           </form>
         )}

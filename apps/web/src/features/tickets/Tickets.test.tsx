@@ -83,12 +83,12 @@ describe('Nueva solicitud', () => {
     fireEvent.change(await screen.findByLabelText(/¿Qué necesitas/), { target: { value: 'c2' } });
     fireEvent.change(screen.getByLabelText('Asunto'), { target: { value: 'Notebook sin encender' } });
     fireEvent.change(screen.getByLabelText(/Describe el problema/), { target: { value: 'No prende desde ayer en la tarde.' } });
-    fireEvent.change(screen.getByLabelText(/Adjunto/), { target: { files: [new File(['%PDF'], 'foto.pdf')] } });
+    fireEvent.change(screen.getByLabelText('Adjuntar archivos'), { target: { files: [new File(['%PDF'], 'foto.pdf'), new File(['x'], 'error.mp4')] } });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar solicitud' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     const form = calls.find((c) => c.method === 'POST')!.init!.body as FormData;
     expect([form.get('categoryId'), form.get('title')]).toEqual(['c2', 'Notebook sin encender']);
-    expect((form.get('file') as File).name).toBe('foto.pdf');
+    expect(form.getAll('files').map((f) => (f as File).name)).toEqual(['foto.pdf', 'error.mp4']);
   });
   it('avisa cuando la solicitud se responde sola y marca el campo con error', async () => {
     mockApi({ ...base, 'POST /api/v1/tickets': () => ({ status: 400, body: { code: 'DATOS_INCOMPLETOS', message: 'RUN de la persona: RUN inválido', issues: [{ field: 'rut', message: 'RUN de la persona: RUN inválido' }] } }) });

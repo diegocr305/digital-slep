@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { isSchoolOnly } from '@slep/shared';
 import { Link, useNavigate } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, FormField, PageTitle, SelectField, TextAreaField } from '../../components/ui';
+import { EvidenceDrop } from './EvidenceDrop';
 import { ApiError, api, errorMessage, postForm } from '../../lib/api';
 import { useMe } from '../auth/auth';
 import { FieldDef, humanMinutes } from './ticketTypes';
@@ -34,7 +35,7 @@ export function NewTicketPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [file, setFile] = useState<File | undefined>();
+  const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<{ text: string; fields: Record<string, string> } | null>(null);
   // Con una sola área no hace falta preguntar.
   useEffect(() => { if (catalog.data?.length === 1) setQueueId(catalog.data[0].id); }, [catalog.data]);
@@ -52,7 +53,7 @@ export function NewTicketPage() {
   }, [category, me]);
 
   const send = useMutation({
-    mutationFn: () => postForm<{ id: string; code: string; autoReplied: boolean }>('/tickets', { categoryId, title, description, data: JSON.stringify(answers) }, file),
+    mutationFn: () => postForm<{ id: string; code: string; autoReplied: boolean }>('/tickets', { categoryId, title, description, data: JSON.stringify(answers) }, files),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['tickets'] }); nav(`/mesa-ayuda/${r.id}`); },
     onError: (e) => {
       const issues = e instanceof ApiError ? (e.body.issues as { field: string; message: string }[] | undefined) : undefined;
@@ -93,7 +94,7 @@ export function NewTicketPage() {
             <>
               <FormField label={hasForm ? 'Asunto (opcional)' : 'Asunto'} value={title} onChange={(e) => setTitle(e.target.value)} required={!hasForm} minLength={hasForm ? undefined : 5} maxLength={150} />
               <TextAreaField label={hasForm ? 'Detalle adicional (opcional)' : 'Describe el problema o lo que necesitas'} value={description} onChange={(e) => setDescription(e.target.value)} required={!hasForm} minLength={hasForm ? undefined : 10} />
-              <FormField label="Adjunto (opcional: PDF, Office, imagen; máx. 10 MB)" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg" onChange={(e) => setFile(e.target.files?.[0])} />
+              <EvidenceDrop files={files} onChange={setFiles} />
             </>
           )}
           {error && <Alert tone="danger">{error.text}</Alert>}

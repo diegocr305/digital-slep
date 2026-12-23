@@ -88,6 +88,31 @@ describe('Solicitar y seguir', () => {
     expect((await http().get(`/api/v1/tickets/${r.body.id}/evidence/${att.evidence.id}`).set(as(FUNC2))).status).toBe(404);
     expect((await create(FUNC, {}, Buffer.from('MZ ejecutable'))).status).toBe(400);
   });
+  it('acepta varias evidencias a la vez (captura, PDF y video corto) y las deja como mensajes del ticket', async () => {
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)]);
+    const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(200)]);
+    const send = (who: string, ...files: [string, Buffer, string][]) => { const r = http().post('/api/v1/tickets').set(as(who)).field('categoryId', catTi).field('title', 'Pantalla con error').field('description', 'Adjunto captura y video del error.'); for (const [f, b, n] of files) r.attach(f, b, n); return r; };
+    const ok = await send(FUNC, ['files', PNG, 'captura.png'], ['files', PDF, 'informe.pdf'], ['files', MP4, 'error.mp4']);
+    expect(ok.status).toBe(200);
+    const d = (await get(FUNC, ok.body.id)).body;
+    expect(d.entries.filter((e: { evidence: unknown }) => e.evidence).map((e: { evidence: { filename: string } }) => e.evidence.filename).sort()).toEqual(['captura.png', 'error.mp4', 'informe.pdf']);
+    const video = d.entries.find((e: { evidence?: { filename: string } }) => e.evidence?.filename === 'error.mp4');
+    const dl = await http().get(`/api/v1/tickets/${ok.body.id}/evidence/${video.evidence.id}`).set(as(FUNC));
+    expect(dl.status).toBe(200);
+    expect(dl.headers['content-type']).toBe('video/mp4');
+    // más de 5, una foto HEIC o un archivo no permitido: se rechaza todo el envío y no queda nada guardado
+    const before = await prisma.evidenceFile.count();
+    expect((await send(FUNC, ...Array.from({ length: 6 }, (_, i) => ['files', PNG, `c${i}.png`] as [string, Buffer, string]))).status).toBeGreaterThanOrEqual(400);
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(64)]);
+    expect((await send(FUNC, ['files', PNG, 'ok.png'], ['files', heic, 'foto.heic'])).status).toBe(400);
+    expect((await send(FUNC, ['files', PNG, 'ok.png'], ['files', Buffer.from('MZ ejecutable'), 'virus.exe'])).status).toBe(400);
+    expect(await prisma.evidenceFile.count()).toBe(before);
+    // también al comentar: varias evidencias, cada una queda como mensaje
+    const c = await http().post(`/api/v1/tickets/${ok.body.id}/comments`).set(as(FUNC)).field('body', 'Más pruebas').attach('files', PNG, 'otra.png').attach('files', MP4, 'otro.mp4');
+    expect(c.status).toBe(200);
+    const after = (await get(FUNC, ok.body.id)).body.entries.filter((e: { evidence: unknown }) => e.evidence);
+    expect(after).toHaveLength(5);
+  });
   it('cada persona ve solo lo suyo', async () => {
     const r = await create(FUNC);
     expect((await get(FUNC2, r.body.id)).status).toBe(404);

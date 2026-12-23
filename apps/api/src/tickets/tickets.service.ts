@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth';
 import { ModuleAccessService } from '../catalog/modules.module';
-import { MAX_EVIDENCE, safeName, sniffEvidence } from '../common/evidence';
+import { MAX_TICKET_FILES, maxFor, safeName, sniffTicketEvidence } from '../common/evidence';
 import { parse } from '../common/zod';
 import { Notice, NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -94,17 +94,27 @@ export class TicketsService {
     const c = await tx.ticketCounter.upsert({ where: { year }, create: { year, last: 1 }, update: { last: { increment: 1 } } });
     return `MA-${year}-${String(c.last).padStart(4, '0')}`;
   }
-  private async saveFile(u: AuthUser, ticketId: string, file: Express.Multer.File | undefined) {
-    if (!file?.buffer?.length) return null;
-    if (file.size > MAX_EVIDENCE) throw new BadRequestException('El archivo supera 10 MB');
-    const type = sniffEvidence(file.buffer);
-    if (!type) throw new BadRequestException('Formato no permitido. Use PDF, Word, Excel, PowerPoint, PNG o JPG');
-    const name = safeName(file.originalname ?? 'archivo');
-    const key = `mesa-ayuda/${ticketId}/${randomUUID()}-${name.replace(/ /g, '_')}`;
-    await this.storage.put(key, file.buffer, type);
-    return (await this.prisma.evidenceFile.create({ data: { key, filename: name, contentType: type, size: file.size, sha256: sha256(file.buffer), uploadedById: u.id } })).id;
+  private asList(f: Express.Multer.File | Express.Multer.File[] | undefined) { return (Array.isArray(f) ? f : f ? [f] : []).filter((x) => x?.buffer?.length); }
+  /** Valida y guarda todos los archivos de un envío (hasta MAX_TICKET_FILES). Si uno no sirve, no se guarda ninguno. */
+  private async saveFiles(u: AuthUser, ticketId: string, input: Express.Multer.File | Express.Multer.File[] | undefined): Promise<string[]> {
+    const files = this.asList(input);
+    if (!files.length) return [];
+    if (files.length > MAX_TICKET_FILES) throw new BadRequestException(`Puede adjuntar hasta ${MAX_TICKET_FILES} archivos por mensaje`);
+    const checked = files.map((file) => {
+      const type = sniffTicketEvidence(file.buffer);
+      const name = safeName(file.originalname ?? 'archivo');
+      if (!type) throw new BadRequestException(`«${name}»: formato no permitido. Use PDF, Word, Excel, PowerPoint, PNG, JPG, WebP o un video MP4, MOV o WebM`);
+      if (file.size > maxFor(type)) throw new BadRequestException(`«${name}» supera ${type.startsWith('video/') ? '25' : '10'} MB`);
+      return { file, type, name };
+    });
+    const ids: string[] = [];
+    for (const { file, type, name } of checked) {
+      const key = `mesa-ayuda/${ticketId}/${randomUUID()}-${name.replace(/ /g, '_')}`;
+      await this.storage.put(key, file.buffer, type);
+      ids.push((await this.prisma.evidenceFile.create({ data: { key, filename: name, contentType: type, size: file.size, sha256: sha256(file.buffer), uploadedById: u.id } })).id);
+    }
+    return ids;
   }
-
   // ---------- avisos (por correo cuando el buzón esté configurado; siempre quedan en la auditoría) ----------
   private notice(t: { id: string; code: string; title: string }, subject: string, title: string, intro: string[], extra: Partial<Notice> = {}): Notice {
     return { subject: `${t.code}: ${subject}`, title, intro, items: [`Solicitud ${t.code}`, t.title], steps: ['Ingresa a SLEP Digital con tu cuenta institucional o tu ClaveÚnica.', 'Abre la solicitud desde el botón o desde Mesa de ayuda.'], button: { label: 'Abrir la solicitud', to: `/mesa-ayuda/${t.id}` }, ...extra };
@@ -132,7 +142,7 @@ export class TicketsService {
     }));
   }
 
-  async create(u: AuthUser, body: unknown, file: Express.Multer.File | undefined) {
+  async create(u: AuthUser, body: unknown, file: Express.Multer.File | Express.Multer.File[] | undefined) {
     const input = parse(createBody, body);
     const cat = await this.prisma.ticketCategory.findFirst({ where: { id: input.categoryId, active: true, queue: { active: true } }, include: { queue: true } });
     if (!cat) throw new BadRequestException('La categoría no existe o está inactiva');
@@ -168,8 +178,7 @@ export class TicketsService {
       await this.audit.record({ actorId: u.id, action: 'ticket.create', entity: 'Ticket', entityId: t.id, diff: { code: t.code, queueId: t.queueId } }, tx);
       return t;
     });
-    const evidenceId = await this.saveFile(u, ticket.id, file);
-    if (evidenceId) await this.prisma.ticketEntry.create({ data: { ticketId: ticket.id, kind: 'PUBLIC', body: 'Archivo adjunto', authorId: u.id, evidenceId } });
+    for (const evidenceId of await this.saveFiles(u, ticket.id, file)) await this.prisma.ticketEntry.create({ data: { ticketId: ticket.id, kind: 'PUBLIC', body: 'Archivo adjunto', authorId: u.id, evidenceId } });
 
     // Respuesta automática (y cierre, si la categoría lo pide).
     let autoClosed = false;
@@ -308,17 +317,18 @@ export class TicketsService {
   }
 
   /** Mensaje de quien solicita o nota interna. La respuesta pública de quien atiende pasa por `reply` (con su firma). */
-  async comment(u: AuthUser, id: string, body: unknown, file: Express.Multer.File | undefined) {
+  async comment(u: AuthUser, id: string, body: unknown, file: Express.Multer.File | Express.Multer.File[] | undefined) {
     const input = parse(commentBody, body);
     const { t, isRequester, isAgent, writer } = await this.load(u, id);
     if (['CERRADO', 'CANCELADO'].includes(t.status)) throw new BadRequestException('El ticket está cerrado: reábralo para escribir');
     const internal = input.internal === 'true';
     if (internal && !(isAgent && writer)) throw new ForbiddenException('Solo quienes atienden la cola escriben notas internas');
     if (isAgent && !isRequester && !internal) return this.replyAs(u, id, { body: input.body, status: '', signature: true, replyId: null, secrets: [] }, file);
-    const evidenceId = await this.saveFile(u, id, file);
+    const [evidenceId, ...extraIds] = await this.saveFiles(u, id, file);
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       await tx.ticketEntry.create({ data: { ticketId: id, kind: internal ? 'INTERNAL' : 'PUBLIC', body: input.body, authorId: u.id, evidenceId } });
+      for (const extra of extraIds) await tx.ticketEntry.create({ data: { ticketId: id, kind: internal ? 'INTERNAL' : 'PUBLIC', body: 'Archivo adjunto', authorId: u.id, evidenceId: extra } });
       if (!internal && isRequester && t.status === 'EN_ESPERA') {
         await tx.ticket.update({ where: { id }, data: { status: 'EN_CURSO', ...(await this.statusSla(t, t.category, 'EN_CURSO', now)) } }); // respondió lo que se le pedía
       }
@@ -331,14 +341,14 @@ export class TicketsService {
   }
 
   /** Respuesta pública de quien atiende: agrega su firma, protege las claves provisorias y puede cambiar el estado al enviarla. */
-  async reply(u: AuthUser, id: string, body: unknown, file: Express.Multer.File | undefined) {
+  async reply(u: AuthUser, id: string, body: unknown, file: Express.Multer.File | Express.Multer.File[] | undefined) {
     const input = parse(replyBody, body);
     let secrets: string[] = [];
     try { secrets = z.array(z.string().min(6).max(80)).max(20).parse(JSON.parse(input.secrets)); } catch { throw new BadRequestException('Las claves generadas no son válidas'); }
     return this.replyAs(u, id, { body: input.body, status: input.status, signature: input.signature === 'true', replyId: input.replyId || null, secrets }, file);
   }
 
-  private async replyAs(u: AuthUser, id: string, input: { body: string; status: '' | 'EN_CURSO' | 'EN_ESPERA' | 'RESUELTO'; signature: boolean; replyId: string | null; secrets: string[] }, file: Express.Multer.File | undefined) {
+  private async replyAs(u: AuthUser, id: string, input: { body: string; status: '' | 'EN_CURSO' | 'EN_ESPERA' | 'RESUELTO'; signature: boolean; replyId: string | null; secrets: string[] }, file: Express.Multer.File | Express.Multer.File[] | undefined) {
     const { t, isAgent, writer } = await this.load(u, id);
     if (!isAgent || !writer) throw new ForbiddenException('Solo quienes atienden la cola responden');
     if (['CERRADO', 'CANCELADO'].includes(t.status)) throw new BadRequestException('El ticket está cerrado: no se puede responder');
@@ -358,9 +368,10 @@ export class TicketsService {
       const allowed = (WORKING.includes(from) && ['EN_CURSO', 'EN_ESPERA', 'RESUELTO'].includes(to)) || (from === 'RESUELTO' && to === 'EN_CURSO');
       if (!allowed || (from === to && from !== 'EN_CURSO')) throw new ConflictException('Ese cambio de estado no es posible');
     }
-    const evidenceId = await this.saveFile(u, id, file);
+    const [evidenceId, ...extraIds] = await this.saveFiles(u, id, file);
     await this.prisma.$transaction(async (tx) => {
       await tx.ticketEntry.create({ data: { ticketId: id, kind: 'PUBLIC', body: full, authorId: u.id, evidenceId, data: protectedBody.secrets.length ? ({ secrets: protectedBody.secrets } as unknown as Prisma.InputJsonValue) : undefined } });
+      for (const extra of extraIds) await tx.ticketEntry.create({ data: { ticketId: id, kind: 'PUBLIC', body: 'Archivo adjunto', authorId: u.id, evidenceId: extra } });
       const patch: Prisma.TicketUncheckedUpdateInput = { firstResponseAt: t.firstResponseAt ?? now, ...(t.assigneeId ? {} : { assigneeId: u.id }) };
       if (to !== from) {
         Object.assign(patch, await this.statusSla(t, t.category, to, now), { status: to });

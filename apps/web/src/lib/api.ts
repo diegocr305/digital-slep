@@ -118,10 +118,11 @@ export async function downloadPermit(id: string, signed: boolean, filename: stri
 export const GDP_ROLES = ['GESTION_PERSONAS', 'ADMIN_PLATAFORMA'];
 
 /** Envía campos de texto y, si hay, un archivo (campo "file") como multipart. */
-export function postForm<T>(path: string, fields: Record<string, string | undefined>, file?: File) {
+export function postForm<T>(path: string, fields: Record<string, string | undefined>, file?: File | File[]) {
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== '') form.append(k, v);
-  if (file) form.append('file', file);
+  if (Array.isArray(file)) for (const f of file) form.append('files', f);
+  else if (file) form.append('file', file);
   return api<T>(path, { method: 'POST', body: form });
 }
 /** Descarga un archivo autorizado por el servidor y lo guarda con el nombre indicado. */

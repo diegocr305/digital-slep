@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert, Button, Card, FormField, SelectField, TextAreaField } from '../../components/ui';
+import { EvidenceDrop } from './EvidenceDrop';
 import { api, errorMessage, postForm } from '../../lib/api';
 
 interface ComposerData { replies: { id: string; title: string; folder: string | null; action: string; personal: boolean; secrets: number }[]; signature: string; separator: string }
@@ -20,11 +21,11 @@ export function TicketComposer({ ticketId, canInternal, onError }: { ticketId: s
   const [status, setStatus] = useState('');
   const [signature, setSignature] = useState(true);
   const [internal, setInternal] = useState(false);
-  const [file, setFile] = useState<File | undefined>();
+  const [files, setFiles] = useState<File[]>([]);
   const [generated, setGenerated] = useState<string[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
   const tokens = (body.match(TOKEN) ?? []).length;
-  const reset = () => { setBody(''); setReplyId(''); setStatus(''); setFile(undefined); setGenerated([]); setMissing([]); setInternal(false); };
+  const reset = () => { setBody(''); setReplyId(''); setStatus(''); setFiles([]); setGenerated([]); setMissing([]); setInternal(false); };
 
   const pick = useMutation({
     mutationFn: (id: string) => api<Rendered>(`/tickets/${ticketId}/render-reply`, { method: 'POST', json: { replyId: id } }),
@@ -38,8 +39,8 @@ export function TicketComposer({ ticketId, canInternal, onError }: { ticketId: s
   });
   const send = useMutation({
     mutationFn: () => (internal
-      ? postForm(`/tickets/${ticketId}/comments`, { body, internal: 'true' }, file)
-      : postForm(`/tickets/${ticketId}/reply`, { body, replyId, status, signature: String(signature), secrets: JSON.stringify(generated.filter((p) => body.includes(p))) }, file)),
+      ? postForm(`/tickets/${ticketId}/comments`, { body, internal: 'true' }, files)
+      : postForm(`/tickets/${ticketId}/reply`, { body, replyId, status, signature: String(signature), secrets: JSON.stringify(generated.filter((p) => body.includes(p))) }, files)),
     onSuccess: () => { reset(); onError(''); qc.invalidateQueries({ queryKey: ['tickets'] }); },
     onError: (e) => onError(errorMessage(e)),
   });
@@ -82,7 +83,7 @@ export function TicketComposer({ ticketId, canInternal, onError }: { ticketId: s
           <option value="">Dejar como está</option><option value="EN_CURSO">En curso</option><option value="EN_ESPERA">Esperando respuesta de la persona</option><option value="RESUELTO">Resuelto</option>
         </SelectField>
       )}
-      <FormField label="Adjunto (opcional)" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg" onChange={(e) => setFile(e.target.files?.[0])} />
+      <EvidenceDrop files={files} onChange={setFiles} />
       <div className="flex flex-wrap items-center gap-4">
         {!internal && <label className="flex items-center gap-2"><input type="checkbox" checked={signature} onChange={(e) => setSignature(e.target.checked)} /> Agregar mi firma</label>}
         {canInternal && <label className="flex items-center gap-2"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Nota interna</label>}

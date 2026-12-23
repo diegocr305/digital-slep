@@ -24,6 +24,11 @@ location /api/v1/public/ {
   include /etc/nginx/snippets/proxy-api.inc;
 }
 
+# Mesa de ayuda: hasta 5 evidencias por mensaje; un video puede pesar hasta 25 MB (la API valida tipo y tamaño de cada archivo).
+location ~ ^/api/v1/tickets(/|$) {
+  client_max_body_size 60m;
+  include /etc/nginx/snippets/proxy-api.inc;
+}
 location /api/ {
   include /etc/nginx/snippets/proxy-api.inc;
 }
