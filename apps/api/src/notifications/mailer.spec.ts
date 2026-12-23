@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import * as tls from 'node:tls';
-import { buildMessage, sendMail } from './mailer';
+import { MailGate, buildMessage, sendMail } from './mailer';
 
 // Certificado autofirmado solo para estas pruebas (servidor falso en localhost).
 const FIX = path.join(__dirname, '..', '..', 'test', 'fixtures');
@@ -108,5 +108,51 @@ describe('cliente SMTP', () => {
     try {
       await expect(sendMail(cfg(s.port), { to: 'ana@slepvalparaiso.cl', subject: 's', text: 't' })).rejects.toThrow('SMTP 535');
     } finally { s.close(); }
+  });
+});
+
+describe('espaciado de envíos (MailGate)', () => {
+  /** Reloj falso: dormir avanza el tiempo y se anota cuánto se esperó. */
+  const clock = (rand: number[]) => {
+    let t = 1_000_000;
+    const waits: number[] = [];
+    let i = 0;
+    const gate = new MailGate(() => t, async (ms) => { waits.push(ms); t += ms; }, () => rand[i++ % rand.length]);
+    return { gate, waits, advance: (ms: number) => { t += ms; }, sentAt: [] as number[], now: () => t };
+  };
+  const spacing = { minMs: 3000, maxMs: 7000 };
+  it('el primer correo con el servidor en reposo sale de inmediato', async () => {
+    const c = clock([0.5]);
+    await c.gate.run(spacing, async () => 'ok');
+    expect(c.waits).toEqual([]);
+  });
+  it('en una ráfaga, cada correo espera entre 3 y 7 segundos después del anterior', async () => {
+    const c = clock([0, 0.5, 1, 0.25]);
+    const order: number[] = [];
+    await Promise.all([1, 2, 3, 4].map((n) => c.gate.run(spacing, async () => { order.push(n); return n; })));
+    expect(order).toEqual([1, 2, 3, 4]); // de a uno y en orden
+    expect(c.waits).toHaveLength(3); // el primero no espera
+    for (const w of c.waits) { expect(w).toBeGreaterThanOrEqual(3000); expect(w).toBeLessThanOrEqual(7000); }
+    expect(new Set(c.waits).size).toBeGreaterThan(1); // no es siempre la misma espera
+  });
+  it('si pasó más tiempo que la espera, el siguiente sale sin demora', async () => {
+    const c = clock([1]);
+    await c.gate.run(spacing, async () => 1);
+    c.advance(8000);
+    await c.gate.run(spacing, async () => 2);
+    expect(c.waits).toEqual([]);
+  });
+  it('con espera cero (valor por defecto) nunca espera', async () => {
+    const c = clock([0.5]);
+    await Promise.all([1, 2, 3].map((n) => c.gate.run({ minMs: 0, maxMs: 0 }, async () => n)));
+    expect(c.waits).toEqual([]);
+  });
+  it('un envío que falla no frena a los siguientes y su error llega a quien lo pidió', async () => {
+    const c = clock([0.5]);
+    const a = c.gate.run(spacing, async () => { throw new Error('rechazado'); });
+    const b = c.gate.run(spacing, async () => 'sale');
+    await expect(a).rejects.toThrow('rechazado');
+    await expect(b).resolves.toBe('sale');
+    expect(c.waits).toHaveLength(1);
   });
 });

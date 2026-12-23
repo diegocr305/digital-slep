@@ -122,3 +122,35 @@ export async function sendMail(cfg: MailConfig, m: Mail, timeoutMs = 20_000): Pr
     sock.destroy();
   }
 }
+
+/** Espera aleatoria entre dos correos seguidos, en milisegundos. Con maxMs = 0 no hay espera. */
+export interface MailSpacing { minMs: number; maxMs: number }
+/**
+ * Espacia los envíos de una ráfaga: entre un correo y el siguiente pasan entre minMs y maxMs (al azar). Los envíos se hacen de a uno.
+ * Un correo que llega con el servidor en reposo sale de inmediato: la espera solo se aplica si el anterior terminó hace poco.
+ * Sirve para no enviar decenas de correos en el mismo segundo y para respetar los límites de la casilla (Google: 2.000 mensajes por día y por casilla).
+ */
+export class MailGate {
+  private tail: Promise<unknown> = Promise.resolve();
+  private lastEnd = 0;
+  constructor(
+    private readonly now: () => number = () => Date.now(),
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+    private readonly rand: () => number = Math.random,
+  ) {}
+  run<T>(spacing: MailSpacing, task: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(async () => {
+      if (spacing.maxMs > 0) {
+        const gap = spacing.minMs + this.rand() * Math.max(0, spacing.maxMs - spacing.minMs);
+        const wait = this.lastEnd + gap - this.now();
+        if (wait > 0) await this.sleep(wait);
+      }
+      try { return await task(); } finally { this.lastEnd = this.now(); }
+    });
+    this.tail = result.catch(() => undefined); // un envío que falla no frena a los demás
+    return result;
+  }
+}
+const gate = new MailGate();
+/** Como sendMail, pero espaciado respecto de los demás envíos espaciados. Para avisos y resúmenes, no para códigos que alguien espera en pantalla. */
+export const sendMailSpaced = (cfg: MailConfig, m: Mail, spacing: MailSpacing, timeoutMs?: number) => gate.run(spacing, () => sendMail(cfg, m, timeoutMs));

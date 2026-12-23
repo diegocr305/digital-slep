@@ -16,6 +16,19 @@ MAIL_FROM="Mesa de ayuda TI <tecnologia@slepvalparaiso.cl>"
 
 La contraseña **no** se escribe en el repositorio, en el chat ni en un correo.
 
+**Espera entre correos (opcional, recomendada en producción):**
+
+```
+MAIL_SPACING_MIN_S=3
+MAIL_SPACING_MAX_S=7
+```
+
+Entre un aviso y el siguiente de una ráfaga pasan entre 3 y 7 segundos, al azar, y los envíos salen de a uno. Un correo que llega con el servidor en reposo sale de inmediato, sin esperar. Con los dos en `0` (valor por defecto) no hay espera. Alcanza a los avisos de la mesa de ayuda, las asignaciones y el resumen de pendientes; **no** a los códigos de verificación de OIRS, que alguien espera en pantalla.
+
+**Límites de Google Workspace por casilla** (se aplican en un período móvil de 24 horas): 2.000 mensajes por día, 3.000 destinatarios únicos por día y 100 destinatarios por mensaje enviado por SMTP. Con una espera media de 5 segundos salen unos 700 correos por hora como máximo: sirve para avisos, no para un correo por cada marca de 5.000 personas. Un comprobante por correo para todo el personal requiere un servicio de envío masivo (por ejemplo SMTP relay de Google, con sus propios límites, o un proveedor transaccional).
+
+**Recomendación:** usar una casilla solo para enviar (por ejemplo `notificaciones@`) y dejar `tecnologia@` para recibir solicitudes cuando exista el correo entrante. Así un problema de envío no afecta la bandeja de TI. Como administrador del Workspace, verifique también que el dominio tenga SPF, DKIM y DMARC activos para que los avisos no caigan en spam.
+
 **Cómo obtener la contraseña de aplicación** (lo hace quien administra el Google Workspace):
 1. Entrar a la cuenta `tecnologia@slepvalparaiso.cl`.
 2. Activar la verificación en dos pasos (Seguridad). Sin ella, Google no ofrece contraseñas de aplicación.

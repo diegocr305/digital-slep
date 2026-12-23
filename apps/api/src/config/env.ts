@@ -67,6 +67,9 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   MAIL_FROM: z.string().optional(),
+  /** Espera aleatoria, en segundos, entre un aviso y el siguiente (3 y 7 en producción). 0 = sin espera. */
+  MAIL_SPACING_MIN_S: z.coerce.number().min(0).max(120).default(0),
+  MAIL_SPACING_MAX_S: z.coerce.number().min(0).max(120).default(0),
   /** Dominios a los que se envían avisos (los correos institucionales). */
   MAIL_ALLOWED_DOMAINS: z.string().default('slepvalparaiso.cl').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
 });

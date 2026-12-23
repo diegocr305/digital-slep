@@ -2,7 +2,7 @@ import { Global, Injectable, Logger, Module } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { loadEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
-import { MailConfig, sendMail } from './mailer';
+import { MailConfig, MailSpacing, sendMailSpaced } from './mailer';
 
 /** Contenido de un aviso. Se arma con el diseño institucional en HTML y en texto plano. */
 export interface Notice {
@@ -40,6 +40,12 @@ export class NotifyService {
     const env = loadEnv();
     if (!env.SMTP_HOST?.trim() || !env.SMTP_USER || !env.SMTP_PASS) return null;
     return { host: env.SMTP_HOST.trim(), port: env.SMTP_PORT, user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.MAIL_FROM?.trim() || env.SMTP_USER };
+  }
+  /** Espera aleatoria entre avisos (MAIL_SPACING_MIN_S y MAIL_SPACING_MAX_S). */
+  spacing(): MailSpacing {
+    const env = loadEnv();
+    const min = Math.min(env.MAIL_SPACING_MIN_S, env.MAIL_SPACING_MAX_S);
+    return { minMs: min * 1000, maxMs: Math.max(env.MAIL_SPACING_MIN_S, env.MAIL_SPACING_MAX_S) * 1000 };
   }
   /** Solo correos de los dominios institucionales (MAIL_ALLOWED_DOMAINS). */
   isInstitutional(email: string) {
@@ -111,7 +117,7 @@ Ingresa siempre con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚn
     const cfg = this.config();
     if (!cfg) return record('mail.skipped', { reason: 'smtp_not_configured' });
     try {
-      await sendMail(cfg, { to: u.email, ...this.render(u.fullName, build(u.fullName)) });
+      await sendMailSpaced(cfg, { to: u.email, ...this.render(u.fullName, build(u.fullName)) }, this.spacing());
       await record('mail.sent');
     } catch (e) {
       await record('mail.failed', { error: (e as Error).message.slice(0, 160) });

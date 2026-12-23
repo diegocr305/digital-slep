@@ -16,7 +16,7 @@ import { TicketsService } from '../tickets/tickets.service';
 import { MonitoringModule, MonitoringService } from '../planning/monitoring.module';
 import { CdpModule } from '../presupuesto/cdp.module';
 import { CdpService } from '../presupuesto/cdp.service';
-import { sendMail } from './mailer';
+import { sendMailSpaced } from './mailer';
 import { Notice, NotifyService } from './notify.service';
 
 export interface PendingItem { code: string; label: string; count: number; to: string; entries?: { label: string; to: string }[] }
@@ -127,7 +127,7 @@ export class PendingService {
       if (opts.dryRun || !cfg) continue;
       if (!this.notify.isInstitutional(u.email!)) continue;
       try {
-        await sendMail(cfg, { to: u.email!, ...this.digestFor(u.fullName, p.items) });
+        await sendMailSpaced(cfg, { to: u.email!, ...this.digestFor(u.fullName, p.items) }, this.notify.spacing());
         out.sent++;
       } catch (e) {
         out.failed++;
