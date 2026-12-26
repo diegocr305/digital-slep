@@ -9,13 +9,13 @@ Sin configuración, cada aviso queda en la auditoría como `mail.skipped` y no s
 ```
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=465
-SMTP_USER=notificaciones@slepvalparaiso.cl
+SMTP_USER=digital@slepvalparaiso.cl
 SMTP_PASS=<contraseña de aplicación de 16 caracteres>
-MAIL_FROM=SLEP Digital <notificaciones@slepvalparaiso.cl>
+MAIL_FROM=SLEP Digital <digital@slepvalparaiso.cl>
 ```
 
 La contraseña **no** se escribe en el repositorio, en el chat ni en un correo.
-En el archivo de entorno los valores van **sin comillas** (`MAIL_FROM=SLEP Digital <notificaciones@slepvalparaiso.cl>`): el contenedor las tomaría como parte del texto.
+En el archivo de entorno los valores van **sin comillas** (`MAIL_FROM=SLEP Digital <digital@slepvalparaiso.cl>`): el contenedor las tomaría como parte del texto.
 
 **Espera entre correos (opcional, recomendada en producción):**
 
@@ -28,10 +28,10 @@ Entre un aviso y el siguiente de una ráfaga pasan entre 3 y 7 segundos, al azar
 
 **Límites de Google Workspace por casilla** (se aplican en un período móvil de 24 horas): 2.000 mensajes por día, 3.000 destinatarios únicos por día y 100 destinatarios por mensaje enviado por SMTP. Con una espera media de 5 segundos salen unos 700 correos por hora como máximo: sirve para avisos, no para un correo por cada marca de 5.000 personas. Un comprobante por correo para todo el personal requiere un servicio de envío masivo (por ejemplo SMTP relay de Google, con sus propios límites, o un proveedor transaccional).
 
-**Recomendación:** usar una casilla solo para enviar (por ejemplo `notificaciones@`) y dejar `tecnologia@` para recibir solicitudes cuando exista el correo entrante. Así un problema de envío no afecta la bandeja de TI. Como administrador del Workspace, verifique también que el dominio tenga SPF, DKIM y DMARC activos para que los avisos no caigan en spam.
+**Recomendación:** usar una casilla solo para enviar (`digital@`) y dejar `tecnologia@` para recibir solicitudes cuando exista el correo entrante. Así un problema de envío no afecta la bandeja de TI. Como administrador del Workspace, verifique también que el dominio tenga SPF, DKIM y DMARC activos para que los avisos no caigan en spam.
 
 **Cómo obtener la contraseña de aplicación** (lo hace quien administra el Google Workspace):
-1. Entrar a la cuenta `notificaciones@slepvalparaiso.cl` (la casilla solo para enviar avisos).
+1. Entrar a la cuenta `digital@slepvalparaiso.cl` (la casilla solo para enviar avisos).
 2. Activar la verificación en dos pasos (Seguridad). Sin ella, Google no ofrece contraseñas de aplicación.
 3. Seguridad → Contraseñas de aplicaciones → crear una con el nombre «SLEP Digital».
 4. Si la opción no aparece, el administrador del Workspace la tiene bloqueada: debe permitirla en la consola de administración.
