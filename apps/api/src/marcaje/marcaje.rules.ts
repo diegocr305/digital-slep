@@ -36,7 +36,7 @@ export function evaluateGeofence(site: SiteGeo, p: GeoPoint): GeoResult {
 export interface QrPayload { d: string; i: number; n: string }
 const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 const key = (secret: string) => createHash('sha256').update(`marcaje|${secret}`).digest();
-export const QR_TTL_MS = 45_000;
+export const QR_TTL_MS = 90_000;
 export const QR_ROTATE_SECONDS = 25;
 /** Firma un código para una tableta. El servidor lo reconoce sin guardarlo. */
 export function signQr(secret: string, deviceId: string, now = Date.now()): string {
