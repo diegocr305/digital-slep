@@ -159,7 +159,7 @@ export class MarcajeService {
   private authLabel(u: AuthUser) { return u.authMethod === 'claveunica' ? `claveunica:${loadEnv().CLAVEUNICA_ENV}` : u.authMethod === 'google' ? 'google:workspace' : 'dev-simulado'; }
   async markByQr(u: AuthUser, ctx: Ctx, raw: unknown) {
     const b = parse(qrMark, raw);
-    if (u.authMethod !== 'dev' && !loadEnv().MARCAJE_ALLOWED_METHODS.includes(u.authMethod)) throw fail(403, 'METODO_NO_PERMITIDO', 'Su método de ingreso no está habilitado para marcar. Ingrese con ClaveÚnica.');
+    if (u.authMethod !== 'dev' && !loadEnv().MARCAJE_ALLOWED_METHODS.includes(u.authMethod)) throw fail(403, 'METODO_NO_PERMITIDO', 'Para marcar use su ClaveÚnica. Cierre esta sesión e ingrese con ClaveÚnica.');
     const reject = async (code: string, extra: object = {}, status = 422) => {
       await this.audit.record({ actorId: u.id, action: 'marcaje.rejected', entity: 'AttendanceMark', diff: { code, ...extra } });
       return fail(status, code, undefined, extra);
@@ -205,7 +205,7 @@ export class MarcajeService {
    */
   async markFromTablet(u: AuthUser, token: string | undefined, raw: unknown) {
     const b = parse(z.object({ kind: kindEnum.optional() }), raw);
-    if (u.authMethod !== 'dev' && !loadEnv().MARCAJE_ALLOWED_METHODS.includes(u.authMethod)) throw fail(403, 'METODO_NO_PERMITIDO', 'Su método de ingreso no está habilitado para marcar. Ingrese con ClaveÚnica.');
+    if (u.authMethod !== 'dev' && !loadEnv().MARCAJE_ALLOWED_METHODS.includes(u.authMethod)) throw fail(403, 'METODO_NO_PERMITIDO', 'Para marcar use su ClaveÚnica. Cierre esta sesión e ingrese con ClaveÚnica.');
     const d = await this.deviceOf(token).catch(() => { throw fail(403, 'TABLETA_NO_AUTORIZADA', 'Esta tableta no está inscrita o fue desactivada.'); });
     const today = await this.prisma.attendanceMark.findMany({ where: { userId: u.id, day: dateOnly(santiagoDay(new Date())) }, select: { kind: true, at: true } });
     const kind = b.kind ?? nextKind(today);

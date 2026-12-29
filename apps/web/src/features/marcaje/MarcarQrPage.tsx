@@ -68,6 +68,7 @@ export function MarcarQrPage() {
   const token = params.get('t') ?? '';
   const today = useQuery({ queryKey: ['marcaje', 'today'], queryFn: () => api<Today>('/marcaje/me/today') });
   const [error, setError] = useState<string | null>(null);
+  const [switchLogin, setSwitchLogin] = useState(false);
   const [done, setDone] = useState<MarkResult | null>(null);
   const mark = useMutation({
     mutationFn: async () => {
@@ -75,7 +76,10 @@ export function MarcarQrPage() {
       return api<MarkResult>('/marcaje/mark/qr', { method: 'POST', json: { token, kind: today.data?.next ?? undefined, ...pos, phoneKey: phoneKey() || undefined } });
     },
     onSuccess: (r) => { setError(null); setDone(r); qc.invalidateQueries({ queryKey: ['marcaje'] }); },
-    onError: (e) => { recheck(); setError(
+    onError: (e) => { recheck();
+      if (e instanceof ApiError && e.body.code === 'METODO_NO_PERMITIDO') { setSwitchLogin(true); setError('Para marcar use su ClaveÚnica. Esta sesión se abrió con otro método de ingreso: cierre sesión e ingrese con ClaveÚnica.'); return; }
+      setSwitchLogin(false);
+      setError(
       !(e instanceof ApiError) && e instanceof Error ? e.message // la ubicación no se pudo obtener
         : e instanceof ApiError && e.body.code === 'FUERA_DEL_AREA' && typeof e.body.distanceM === 'number' ? `${errorMessage(e)} (a unos ${e.body.distanceM.toLocaleString('es-CL')} metros de la sede)` : errorMessage(e),
     ); },
@@ -95,7 +99,7 @@ export function MarcarQrPage() {
       {done && <Alert tone="success" title="Marca registrada">{done.message} <Link className="underline" to="/marcaje">Ver mis marcas</Link></Alert>}
       {done?.observation && <Alert tone="warning" title="Marca observada">{done.observation}</Alert>}
       {done?.phoneRegistered && <Alert tone="info" title="Este celular quedó registrado">Desde ahora es su celular para marcar. Puede cambiarle el nombre o quitarlo en <Link className="underline" to="/marcaje">Marcar asistencia</Link>.</Alert>}
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && <Alert tone="danger">{error}{switchLogin && <div className="mt-2"><Button type="button" onClick={() => logout()}>Cerrar sesión e ingresar con ClaveÚnica</Button></div>}</Alert>}
       {!done && !!token && (
         <Card>
           {today.isError && <Alert tone="danger">{errorMessage(today.error)}</Alert>}

@@ -112,6 +112,24 @@ describe('Marca por QR', () => {
     expect(calls.some((c) => c.method === 'POST' && c.url.includes('/auth/logout'))).toBe(true);
     vi.unstubAllGlobals();
   });
+  it('con una sesión de Google dice que debe usar ClaveÚnica y ofrece cerrar la sesión (no el aviso genérico de permisos)', async () => {
+    geo((ok) => ok({ coords: { latitude: -33.0404, longitude: -71.6257, accuracy: 18 } } as GeolocationPosition));
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const calls = mockApi({
+      '/api/v1/me': { ...ME, authMethod: 'google' }, '/api/v1/marcaje/me/today': today(),
+      'POST /api/v1/marcaje/mark/qr': () => ({ status: 403, body: { code: 'METODO_NO_PERMITIDO', message: 'Para marcar use su ClaveÚnica. Cierre esta sesión e ingrese con ClaveÚnica.' } }),
+      'POST /auth/logout': () => ({ body: { redirect: '/login' } }),
+    });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    expect(await screen.findByText(/Para marcar use su ClaveÚnica/)).toBeInTheDocument();
+    expect(screen.queryByText(/No tiene permisos/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión e ingresar con ClaveÚnica' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+    expect(calls.some((c) => c.url.includes('/auth/logout'))).toBe(true);
+    vi.unstubAllGlobals();
+  });
   it('fuera del área muestra el motivo y la distancia, sin registrar', async () => {
     geo((ok) => ok({ coords: { latitude: -33.02, longitude: -71.55, accuracy: 20 } } as GeolocationPosition));
     mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ status: 422, body: { code: 'FUERA_DEL_AREA', message: 'Está fuera del área del Servicio: no se puede registrar la marca desde el celular.', distanceM: 8123 } }) });
