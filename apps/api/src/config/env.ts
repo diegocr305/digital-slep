@@ -64,8 +64,9 @@ const schema = z.object({
    */
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(465),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASS: z.string().optional(),
+  SMTP_USER: z.string().optional().transform((s) => s?.trim()),
+  /** La clave de aplicación de Google se muestra en grupos de 4 con espacios; se ignoran para que pegarla tal cual también funcione. */
+  SMTP_PASS: z.string().optional().transform((s) => s?.replace(/\s+/g, '')),
   MAIL_FROM: z.string().optional(),
   /** Espera aleatoria, en segundos, entre un aviso y el siguiente (3 y 7 en producción). 0 = sin espera. */
   MAIL_SPACING_MIN_S: z.coerce.number().min(0).max(120).default(0),
