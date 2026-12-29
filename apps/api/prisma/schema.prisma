@@ -1689,6 +1689,8 @@ model AttendanceSite {
   minIntervalMin Int               @default(5)
   /// Si la tableta de la sede acepta marcar con RUN y PIN. Lo decide Gestión de Personas.
   kioskPinEnabled Boolean          @default(true)
+  /// Si cada marca envía un comprobante por correo a la persona (con tope diario para no agotar la cuota de la casilla).
+  receiptEmail  Boolean            @default(true)
   active        Boolean            @default(true)
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt

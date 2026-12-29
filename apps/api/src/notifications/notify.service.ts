@@ -99,14 +99,14 @@ Ingresa siempre con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚn
   }
 
   /** Encola un aviso a una persona. No espera el envío ni lanza errores. */
-  toUser(userId: string, template: string, build: (name: string) => Notice) {
-    this.queue = this.queue.then(() => this.deliver(userId, template, build)).catch((e) => this.log.warn(`${template}: ${(e as Error).message}`));
+  toUser(userId: string, template: string, build: (name: string) => Notice, opts: { spaced?: boolean } = {}) {
+    this.queue = this.queue.then(() => this.deliver(userId, template, build, opts.spaced !== false)).catch((e) => this.log.warn(`${template}: ${(e as Error).message}`));
   }
   toUsers(ids: string[], template: string, build: (name: string) => Notice) { for (const id of [...new Set(ids)]) this.toUser(id, template, build); }
   /** Espera a que se envíe lo encolado (pruebas y scripts). */
   flush() { return this.queue; }
 
-  private async deliver(userId: string, template: string, build: (name: string) => Notice): Promise<void> {
+  private async deliver(userId: string, template: string, build: (name: string) => Notice, spaced = true): Promise<void> {
     const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, active: true } });
     const record = async (action: 'mail.sent' | 'mail.skipped' | 'mail.failed', extra: Record<string, string> = {}): Promise<void> => {
       await this.prisma.auditEvent.create({ data: { action, entity: 'User', entityId: userId, diff: { template, ...extra } as Prisma.InputJsonValue } });
@@ -117,7 +117,7 @@ Ingresa siempre con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚn
     const cfg = this.config();
     if (!cfg) return record('mail.skipped', { reason: 'smtp_not_configured' });
     try {
-      await sendMailSpaced(cfg, { to: u.email, ...this.render(u.fullName, build(u.fullName)) }, this.spacing());
+      await sendMailSpaced(cfg, { to: u.email, ...this.render(u.fullName, build(u.fullName)) }, spaced ? this.spacing() : { minMs: 0, maxMs: 0 });
       await record('mail.sent');
     } catch (e) {
       await record('mail.failed', { error: (e as Error).message.slice(0, 160) });

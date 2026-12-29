@@ -5,7 +5,7 @@ export interface MarkResult { kind: 'ENTRADA' | 'SALIDA'; at: string; time: stri
 export interface Phone { id: string; name: string; createdAt: string; lastUsedAt: string | null; current: boolean }
 export interface MyPhones { phones: Phone[]; max: number; currentRegistered: boolean }
 export interface KioskQr { url: string; image: string; rotateSeconds: number; serverNow: string; siteName: string; deviceName: string; pinEnabled: boolean }
-export interface Site { id: string; name: string; lat: number; lng: number; radiusM: number; accuracyTolM: number; maxAccuracyM: number; minIntervalMin: number; kioskPinEnabled: boolean; active: boolean }
+export interface Site { id: string; name: string; lat: number; lng: number; radiusM: number; accuracyTolM: number; maxAccuracyM: number; minIntervalMin: number; kioskPinEnabled: boolean; receiptEmail: boolean; active: boolean }
 export interface Device { id: string; name: string; site: string; siteId: string; active: boolean; lastSeenAt: string | null }
 export interface SummaryRow { userId: string; name: string; run: string; entry?: MarkView; exit?: MarkView; minutes: number | null; flags: string[] }
 export interface Rejection { at: string; time: string; name: string; code: string; distanceM: number | null; accuracyM: number | null }

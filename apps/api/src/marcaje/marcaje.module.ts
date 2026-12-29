@@ -4,7 +4,7 @@
  * Las marcas no se editan ni se borran; se encadenan con una huella. Ver docs/marcaje-asistencia.md.
  */
 import {
-  BadRequestException, Body, Controller, Get, Headers, HttpCode, HttpException, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res, UploadedFile, UseInterceptors,
+  BadRequestException, Body, Controller, Get, Headers, HttpCode, HttpException, Injectable, Logger, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Prisma } from '@prisma/client';
@@ -18,6 +18,7 @@ import { RequireModule } from '../catalog/modules.module';
 import { parse } from '../common/zod';
 import { loadEnv } from '../config/env';
 import { maskRun } from '../documents/signature-common';
+import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseCsv } from '../users/csv';
 import {
@@ -40,7 +41,7 @@ const kioskMark = z.object({ run: z.string().trim().min(3).max(14), pin: z.strin
 const qrMark = z.object({ token: z.string().min(10).max(600), kind: kindEnum.optional(), lat: z.number(), lng: z.number(), accuracy: z.number().nullable().optional(), phoneKey: z.string().max(80).optional() });
 const phoneBody = z.object({ key: z.string().regex(PHONE_KEY_RE, 'Clave de celular no válida'), name: z.string().trim().min(2, 'Escriba un nombre para este celular').max(40) });
 const phoneDay = (d: Date) => d.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
-const siteBody = z.object({
+const siteBody = z.object({ receiptEmail: z.boolean().optional(),
   name: z.string().trim().min(3).max(120), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radiusM: z.number().int().min(20).max(1000), accuracyTolM: z.number().int().min(0).max(200),
   maxAccuracyM: z.number().int().min(20).max(1000), minIntervalMin: z.number().int().min(0).max(240), active: z.boolean(), kioskPinEnabled: z.boolean().optional(),
 });
@@ -54,7 +55,7 @@ interface Ctx { ip?: string; userAgent?: string }
 @Injectable()
 export class MarcajeService {
   private readonly failures = new Map<string, { n: number; reset: number }>();
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly notify: NotifyService) {}
   private isAdmin(u: AuthUser) { return u.roles.includes('GESTION_PERSONAS') || u.roles.includes('ADMIN_PLATAFORMA'); }
   private secret() { return loadEnv().SESSION_SECRET; }
 
@@ -70,13 +71,42 @@ export class MarcajeService {
     const status = p.status ?? 'VALIDA';
     const hash = markHash({ prevHash: last?.hash ?? null, userId: p.userId, kind: p.kind, at, channel: p.channel, deviceId: p.deviceId ?? null, siteId: p.siteId ?? null, authMethod: p.authMethod, status });
     try {
-      return await this.prisma.attendanceMark.create({
+      const created = await this.prisma.attendanceMark.create({
         data: { userId: p.userId, kind: p.kind, at, day: dateOnly(day), channel: p.channel, deviceId: p.deviceId, siteId: p.siteId, authMethod: p.authMethod, status, geo: p.geo, distanceM: p.distanceM ?? null, accuracyM: p.accuracyM ?? null, clientKey: p.clientKey, note: p.note, prevHash: last?.hash ?? null, hash },
       });
+      void this.sendReceipt(created).catch((e) => new Logger('Marcaje').warn(`comprobante: ${(e as Error).message}`)); // el comprobante nunca frena ni hace fallar la marca
+      return created;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw fail(409, p.kind === 'ENTRADA' ? 'YA_TIENE_ENTRADA' : 'YA_TIENE_SALIDA');
       throw e;
     }
+  }
+  /**
+   * Comprobante por correo de una marca automática (celular o tableta; no las de contingencia). Lo activa o apaga Gestión de Personas en la sede.
+   * Tiene un tope en 24 horas: la casilla de Google permite 2.000 correos por día y los comprobantes no deben dejar sin cupo a los demás avisos.
+   */
+  private async sendReceipt(m: { userId: string; kind: string; at: Date; hash: string; channel: string; status: string; siteId: string | null; authMethod: string; note: string | null }) {
+    if (m.channel === 'MANUAL' || !m.siteId) return;
+    const site = await this.prisma.attendanceSite.findUnique({ where: { id: m.siteId }, select: { name: true, receiptEmail: true } });
+    if (!site?.receiptEmail) return;
+    const cap = loadEnv().MARCAJE_RECEIPT_MAX_24H;
+    const sent = await this.prisma.auditEvent.count({ where: { action: 'mail.sent', at: { gte: new Date(Date.now() - 24 * 3_600_000) }, diff: { path: ['template'], equals: 'marca_comprobante' } } });
+    if (sent >= cap) {
+      await this.prisma.auditEvent.create({ data: { action: 'mail.skipped', entity: 'User', entityId: m.userId, diff: { template: 'marca_comprobante', reason: 'tope_diario' } } });
+      return;
+    }
+    const entrada = m.kind === 'ENTRADA';
+    const via = m.channel === 'QR' ? 'Celular (código QR)' : m.authMethod.startsWith('claveunica') ? 'Tableta con ClaveÚnica' : m.authMethod.startsWith('google') ? 'Tableta con cuenta institucional' : 'Tableta con RUN y PIN';
+    const date = m.at.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    this.notify.toUser(m.userId, 'marca_comprobante', () => ({
+      subject: `Comprobante de : `, title: `Registramos tu `,
+      intro: [`Tu  quedó registrada a las .`],
+      items: [`Fecha: `, `Hora (Chile): `, `Lugar: `, `Vía: `, `N.º de comprobante: C-`],
+      alert: m.status === 'OBSERVADA' ? `Esta marca quedó observada y Gestión de Personas la revisará. `.trim() : undefined,
+      steps: ['Si algo no corresponde, avisa a Gestión de Personas el mismo día.'],
+      button: { label: 'Ver mis marcas', to: '/marcaje' },
+      footer: 'Comprobante automático de tu marca de asistencia. Si hay un error, avisa a Gestión de Personas.',
+    }), { spaced: false });
   }
   /** geo: DENTRO (celular dentro de la geocerca) | NA (tableta, punto fijo). distanceM y accuracyM son aproximados; nunca hay coordenadas. */
   private markView(m: { kind: string; at: Date; channel: string; status: string; geo?: string | null; distanceM?: number | null; accuracyM?: number | null }) {

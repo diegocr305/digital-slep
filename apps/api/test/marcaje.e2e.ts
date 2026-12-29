@@ -6,6 +6,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import { NotifyService } from '../src/notifications/notify.service';
 import { hashDeviceToken, signQr } from '../src/marcaje/marcaje.rules';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
@@ -239,6 +240,47 @@ describe('Marcaje por QR desde el celular', () => {
     expect(m.clientKey).toMatch(/^[0-9a-f]{16}$/);
   });
 
+  it('cada marca automática genera el comprobante por correo; apagado en la sede o pasado el tope diario no se envía, y la contingencia no lo genera', async () => {
+    const receipts = async (since: Date) => {
+      await new Promise((r) => setTimeout(r, 400)); // el comprobante se arma aparte de la marca
+      await app.get(NotifyService).flush();
+      return (await prisma.auditEvent.findMany({ where: { action: { startsWith: 'mail.' }, at: { gte: since } } })).filter((e) => (e.diff as { template?: string } | null)?.template === 'marca_comprobante');
+    };
+    // celular con QR: comprobante para quien marca (el correo de prueba no es institucional, así que queda omitido, pero el aviso se generó)
+    let since = new Date();
+    expect((await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 20 })).status).toBe(200);
+    const q = await receipts(since);
+    expect(q.map((e) => e.entityId)).toEqual([ID[EMP2]]);
+    // tableta con PIN
+    since = new Date();
+    await setPin(EMP3);
+    expect((await kioskPost(token, '/mark', { run: EMP3, pin: PIN[EMP3], kind: 'ENTRADA' })).status).toBe(200);
+    expect((await receipts(since)).map((e) => e.entityId)).toEqual([ID[EMP3]]);
+    // contingencia: no genera comprobante
+    since = new Date();
+    expect((await post(GDP, '/marcaje/admin/manual', { userId: ID[EMP4], kind: 'ENTRADA', date: yesterday(), time: '08:30', reason: 'Se cayó internet y la tableta no sincronizó' })).status).toBe(200);
+    expect(await receipts(since)).toEqual([]);
+    // apagado por Gestión de Personas
+    const s = (await get(GDP, '/marcaje/admin/sites')).body[0];
+    const same = { name: s.name, lat: s.lat, lng: s.lng, radiusM: s.radiusM, accuracyTolM: s.accuracyTolM, maxAccuracyM: s.maxAccuracyM, minIntervalMin: 0, active: true };
+    expect((await post(GDP, `/marcaje/admin/sites/${siteId}`, { ...same, receiptEmail: false })).status).toBe(200);
+    since = new Date();
+    expect((await phone(EMP1, { token: await qrToken(), ...CENTER, accuracy: 20 })).status).toBe(200);
+    expect(await receipts(since)).toEqual([]);
+    // tope diario: con el cupo agotado se omite y queda el motivo
+    expect((await post(GDP, `/marcaje/admin/sites/${siteId}`, { ...same, receiptEmail: true })).status).toBe(200);
+    await prisma.auditEvent.create({ data: { action: 'mail.sent', entity: 'User', entityId: ID[EMP1], diff: { template: 'marca_comprobante' } } });
+    const old = process.env.MARCAJE_RECEIPT_MAX_24H;
+    process.env.MARCAJE_RECEIPT_MAX_24H = '1';
+    try {
+      since = new Date();
+      expect((await phone(EMP1, { token: await qrToken(), ...north(30), accuracy: 15 })).status).toBe(200); // la salida
+      const capped = await receipts(since);
+      expect(capped.map((e) => (e.diff as { reason?: string }).reason)).toEqual(['tope_diario']);
+    } finally {
+      if (old === undefined) delete process.env.MARCAJE_RECEIPT_MAX_24H; else process.env.MARCAJE_RECEIPT_MAX_24H = old;
+    }
+  });
   it('fuera del área (Viña, Quillota o la carretera) no marca y deja la huella del rechazo', async () => {
     const t = await qrToken();
     const vina = await phone(EMP2, { token: t, lat: -33.0245, lng: -71.5518, accuracy: 15 });

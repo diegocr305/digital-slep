@@ -53,10 +53,10 @@ function TodayTab() {
 }
 
 function SiteForm({ s, onSaved }: { s: Site; onSaved: () => void }) {
-  const [f, setF] = useState({ name: s.name, lat: String(s.lat), lng: String(s.lng), radiusM: String(s.radiusM), accuracyTolM: String(s.accuracyTolM), maxAccuracyM: String(s.maxAccuracyM), minIntervalMin: String(s.minIntervalMin), kioskPinEnabled: s.kioskPinEnabled !== false, active: s.active });
+  const [f, setF] = useState({ name: s.name, lat: String(s.lat), lng: String(s.lng), radiusM: String(s.radiusM), accuracyTolM: String(s.accuracyTolM), maxAccuracyM: String(s.maxAccuracyM), minIntervalMin: String(s.minIntervalMin), kioskPinEnabled: s.kioskPinEnabled !== false, receiptEmail: s.receiptEmail !== false, active: s.active });
   const [msg, setMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const save = useMutation({
-    mutationFn: () => api(`${BASE}/sites/${s.id}`, { method: 'POST', json: { name: f.name, lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.')), radiusM: Number(f.radiusM), accuracyTolM: Number(f.accuracyTolM), maxAccuracyM: Number(f.maxAccuracyM), minIntervalMin: Number(f.minIntervalMin), kioskPinEnabled: f.kioskPinEnabled, active: f.active } }),
+    mutationFn: () => api(`${BASE}/sites/${s.id}`, { method: 'POST', json: { name: f.name, lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.')), radiusM: Number(f.radiusM), accuracyTolM: Number(f.accuracyTolM), maxAccuracyM: Number(f.maxAccuracyM), minIntervalMin: Number(f.minIntervalMin), kioskPinEnabled: f.kioskPinEnabled, receiptEmail: f.receiptEmail, active: f.active } }),
     onSuccess: () => { setMsg({ tone: 'success', text: 'Sede guardada.' }); onSaved(); }, onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -74,6 +74,8 @@ function SiteForm({ s, onSaved }: { s: Site; onSaved: () => void }) {
       </div>
       <label className="mb-1 flex items-center gap-2"><input type="checkbox" checked={f.kioskPinEnabled} onChange={(e) => setF({ ...f, kioskPinEnabled: e.target.checked })} /> Permitir marcar con RUN y PIN en la tableta</label>
       <p className="mb-3 ml-6 text-sm text-[var(--color-muted)]">Desactívelo cuando todo el personal ya marque con ClaveÚnica. Si ClaveÚnica falla, vuelva a activarlo. Cada cambio queda en la auditoría.</p>
+      <label className="mb-1 flex items-center gap-2"><input type="checkbox" checked={f.receiptEmail} onChange={(e) => setF({ ...f, receiptEmail: e.target.checked })} /> Enviar por correo el comprobante de cada marca</label>
+      <p className="mb-3 ml-6 text-sm text-[var(--color-muted)]">Cada persona recibe en su correo institucional la hora de su entrada o salida, apenas marca. Hay un tope diario para no agotar la cuota de la casilla de correo; si se alcanza, el resto de las marcas se registran igual, sin correo. Las marcas de contingencia no envían comprobante.</p>
       <label className="mb-3 flex items-center gap-2"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Sede activa</label>
       <Button type="submit" disabled={save.isPending}>Guardar la sede</Button>
     </form>

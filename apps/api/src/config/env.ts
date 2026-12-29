@@ -71,6 +71,8 @@ const schema = z.object({
   /** Espera aleatoria, en segundos, entre un aviso y el siguiente (3 y 7 en producción). 0 = sin espera. */
   MAIL_SPACING_MIN_S: z.coerce.number().min(0).max(120).default(0),
   MAIL_SPACING_MAX_S: z.coerce.number().min(0).max(120).default(0),
+  /** Tope de comprobantes de marca por correo en 24 horas (Google permite 2.000 mensajes por día y por casilla; el resto queda para los demás avisos). */
+  MARCAJE_RECEIPT_MAX_24H: z.coerce.number().int().min(0).default(1000),
   /** Dominios a los que se envían avisos (los correos institucionales). */
   MAIL_ALLOWED_DOMAINS: z.string().default('slepvalparaiso.cl').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
 });

@@ -238,7 +238,7 @@ describe('Administrar marcaje', () => {
     expect(document.body).toHaveTextContent(/Sin entrada este día.*Funcionario Dos/);
   });
   it('crea la sede inicial, inscribe una tableta y muestra su código una sola vez', async () => {
-    const site = { id: 's1', name: 'Blanco 937, Valparaíso', lat: -33.0404, lng: -71.6257, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, kioskPinEnabled: true, active: true };
+    const site = { id: 's1', name: 'Blanco 937, Valparaíso', lat: -33.0404, lng: -71.6257, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, kioskPinEnabled: true, receiptEmail: true, active: true };
     let sites: object[] = [];
     const calls = mockApi({
       '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary, '/api/v1/marcaje/admin/sites': () => ({ body: sites }), '/api/v1/marcaje/admin/devices': [],
@@ -260,6 +260,21 @@ describe('Administrar marcaje', () => {
     expect(await screen.findByText('Código copiado.')).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith(TOKEN);
     expect(body(calls.find((c) => c.url.endsWith('/devices') && c.method === 'POST')!)).toEqual({ siteId: 's1', name: 'Recepción' });
+  });
+  it('Gestión de Personas activa o apaga el comprobante por correo de cada marca', async () => {
+    const site = { id: 's1', name: 'Blanco 937, Valparaíso', lat: -33.0404, lng: -71.6257, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, kioskPinEnabled: true, receiptEmail: true, active: true };
+    const calls = mockApi({
+      '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': { date: '2026-12-14', rows: [], withoutEntry: [], rejections: [], pinFailures: [], pinStats: { withPin: 0, initial: 0 }, totals: { people: 0, marks: 0, rejected: 0 } },
+      '/api/v1/marcaje/admin/sites': [site], 'POST /api/v1/marcaje/admin/sites/s1': () => ({ body: { id: 's1' } }),
+    });
+    renderApp(<MarcajeAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sede y geocerca' }));
+    const box = await screen.findByLabelText('Enviar por correo el comprobante de cada marca');
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar la sede' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(body(calls.find((c) => c.method === 'POST')!)).toMatchObject({ receiptEmail: false, kioskPinEnabled: true });
   });
   it('registra una marca de contingencia con motivo y restablece un PIN', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);

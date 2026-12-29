@@ -80,3 +80,12 @@ Para producción, `release.prod` y `api-prod`. Motivos de omisión frecuentes: `
 | Alguien de la mesa responde o resuelve | La persona que creó la solicitud |
 | La persona responde | Quien atiende la solicitud |
 | Se asigna una solicitud | Quien la recibe |
+
+## Comprobante de marcaje por correo
+
+Cada marca automática (celular con QR o tableta) envía a la persona, en su correo institucional, un aviso con la fecha, la hora, el lugar, la vía y un número de comprobante (`C-` más 10 caracteres de la huella de la marca). Las marcas de contingencia no lo envían. Gestión de Personas lo activa o apaga en Administrar marcaje → Sede y geocerca («Enviar por correo el comprobante de cada marca»); viene activado.
+
+- **Sale de inmediato**: no pasa por la espera aleatoria de `MAIL_SPACING_*`.
+- **Tope diario**: `MARCAJE_RECEIPT_MAX_24H` (por defecto 1.000 comprobantes en 24 horas) protege la cuota de la casilla (Google permite 2.000 correos por día). Pasado el tope, la marca se registra igual y queda `mail.skipped` con el motivo `tope_diario`.
+- **No sale** si la persona no tiene correo cargado (`no_email`), si no es de un dominio de `MAIL_ALLOWED_DOMAINS` (`domain`) o si falta `SMTP_*` (`smtp_not_configured`).
+- Con el personal de producción de la administración central (cientos de personas) alcanza con una casilla. Para el personal de los establecimientos (unas 5.000 personas con dos marcas al día) no alcanza: ahí hay que usar un servicio de envío masivo o dejar el comprobante solo en pantalla y en «Mis marcas».
