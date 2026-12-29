@@ -373,6 +373,15 @@ describe('avisos al equipo y a quien solicita', () => {
     await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Otra consulta', description: 'Otra consulta cualquiera de TI.' });
     expect(await marks('ticket_nuevo', since)).toEqual([]);
   });
+  it('quien crea la solicitud recibe la confirmación con su código; si la respuesta es automática, no se duplica', async () => {
+    let since = new Date();
+    await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' });
+    expect(await marks('ticket_recibido', since)).toEqual([ID[REQ]]);
+    since = new Date();
+    await createTicket(REQ, 'Clave o consulta de la intranet', undefined, { title: 'Clave intranet', description: 'Necesito la clave de la intranet.' });
+    expect(await marks('ticket_recibido', since)).toEqual([]);
+    expect(await marks('ticket_autorespuesta', since)).toEqual([ID[REQ]]);
+  });
   it('responder avisa a la persona; si ella responde, avisa a quien lo atiende', async () => {
     const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string;
     let since = new Date();

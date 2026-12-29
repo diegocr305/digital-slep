@@ -61,3 +61,22 @@ Diseño propuesto:
 6. Todo queda en la auditoría y el ticket muestra `source = CORREO` (el campo ya existe).
 
 Lo que falta para construirlo: una librería IMAP (`imapflow`) y de lectura de mensajes (`mailparser`), la tabla de `Message-ID` procesados, y decidir cola y categoría por defecto.
+
+## Ver qué correos salieron
+
+La auditoría todavía no tiene pantalla. Para ver los últimos envíos (hora, si salió, se omitió con su motivo o falló, tipo de aviso y correo con la mitad oculta):
+
+```
+sudo bash -c 'cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.qa) docker compose -f infra/compose/docker-compose.yml run --rm --no-deps api-qa node dist/scripts/mail-log.js --ultimos 20'
+```
+
+Para producción, `release.prod` y `api-prod`. Motivos de omisión frecuentes: `smtp_not_configured` (falta `SMTP_*` en el entorno de la API: hay que desplegar), `no_email` (la persona no tiene correo cargado), `domain` (correo fuera de `MAIL_ALLOWED_DOMAINS`), `inactive` (usuario inactivo).
+
+## Quién recibe un aviso
+
+| Momento | Recibe |
+|---|---|
+| Se crea una solicitud | La persona que la creó (confirmación con su código; si la respuesta es automática, recibe esa respuesta en su lugar) y el equipo que atiende la cola, salvo quien la creó |
+| Alguien de la mesa responde o resuelve | La persona que creó la solicitud |
+| La persona responde | Quien atiende la solicitud |
+| Se asigna una solicitud | Quien la recibe |
