@@ -19,6 +19,7 @@ const holidaysSchema = z.object({ items: z.array(z.object({ date: z.string(), na
 
 /** Solicitudes de permisos: cualquier usuario habilitado solicita; firma quien corresponde según la cadena de jefaturas. */
 @Controller('api/v1/permits')
+@RequireModule('permisos')
 export class PermitsController {
   constructor(private readonly svc: PermitsService, @Inject(IDENTITY_PROVIDER) private readonly identity: IdentityProvider) {}
 

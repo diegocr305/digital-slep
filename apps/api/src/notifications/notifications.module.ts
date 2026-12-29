@@ -75,7 +75,7 @@ export class PendingService {
       if (r.open) items.push({ code: 'recuperacion', label: `Equipos por recuperar de personas desvinculadas${r.overdue ? ` (${r.overdue} vencidos)` : ''}`, count: r.open, to: '/equipamiento/recuperacion' });
     }
     // Planificación: indicadores por reportar, observados por corregir y reportes por revisar.
-    const m = await this.safe('monitoreo', () => this.monitoring.pendingFor(u), { toReport: [], observed: [], toReview: [] } as Awaited<ReturnType<MonitoringService['pendingFor']>>);
+    const m = !(await can('planificacion')) ? { toReport: [], observed: [], toReview: [] } as Awaited<ReturnType<MonitoringService['pendingFor']>> : await this.safe('monitoreo', () => this.monitoring.pendingFor(u), { toReport: [], observed: [], toReview: [] } as Awaited<ReturnType<MonitoringService['pendingFor']>>);
     if (m.toReport.length) items.push({ code: 'monitoreo_reportar', label: 'Indicadores de planificación por reportar', count: m.toReport.length, to: m.toReport[0].to, entries: m.toReport.slice(0, 10) });
     if (m.observed.length) items.push({ code: 'monitoreo_observado', label: 'Reportes de indicadores observados por corregir', count: m.observed.length, to: m.observed[0].to, entries: m.observed.slice(0, 10) });
     if (m.toReview.length) items.push({ code: 'monitoreo_revisar', label: 'Reportes de indicadores por revisar', count: m.toReview.length, to: m.toReview[0].to, entries: m.toReview.slice(0, 10) });
@@ -88,7 +88,8 @@ export class PendingService {
       if (c.tray.length && (await can('cdp_bandeja'))) items.push({ code: 'cdp_revisar', label: 'Solicitudes de CDP por revisar en Presupuesto', count: c.tray.length, to: c.tray[0].to, entries: c.tray.slice(0, 10) });
     }
     // Jurídica: plazos por vencer o vencidos y diligencias de hoy y mañana, solo de los expedientes en que interviene.
-    const j = await this.safe('juridica', () => this.legal.pendingFor(u), { deadlines: [], hearings: [] });
+    const legalOn = (await Promise.all(['juridica_sumarios', 'juridica_recursos', 'juridica_judicial'].map((k) => can(k)))).some(Boolean);
+    const j = !legalOn ? { deadlines: [], hearings: [] } as Awaited<ReturnType<LegalService['pendingFor']>> : await this.safe('juridica', () => this.legal.pendingFor(u), { deadlines: [], hearings: [] });
     if (j.deadlines.length) items.push({ code: 'juridica_plazos', label: 'Plazos de expedientes jurídicos por vencer o vencidos', count: j.deadlines.length, to: j.deadlines[0].to, entries: j.deadlines.slice(0, 10) });
     if (j.hearings.length) items.push({ code: 'juridica_diligencias', label: 'Diligencias de hoy y mañana en expedientes jurídicos', count: j.hearings.length, to: j.hearings[0].to, entries: j.hearings.slice(0, 10) });
     return { total: items.reduce((n, i) => n + i.count, 0), items };
