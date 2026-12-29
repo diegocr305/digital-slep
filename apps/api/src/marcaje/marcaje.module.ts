@@ -19,6 +19,7 @@ import { parse } from '../common/zod';
 import { loadEnv } from '../config/env';
 import { maskRun } from '../documents/signature-common';
 import { NotifyService } from '../notifications/notify.service';
+import { receiptNotice } from './marcaje.receipt';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseCsv } from '../users/csv';
 import {
@@ -95,18 +96,7 @@ export class MarcajeService {
       await this.prisma.auditEvent.create({ data: { action: 'mail.skipped', entity: 'User', entityId: m.userId, diff: { template: 'marca_comprobante', reason: 'tope_diario' } } });
       return;
     }
-    const entrada = m.kind === 'ENTRADA';
-    const via = m.channel === 'QR' ? 'Celular (código QR)' : m.authMethod.startsWith('claveunica') ? 'Tableta con ClaveÚnica' : m.authMethod.startsWith('google') ? 'Tableta con cuenta institucional' : 'Tableta con RUN y PIN';
-    const date = m.at.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    this.notify.toUser(m.userId, 'marca_comprobante', () => ({
-      subject: `Comprobante de : `, title: `Registramos tu `,
-      intro: [`Tu  quedó registrada a las .`],
-      items: [`Fecha: `, `Hora (Chile): `, `Lugar: `, `Vía: `, `N.º de comprobante: C-`],
-      alert: m.status === 'OBSERVADA' ? `Esta marca quedó observada y Gestión de Personas la revisará. `.trim() : undefined,
-      steps: ['Si algo no corresponde, avisa a Gestión de Personas el mismo día.'],
-      button: { label: 'Ver mis marcas', to: '/marcaje' },
-      footer: 'Comprobante automático de tu marca de asistencia. Si hay un error, avisa a Gestión de Personas.',
-    }), { spaced: false });
+    this.notify.toUser(m.userId, 'marca_comprobante', () => receiptNotice(m, site.name), { spaced: false });
   }
   /** geo: DENTRO (celular dentro de la geocerca) | NA (tableta, punto fijo). distanceM y accuracyM son aproximados; nunca hay coordenadas. */
   private markView(m: { kind: string; at: Date; channel: string; status: string; geo?: string | null; distanceM?: number | null; accuracyM?: number | null }) {

@@ -7,10 +7,13 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
+import { vi } from 'vitest';
+import { sendMailSpaced } from '../src/notifications/mailer';
 import { NotifyService } from '../src/notifications/notify.service';
 import { DEFAULT_WINDOWS, addBusinessMinutes } from '../src/tickets/business-time';
 import { TicketSlaService } from '../src/tickets/tickets.sla';
 
+vi.mock('../src/notifications/mailer', async (orig) => ({ ...(await orig<typeof import('../src/notifications/mailer')>()), sendMailSpaced: vi.fn().mockResolvedValue(undefined) }));
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const [ADMIN, AG1, AG_GRUPO, AG_PROPIOS, SUP, LECTOR, REQ, REQ2] = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => run(65000000 + i));
 const prisma = new PrismaClient();
@@ -381,6 +384,25 @@ describe('avisos al equipo y a quien solicita', () => {
     await createTicket(REQ, 'Clave o consulta de la intranet', undefined, { title: 'Clave intranet', description: 'Necesito la clave de la intranet.' });
     expect(await marks('ticket_recibido', since)).toEqual([]);
     expect(await marks('ticket_autorespuesta', since)).toEqual([ID[REQ]]);
+  });
+  it('el correo de confirmación trae el código y el título de la solicitud, no campos vacíos', async () => {
+    const mail = vi.mocked(sendMailSpaced);
+    mail.mockClear();
+    const keep = { h: process.env.SMTP_HOST, u: process.env.SMTP_USER, p: process.env.SMTP_PASS };
+    process.env.SMTP_HOST = 'smtp.prueba.invalid'; process.env.SMTP_USER = 'digital@slepvalparaiso.cl'; process.env.SMTP_PASS = 'abcdefghijklmnop';
+    try {
+      const r = await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Mi notebook no enciende', description: 'Desde ayer no prende ni con el cargador.' });
+      await new Promise((res) => setTimeout(res, 300));
+      await app.get(NotifyService).flush();
+      const conf = mail.mock.calls.map((c) => c[1]).find((m) => m.to === 'funcionaria@slepvalparaiso.cl' && /recibimos tu solicitud/.test(m.subject));
+      expect(conf, 'no salió la confirmación').toBeTruthy();
+      expect(conf!.subject.endsWith(`${r.body.code}: recibimos tu solicitud`)).toBe(true); // en QA lleva el prefijo [QA]
+      expect(conf!.text).toContain(`Tu solicitud ${r.body.code} quedó registrada`);
+      expect(conf!.text).toContain('Mi notebook no enciende');
+      expect(conf!.text).not.toMatch(/Tu solicitud\s+quedó/);
+    } finally {
+      for (const [k, v] of [['SMTP_HOST', keep.h], ['SMTP_USER', keep.u], ['SMTP_PASS', keep.p]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
   });
   it('responder avisa a la persona; si ella responde, avisa a quien lo atiende', async () => {
     const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string;

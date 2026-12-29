@@ -197,7 +197,7 @@ export class TicketsService {
     }
     if (cat.queue.copyTeam) this.notify.toUsers(await this.team(cat.queueId, [u.id]), 'ticket_nuevo', () => this.notice(ticket, 'solicitud nueva', 'Llegó una solicitud nueva a la mesa', [`${me?.fullName ?? u.fullName} creó una solicitud en «${cat.name}».`], { steps: ['Abre la solicitud y toma la atención, o asígnala.'] }));
     // Quien pidió la solicitud recibe la confirmación con su código (si la respuesta es automática, ya recibe esa respuesta).
-    if (!cat.autoReply) this.notify.toUser(u.id, 'ticket_recibido', () => this.notice(ticket, 'recibimos tu solicitud', 'Recibimos tu solicitud', [`Tu solicitud  quedó registrada y la mesa de ayuda la atenderá.`, 'Te avisaremos por correo cuando haya una respuesta o novedades.']));
+    if (!cat.autoReply) this.notify.toUser(u.id, 'ticket_recibido', () => this.notice(ticket, 'recibimos tu solicitud', 'Recibimos tu solicitud', [`Tu solicitud ${ticket.code} quedó registrada y la mesa de ayuda la atenderá.`, 'Te avisaremos por correo cuando haya una respuesta o novedades.']));
     return { id: ticket.id, code: ticket.code, autoReplied: !!cat.autoReply, autoClosed };
   }
 
