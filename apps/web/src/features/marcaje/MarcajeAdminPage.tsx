@@ -4,19 +4,29 @@ import { PersonSearch } from '../../components/PersonSearch';
 import { Alert, Breadcrumb, Button, Card, DataTable, FormField, PageTitle, SelectField, Tabs, TextAreaField } from '../../components/ui';
 import { AuthConfig, api, authApi, downloadFile, errorMessage } from '../../lib/api';
 import { PinsTab } from './PinsTab';
-import { CHANNEL_LABEL, Device, MarkView, Phone, REJECTION_LABEL, Rejection, Site, Summary, SummaryRow, fmtMinutes, geoDetail } from './types';
-function MarkCell({ m }: { m?: MarkView }) {
+import { AdminMark, CHANNEL_LABEL, Device, Phone, REJECTION_LABEL, Rejection, SharedPhone, Site, Summary, SummaryRow, fmtMinutes, geoDetail } from './types';
+function MarkCell({ m }: { m?: AdminMark }) {
   if (!m) return <>—</>;
-  return <>{m.time} · {CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block text-sm text-[var(--color-muted)]">{geoDetail(m)}</span></>;
+  return <>{m.time} · {CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block text-sm text-[var(--color-muted)]">{geoDetail(m)}</span>{m.phone && <span className="block text-sm text-[var(--color-muted)]">Celular {m.phone}</span>}</>;
 }
 
-type Tab = 'hoy' | 'sede' | 'tabletas' | 'pines' | 'exportar' | 'contingencia';
+type Tab = 'hoy' | 'sede' | 'tabletas' | 'pines' | 'celulares' | 'exportar' | 'contingencia';
 const BASE = '/marcaje/admin';
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
-const COLUMNS: [string, string][] = [['run', 'RUN'], ['nombre', 'Nombre'], ['fecha', 'Fecha'], ['entrada', 'Entrada'], ['salida', 'Salida'], ['minutos', 'Minutos'], ['estado', 'Estado'], ['via_entrada', 'Vía de entrada'], ['via_salida', 'Vía de salida']];
+const COLUMNS: [string, string][] = [['run', 'RUN'], ['nombre', 'Nombre'], ['fecha', 'Fecha'], ['entrada', 'Entrada'], ['salida', 'Salida'], ['minutos', 'Minutos'], ['estado', 'Estado'], ['via_entrada', 'Vía de entrada'], ['via_salida', 'Vía de salida'], ['celular_entrada', 'Celular de entrada'], ['celular_salida', 'Celular de salida']];
 
 function TodayTab() {
   const [date, setDate] = useState(today());
+  const qc = useQueryClient();
+  const [reviewing, setReviewing] = useState<{ id: string; label: string } | null>(null);
+  const [result, setResult] = useState<'CONFORME' | 'OBJETADA'>('CONFORME');
+  const [reason, setReason] = useState('');
+  const [rvError, setRvError] = useState('');
+  const review = useMutation({
+    mutationFn: () => api(`${BASE}/marks/${reviewing!.id}/review`, { method: 'POST', json: { result, reason } }),
+    onSuccess: () => { setReviewing(null); setReason(''); setRvError(''); qc.invalidateQueries({ queryKey: ['marcaje-admin'] }); },
+    onError: (e) => setRvError(errorMessage(e)),
+  });
   const q = useQuery({ queryKey: ['marcaje-admin', 'summary', date], queryFn: () => api<Summary>(`${BASE}/summary?date=${date}`), refetchInterval: 60_000 });
   return (
     <Card title="Marcas del día">
@@ -24,13 +34,31 @@ function TodayTab() {
       {q.isError && <Alert tone="danger">{errorMessage(q.error)}</Alert>}
       {q.data && (
         <>
+          {q.data.totals.pendingReview > 0 && <Alert tone="warning">Hay {q.data.totals.pendingReview} marca(s) observada(s) por revisar. Use el botón «Revisar» de la fila: la revisión deja registrado quién la hizo, cuándo y por qué, y no modifica la marca.</Alert>}
           <p className="mb-2 text-sm">{q.data.totals.people} persona(s) con marcas ({q.data.totals.marks} marcas). Las marcas no se editan: lo que falte se corrige en Rectificación de asistencia o con una marca de contingencia.</p>
+          {reviewing && (
+            <form aria-label="Revisar marca observada" className="mb-3 rounded border border-[var(--color-border)] p-3" onSubmit={(e) => { e.preventDefault(); review.mutate(); }}>
+              <p className="mb-2 font-semibold">Revisar la {reviewing.label}</p>
+              <SelectField label="Resultado" value={result} onChange={(e) => setResult(e.target.value as 'CONFORME' | 'OBJETADA')}>
+                <option value="CONFORME">Conforme: la marca es válida</option>
+                <option value="OBJETADA">Objetada: hay que investigar</option>
+              </SelectField>
+              <TextAreaField label="Motivo" value={reason} onChange={(e) => setReason(e.target.value)} required />
+              <p className="mb-2 text-sm text-[var(--color-muted)]">Por ejemplo: «era el celular de su pareja, que trabaja en la oficina». Queda guardado con su nombre y la fecha; la marca original no se modifica.</p>
+              {rvError && <Alert tone="danger">{rvError}</Alert>}
+              <div className="flex gap-2"><Button type="submit" disabled={review.isPending || reason.trim().length < 5}>Guardar la revisión</Button><Button type="button" variant="secondary" onClick={() => setReviewing(null)}>Cancelar</Button></div>
+            </form>
+          )}
           <DataTable<SummaryRow> caption="Marcas del día" rows={q.data.rows} rowKey={(r) => r.userId} columns={[
             { header: 'Persona', cell: (r) => <>{r.name}<span className="block text-sm text-[var(--color-muted)]">{r.run}</span></> },
             { header: 'Entrada', cell: (r) => <MarkCell m={r.entry} /> },
             { header: 'Salida', cell: (r) => <MarkCell m={r.exit} /> },
             { header: 'Tiempo', cell: (r) => fmtMinutes(r.minutes) },
-            { header: 'Avisos', cell: (r) => (r.flags.length ? <span className="font-semibold text-[var(--color-danger)]">{r.flags.join('; ')}</span> : '—') },
+            { header: 'Avisos', cell: (r) => (r.flags.length ? <ul className="list-none space-y-1">{r.flags.map((f) => <li key={f} className={f.startsWith('ALERTA') ? 'font-bold text-[var(--color-danger)]' : 'font-semibold text-[var(--color-danger)]'}>{f}</li>)}</ul> : '—') },
+            { header: 'Revisión', cell: (r) => {
+              const pending = ([['Entrada', r.entry], ['Salida', r.exit]] as const).filter(([, m]) => m && m.status === 'OBSERVADA' && !m.review);
+              return pending.length ? <div className="flex flex-wrap gap-2">{pending.map(([l, m]) => <Button key={l} type="button" variant="secondary" onClick={() => { setReviewing({ id: m!.id, label: `${l.toLowerCase()} de ${r.name} (${m!.time})` }); setRvError(''); }}>Revisar {l.toLowerCase()}</Button>)}</div> : '—';
+            } },
           ]} />
           {q.data.pinStats.initial > 0 && <Alert tone="info">{q.data.pinStats.initial} de {q.data.pinStats.withPin} personas con PIN siguen con el <strong>PIN inicial</strong> (no lo han cambiado). Sus marcas en la tableta salen con el aviso «PIN inicial sin cambiar».</Alert>}
           {!!q.data.pinFailures.length && <p className="mb-2 text-sm"><strong>Intentos fallidos de PIN hoy:</strong> {q.data.pinFailures.map((f) => `${f.name} (${f.count})`).join(', ')}.</p>}
@@ -147,6 +175,36 @@ function DevicesTab() {
   );
 }
 
+function SharedPhonesTab() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['marcaje-admin', 'shared-phones'], queryFn: () => api<SharedPhone[]>(`${BASE}/phones/shared`) });
+  const [error, setError] = useState('');
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`${BASE}/phones/${id}/remove`, { method: 'POST', json: {} }),
+    onSuccess: () => { setError(''); qc.invalidateQueries({ queryKey: ['marcaje-admin'] }); },
+    onError: (e) => setError(errorMessage(e)),
+  });
+  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }) : '—');
+  return (
+    <Card title="Celulares compartidos">
+      <p className="mb-3 text-sm text-[var(--color-muted)]">Celulares que usaron o tienen registrados varias personas en los últimos 30 días. El código es el mismo que aparece en «Marcas del día» y en el CSV. «Quitar celular» borra el registro de esa persona; no cambia sus marcas anteriores.</p>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {q.isError && <Alert tone="danger">{errorMessage(q.error)}</Alert>}
+      {q.data && !q.data.length && <p>No hay celulares usados por más de una persona en los últimos 30 días.</p>}
+      {q.data?.map((g) => (
+        <section key={g.code} aria-label={`Celular ${g.code}`} className="mb-4">
+          <h3 className="font-semibold">Celular {g.code} · {g.marks} marca(s) · última vez {when(g.lastAt)}</h3>
+          <DataTable<SharedPhone['people'][number]> caption={`Personas del celular ${g.code}`} rows={g.people} rowKey={(p) => p.userId} columns={[
+            { header: 'Persona', cell: (p) => <>{p.name}{!p.active && <span className="block text-sm text-[var(--color-muted)]">Inactiva</span>}</> },
+            { header: 'Marcas (30 días)', cell: (p) => p.marks },
+            { header: 'Última vez', cell: (p) => when(p.lastAt) },
+            { header: 'Registro', cell: (p) => (p.phoneId ? <Button type="button" variant="secondary" disabled={remove.isPending} onClick={() => { if (window.confirm(`¿Quitar el celular ${g.code} de ${p.name}?`)) remove.mutate(p.phoneId!); }} aria-label={`Quitar el celular ${g.code} de ${p.name}`}>Quitar celular</Button> : 'No lo tiene registrado') },
+          ]} />
+        </section>
+      ))}
+    </Card>
+  );
+}
 function ExportTab() {
   const [from, setFrom] = useState(`${today().slice(0, 7)}-01`);
   const [to, setTo] = useState(today());
@@ -202,7 +260,8 @@ function PhonesCard() {
       ) : <p className="text-sm">No tiene celulares registrados.</p>)}
     </Card>
   );
-}function ContingencyTab() {
+}
+function ContingencyTab() {
   const [person, setPerson] = useState<Person | null>(null);
   const [kind, setKind] = useState('ENTRADA');
   const [date, setDate] = useState(today());
@@ -253,11 +312,12 @@ export function MarcajeAdminPage() {
     <>
       <Breadcrumb items={[{ label: 'Inicio', to: '/inicio' }, { label: 'Administrar marcaje' }]} />
       <PageTitle>Administrar marcaje</PageTitle>
-      <Tabs label="Administración del marcaje" value={tab} onChange={setTab} tabs={[{ id: 'hoy', label: 'Marcas del día' }, { id: 'sede', label: 'Sede y geocerca' }, { id: 'tabletas', label: 'Tabletas' }, { id: 'pines', label: 'PIN de las personas' }, { id: 'exportar', label: 'Exportar' }, { id: 'contingencia', label: 'Contingencia y PIN' }]} />
+      <Tabs label="Administración del marcaje" value={tab} onChange={setTab} tabs={[{ id: 'hoy', label: 'Marcas del día' }, { id: 'sede', label: 'Sede y geocerca' }, { id: 'tabletas', label: 'Tabletas' }, { id: 'pines', label: 'PIN de las personas' }, { id: 'celulares', label: 'Celulares compartidos' }, { id: 'exportar', label: 'Exportar' }, { id: 'contingencia', label: 'Contingencia y PIN' }]} />
       {tab === 'hoy' && <TodayTab />}
       {tab === 'sede' && <SiteTab />}
       {tab === 'tabletas' && <DevicesTab />}
       {tab === 'pines' && <PinsTab demo={demo} />}
+      {tab === 'celulares' && <SharedPhonesTab />}
       {tab === 'exportar' && <ExportTab />}
       {tab === 'contingencia' && <ContingencyTab />}
     </>

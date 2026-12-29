@@ -157,6 +157,8 @@ export const MAX_PHONES = 2;
 export const hashPhoneKey = (key: string) => createHash('sha256').update(`marcaje-celular|${key}`).digest('hex');
 export type PhoneCheck = 'COINCIDE' | 'PRIMERO' | 'SIN_CLAVE' | 'DISTINTO' | 'DE_OTRA_PERSONA';
 /** Qué pasa con la marca según el celular: coincide o es el primero (válida), o queda observada con el motivo. */
+/** Código corto del celular (6 caracteres de su huella) para reconocerlo en pantalla y en el CSV sin mostrar su clave. */
+export const phoneCode = (keyHash: string) => keyHash.slice(0, 6).toUpperCase();
 export function phoneDecision(p: { hasKey: boolean; mineActive: number; matchesMine: boolean; usedByOthers: boolean }): { check: PhoneCheck; observed: string | null } {
   if (!p.hasKey) return { check: 'SIN_CLAVE', observed: 'celular sin identificar' };
   if (p.usedByOthers) return { check: 'DE_OTRA_PERSONA', observed: 'celular registrado por otra persona' };

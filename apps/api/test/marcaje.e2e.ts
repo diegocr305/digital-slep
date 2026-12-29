@@ -7,7 +7,7 @@ import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { NotifyService } from '../src/notifications/notify.service';
-import { hashDeviceToken, signQr } from '../src/marcaje/marcaje.rules';
+import { hashDeviceToken, hashPhoneKey, phoneCode, signQr } from '../src/marcaje/marcaje.rules';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const [ADMIN, GDP, EMP1, EMP2, EMP3, EMP4, ESC] = [10, 11, 12, 13, 14, 15, 16].map((i) => run(57000000 + i));
@@ -331,11 +331,13 @@ describe('Seguimiento, exportación y contingencia', () => {
     await phone(EMP2, { token: t, ...CENTER, accuracy: 10 });
     await phone(EMP3, { token: t, ...CENTER, accuracy: 10 }); // mismo equipo para otra persona
     const s = (await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body;
-    expect(s.totals).toEqual({ people: 3, marks: 3, rejected: 0 });
+    expect(s.totals).toEqual({ people: 3, marks: 3, rejected: 0, pendingReview: 0 });
     const byName = (n: string) => s.rows.find((r: { name: string }) => r.name === n);
     expect(byName('Funcionaria Uno').entry).toMatchObject({ channel: 'TABLETA', status: 'VALIDA' });
-    expect(byName('Funcionario Dos').flags).toContain('Mismo celular que otra persona');
-    expect(byName('Funcionaria Tres').flags).toContain('Mismo celular que otra persona');
+    // cada persona marcó con su propio celular: compartir la red y el navegador de la oficina ya no se confunde con compartir el celular
+    expect(byName('Funcionario Dos').flags).toEqual([]);
+    expect(byName('Funcionaria Tres').flags).toEqual([]);
+    expect(byName('Funcionario Dos').entry.phone).toBe(phoneCode(hashPhoneKey(keyOf(EMP2))));
     expect(byName('Funcionaria Uno').flags).toEqual([]);
     expect(byName('Funcionaria Uno').run).toMatch(/^\*\*\*/); // el RUN va enmascarado
     expect(s.withoutEntry.map((p: { name: string }) => p.name)).toEqual(['Funcionario Cuatro']); // tiene PIN y no ha marcado
@@ -423,6 +425,67 @@ describe('Celular de confianza', () => {
     expect(await prisma.attendancePhone.count({ where: { userId: ID[EMP2] } })).toBe(0); // no se apropia del celular ajeno
     const none = await post(EMP3, '/marcaje/mark/qr', { token: await qrToken(), ...CENTER, accuracy: 10 });
     expect(none.body.observation).toMatch(/celular sin identificar/);
+  });
+  it('Gestión de Personas ve con quién se comparte el celular y la alerta si marcan por dos personas seguidas; la persona observada no ve el nombre del otro', async () => {
+    const a = await phone(EMP1, { token: await qrToken(), ...CENTER, accuracy: 10 }); // EMP1 registra su celular
+    expect(a.status).toBe(200);
+    const b = await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 10, phoneKey: keyOf(EMP1) }); // EMP2 marca con el celular de EMP1
+    expect(b.body.observation).toMatch(/celular registrado por otra persona/);
+    expect(JSON.stringify(b.body)).not.toContain('Funcionaria Uno'); // no se expone el nombre del otro a la persona observada
+    const s = (await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body;
+    const code = phoneCode(hashPhoneKey(keyOf(EMP1)));
+    const dos = s.rows.find((r: { name: string }) => r.name === 'Funcionario Dos');
+    const uno = s.rows.find((r: { name: string }) => r.name === 'Funcionaria Uno');
+    expect(dos.entry.phone).toBe(code);
+    expect(uno.entry.phone).toBe(code);
+    expect(dos.flags.some((f: string) => f.startsWith(`Celular ${code} también usado por Funcionaria Uno (entrada `))).toBe(true);
+    expect(uno.flags.some((f: string) => f.startsWith(`Celular ${code} también usado por Funcionario Dos (entrada `))).toBe(true);
+    expect(dos.flags.some((f: string) => f.startsWith(`ALERTA: el celular ${code} marcó por Funcionaria Uno`))).toBe(true);
+    expect(s.totals.pendingReview).toBe(1);
+    // la persona nunca recibe la revisión ni el aviso en su propia vista
+    expect(JSON.stringify((await get(EMP2, '/marcaje/me/today')).body)).not.toMatch(/Funcionaria Uno|ALERTA/);
+  });
+  it('la marca observada se revisa con motivo, queda quién y cuándo, la marca no cambia y deja de estar pendiente', async () => {
+    await phone(EMP1, { token: await qrToken(), ...CENTER, accuracy: 10 });
+    await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 10, phoneKey: keyOf(EMP1) });
+    const row = async () => (await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body.rows.find((r: { name: string }) => r.name === 'Funcionario Dos');
+    const before = await prisma.attendanceMark.findFirstOrThrow({ where: { userId: ID[EMP2] } });
+    const markId = (await row()).entry.id as string;
+    const valid = (await row()) && (await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body.rows.find((r: { name: string }) => r.name === 'Funcionaria Uno').entry.id as string;
+    expect((await post(EMP3, `/marcaje/admin/marks/${markId}/review`, { result: 'CONFORME', reason: 'Era el celular de su hija' })).status).toBe(403);
+    expect((await post(GDP, `/marcaje/admin/marks/${markId}/review`, { result: 'CONFORME', reason: 'ok' })).status).toBe(400);
+    expect((await post(GDP, `/marcaje/admin/marks/${valid}/review`, { result: 'CONFORME', reason: 'No estaba observada' })).body.code).toBe('NO_OBSERVADA');
+    expect((await post(GDP, `/marcaje/admin/marks/${markId}/review`, { result: 'CONFORME', reason: 'Era el celular de su pareja, que trabaja en la oficina' })).status).toBe(200);
+    const after = await row();
+    expect(after.entry.review).toMatchObject({ by: 'Gestora Personas', result: 'CONFORME', reason: 'Era el celular de su pareja, que trabaja en la oficina' });
+    expect(after.flags.some((f: string) => f.startsWith('Observada, revisada por Gestora Personas: conforme'))).toBe(true);
+    expect((await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body.totals.pendingReview).toBe(0);
+    // la marca original no se tocó
+    expect(await prisma.attendanceMark.findUniqueOrThrow({ where: { id: markId } })).toMatchObject({ status: 'OBSERVADA', hash: before.hash, note: before.note });
+    expect(await prisma.auditEvent.count({ where: { action: 'marcaje.review' } })).toBe(1);
+  });
+  it('el panel de celulares compartidos lista quién usa cada uno y permite quitar el registrado', async () => {
+    await phone(EMP1, { token: await qrToken(), ...CENTER, accuracy: 10 });
+    await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 10, phoneKey: keyOf(EMP1) });
+    await phone(EMP3, { token: await qrToken(), ...CENTER, accuracy: 10 }); // celular propio: no aparece
+    expect((await get(EMP1, '/marcaje/admin/phones/shared')).status).toBe(403);
+    const list = (await get(GDP, '/marcaje/admin/phones/shared')).body;
+    expect(list).toHaveLength(1);
+    expect(list[0].code).toBe(phoneCode(hashPhoneKey(keyOf(EMP1))));
+    expect(list[0].people.map((p: { name: string; marks: number }) => [p.name, p.marks]).sort()).toEqual([['Funcionaria Uno', 1], ['Funcionario Dos', 1]]);
+    const uno = list[0].people.find((p: { name: string }) => p.name === 'Funcionaria Uno');
+    expect(uno.phoneId).toBeTruthy(); // lo tiene registrado: se puede quitar
+    expect(list[0].people.find((p: { name: string }) => p.name === 'Funcionario Dos').phoneId).toBeNull();
+    expect(JSON.stringify(list)).not.toContain(hashPhoneKey(keyOf(EMP1))); // nunca sale la huella completa
+    expect((await post(GDP, `/marcaje/admin/phones/${uno.phoneId}/remove`)).status).toBe(200);
+  });
+  it('el CSV puede incluir el código del celular de la entrada y de la salida', async () => {
+    await phone(EMP1, { token: await qrToken(), ...CENTER, accuracy: 10 });
+    const r = await get(GDP, `/marcaje/admin/export?from=${today()}&to=${today()}&columns=nombre,celular_entrada,celular_salida`);
+    expect(r.status).toBe(200);
+    const lines = r.text.replace(/^\uFEFF/, '').trim().split('\r\n');
+    expect(lines[0]).toBe('Nombre;Celular de entrada;Celular de salida');
+    expect(lines[1]).toBe(`Funcionaria Uno;${phoneCode(hashPhoneKey(keyOf(EMP1)))};`);
   });
   it('la persona registra hasta 2 celulares, los quita, y Gestión de Personas también puede quitarlos', async () => {
     const reg = (key: string, name: string) => post(EMP1, '/marcaje/me/phones', { key, name });

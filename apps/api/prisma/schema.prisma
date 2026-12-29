@@ -24,30 +24,31 @@ model User {
   managerId    String?   @db.Uuid
 
   // Ficha laboral (cargada por GDP; datos sensibles: solo GestiÃ³n de Personas)
-  extraPositions   String[]         @default([])
+  extraPositions    String[]               @default([])
   /// Cargos asignados en la plataforma (por ejemplo, encargado de presupuesto). La carga de Gestión de Personas no los pisa.
-  localPositions   String[]         @default([])
-  attendancePin    AttendancePin?   @relation("AttendancePinUser")
-  attendancePhones AttendancePhone[] @relation("AttendancePhoneUser")
-  attendanceMarks  AttendanceMark[] @relation("AttendanceMarkUser")
-  oirsAssignments  OirsAssignment[] @relation("OirsAssignee")
-  serviceRequests  ServiceRequest[] @relation("ServiceRequestRequester")
-  gender           String?
-  initials         String?
-  employeeType     String? // E.U.R., PRACTICANTE, ...
-  escalafon        String?
-  legalStatus      String? // PLANTA | CONTRATA | ...
-  grade            Int?
-  workdayHours     Int?
-  contractStart    DateTime?        @db.Date
-  contractEnd      DateTime?        @db.Date
-  bienniums        Int?
-  bienniumsDate    DateTime?        @db.Date
-  hrNotes          String?
-  externalRrhhId   Int?
-  externalSimpleId Int?
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  localPositions    String[]               @default([])
+  attendancePin     AttendancePin?         @relation("AttendancePinUser")
+  attendancePhones  AttendancePhone[]      @relation("AttendancePhoneUser")
+  attendanceMarks   AttendanceMark[]       @relation("AttendanceMarkUser")
+  attendanceReviews AttendanceMarkReview[] @relation("AttendanceReviewer")
+  oirsAssignments   OirsAssignment[]       @relation("OirsAssignee")
+  serviceRequests   ServiceRequest[]       @relation("ServiceRequestRequester")
+  gender            String?
+  initials          String?
+  employeeType      String? // E.U.R., PRACTICANTE, ...
+  escalafon         String?
+  legalStatus       String? // PLANTA | CONTRATA | ...
+  grade             Int?
+  workdayHours      Int?
+  contractStart     DateTime?              @db.Date
+  contractEnd       DateTime?              @db.Date
+  bienniums         Int?
+  bienniumsDate     DateTime?              @db.Date
+  hrNotes           String?
+  externalRrhhId    Int?
+  externalSimpleId  Int?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
 
   manager                User?                 @relation("Manager", fields: [managerId], references: [id], onDelete: SetNull)
   reports                User[]                @relation("Manager")
@@ -1098,22 +1099,22 @@ model AttendanceIncidence {
 // ---------- Monitoreo de indicadores (FH, PAL, PEL, CDC, ADP II) ----------
 /// Un instrumento cargado: un año (FH, PAL, CDC), un período (PEL) o un convenio (ADP II).
 model MonitoringPlan {
-  id         String                @id @default(uuid()) @db.Uuid
-  instrument String // FH | PAL | PEL | CDC | ADP_II | PMG | CGE
-  code       String                @unique // FH-2027, PAL-2027, PEL-2021-2027, CDC-2027, ADP2-SGDP-2026-2029
-  title      String
-  periodFrom DateTime              @db.Date
-  periodTo   DateTime              @db.Date
+  id            String                @id @default(uuid()) @db.Uuid
+  instrument    String // FH | PAL | PEL | CDC | ADP_II | PMG | CGE
+  code          String                @unique // FH-2027, PAL-2027, PEL-2021-2027, CDC-2027, ADP2-SGDP-2026-2029
+  title         String
+  periodFrom    DateTime              @db.Date
+  periodTo      DateTime              @db.Date
   /// MENSUAL | MONITOREOS | ANUAL | HITOS
-  cadence    String
+  cadence       String
   /// [{ key, label, due? }]: los cortes de monitoreo del plan
-  periods    Json
-  status     String                @default("VIGENTE") // VIGENTE | BORRADOR | CERRADO
-  owner      String? // ADP II: directivo/a del convenio
-  meta       Json? // fuentes, resolución, cronograma
-  createdAt  DateTime              @default(now())
-  updatedAt  DateTime              @updatedAt
-  indicators MonitoringIndicator[]
+  periods       Json
+  status        String                @default("VIGENTE") // VIGENTE | BORRADOR | CERRADO
+  owner         String? // ADP II: directivo/a del convenio
+  meta          Json? // fuentes, resolución, cronograma
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  indicators    MonitoringIndicator[]
   adpDeliveries AdpDelivery[]
   adpDocuments  AdpDocument[]
 
@@ -1562,30 +1563,34 @@ model AdpMedium {
   active      Boolean             @default(true)
   indicator   MonitoringIndicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
   files       AdpFile[]
+
   @@unique([indicatorId, year, position])
 }
+
 /// Entrega de un convenio ADP II en un año de gestión y un hito. Pasa del directivo a Planificación y puede volver con observaciones.
 model AdpDelivery {
-  id            String           @id @default(uuid()) @db.Uuid
-  planId        String           @db.Uuid
+  id            String         @id @default(uuid()) @db.Uuid
+  planId        String         @db.Uuid
   year          Int
   /// 6M (revisión a seis meses) | ANUAL
   hito          String
   /// BORRADOR | ENVIADA | DEVUELTA | REVISADA
-  status        String           @default("BORRADOR")
+  status        String         @default("BORRADOR")
   submittedAt   DateTime?
-  submittedById String?          @db.Uuid
+  submittedById String?        @db.Uuid
   /// Cuántas veces se envió. La entrega original queda registrada en los eventos.
-  sentCount     Int              @default(0)
+  sentCount     Int            @default(0)
   reviewedAt    DateTime?
-  reviewedById  String?          @db.Uuid
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  plan          MonitoringPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  reviewedById  String?        @db.Uuid
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  plan          MonitoringPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
   entries       AdpEntry[]
   events        AdpEvent[]
+
   @@unique([planId, year, hito])
 }
+
 /// Antecedentes de un indicador dentro de una entrega.
 model AdpEntry {
   id                String      @id @default(uuid()) @db.Uuid
@@ -1617,28 +1622,32 @@ model AdpEntry {
   updatedAt         DateTime    @updatedAt
   delivery          AdpDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
   files             AdpFile[]
+
   @@unique([deliveryId, indicatorId])
 }
+
 /// Archivo de un medio de verificación (o del informe del supuesto). Un solo archivo vigente por medio; los anteriores se conservan.
 model AdpFile {
-  id           String        @id @default(uuid()) @db.Uuid
-  entryId      String        @db.Uuid
+  id           String       @id @default(uuid()) @db.Uuid
+  entryId      String       @db.Uuid
   /// Medio al que corresponde; nulo cuando es el informe del supuesto.
-  mediumId     String?       @db.Uuid
+  mediumId     String?      @db.Uuid
   /// MEDIO | SUPUESTO
-  kind         String        @default("MEDIO")
+  kind         String       @default("MEDIO")
   /// «Nombre del medio de verificación cargado», escrito por quien informa.
   name         String
-  evidenceId   String        @db.Uuid
+  evidenceId   String       @db.Uuid
   version      Int
-  current      Boolean       @default(true)
-  uploadedById String        @db.Uuid
-  createdAt    DateTime      @default(now())
-  entry        AdpEntry      @relation(fields: [entryId], references: [id], onDelete: Cascade)
-  medium       AdpMedium?    @relation(fields: [mediumId], references: [id], onDelete: SetNull)
-  evidence     EvidenceFile  @relation(fields: [evidenceId], references: [id])
+  current      Boolean      @default(true)
+  uploadedById String       @db.Uuid
+  createdAt    DateTime     @default(now())
+  entry        AdpEntry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  medium       AdpMedium?   @relation(fields: [mediumId], references: [id], onDelete: SetNull)
+  evidence     EvidenceFile @relation(fields: [evidenceId], references: [id])
+
   @@index([entryId, mediumId, kind])
 }
+
 /// Historial de la entrega: guardados, envíos, observaciones, devoluciones y cierre de la revisión.
 model AdpEvent {
   id          String      @id @default(uuid()) @db.Uuid
@@ -1651,8 +1660,10 @@ model AdpEvent {
   kind        String
   note        String?
   delivery    AdpDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
   @@index([deliveryId, at])
 }
+
 /// Documento del convenio (por ahora, la resolución exenta que lo aprueba).
 model AdpDocument {
   id           String         @id @default(uuid()) @db.Uuid
@@ -1669,34 +1680,36 @@ model AdpDocument {
   createdAt    DateTime       @default(now())
   plan         MonitoringPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
   evidence     EvidenceFile   @relation(fields: [evidenceId], references: [id])
+
   @@index([planId, kind])
 }
 
 // ---------- Marcaje de asistencia (administración central) ----------
 /// Sede donde se puede marcar: punto central y radio de la geocerca.
 model AttendanceSite {
-  id            String             @id @default(uuid()) @db.Uuid
-  name          String
-  lat           Float
-  lng           Float
+  id              String             @id @default(uuid()) @db.Uuid
+  name            String
+  lat             Float
+  lng             Float
   /// Radio de la geocerca en metros.
-  radiusM       Int                @default(100)
+  radiusM         Int                @default(100)
   /// Cuánta imprecisión del GPS se suma al radio, como máximo (metros).
-  accuracyTolM  Int                @default(50)
+  accuracyTolM    Int                @default(50)
   /// Si el GPS informa más error que esto, el celular no marca (metros).
-  maxAccuracyM  Int                @default(150)
+  maxAccuracyM    Int                @default(150)
   /// Minutos mínimos entre la entrada y la salida.
-  minIntervalMin Int               @default(5)
+  minIntervalMin  Int                @default(5)
   /// Si la tableta de la sede acepta marcar con RUN y PIN. Lo decide Gestión de Personas.
-  kioskPinEnabled Boolean          @default(true)
+  kioskPinEnabled Boolean            @default(true)
   /// Si cada marca envía un comprobante por correo a la persona (con tope diario para no agotar la cuota de la casilla).
-  receiptEmail  Boolean            @default(true)
-  active        Boolean            @default(true)
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  devices       AttendanceDevice[]
-  marks         AttendanceMark[]
+  receiptEmail    Boolean            @default(true)
+  active          Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  devices         AttendanceDevice[]
+  marks           AttendanceMark[]
 }
+
 /// Tableta inscrita de la oficina. Se identifica con un código secreto (solo se guarda su huella).
 model AttendanceDevice {
   id         String           @id @default(uuid()) @db.Uuid
@@ -1709,6 +1722,7 @@ model AttendanceDevice {
   site       AttendanceSite   @relation(fields: [siteId], references: [id])
   marks      AttendanceMark[]
 }
+
 /// PIN de 6 dígitos para marcar en la tableta. Se guarda con hash; se crea con la sesión de la persona (identidad verificada).
 /// Celular de confianza para marcar con QR. La app guarda una clave aleatoria en el equipo; aquí solo su huella (SHA-256).
 /// Si la persona marca desde un celular distinto, la marca queda OBSERVADA para revisión de Gestión de Personas (no se bloquea).
@@ -1722,9 +1736,11 @@ model AttendancePhone {
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
   user       User      @relation("AttendancePhoneUser", fields: [userId], references: [id])
+
   @@unique([userId, keyHash])
   @@index([keyHash])
 }
+
 model AttendancePin {
   id          String    @id @default(uuid()) @db.Uuid
   userId      String    @unique @db.Uuid
@@ -1737,41 +1753,62 @@ model AttendancePin {
   updatedAt   DateTime  @updatedAt
   user        User      @relation("AttendancePinUser", fields: [userId], references: [id])
 }
+
 /// Marca de entrada o salida. No se edita ni se borra: lo que falte o esté mal se corrige por rectificación. El hash encadena las marcas de cada persona.
 model AttendanceMark {
-  id         String            @id @default(uuid()) @db.Uuid
-  userId     String            @db.Uuid
+  id           String                 @id @default(uuid()) @db.Uuid
+  userId       String                 @db.Uuid
   /// ENTRADA | SALIDA
-  kind       String
+  kind         String
   /// Hora del servidor.
-  at         DateTime          @default(now())
+  at           DateTime               @default(now())
   /// Día en hora de Santiago.
-  day        DateTime          @db.Date
+  day          DateTime               @db.Date
   /// TABLETA | QR | MANUAL
-  channel    String
-  deviceId   String?           @db.Uuid
-  siteId     String?           @db.Uuid
+  channel      String
+  deviceId     String?                @db.Uuid
+  siteId       String?                @db.Uuid
   /// Método de autenticación (claveunica:production, google:workspace, pin, dev-simulado) o quien registró una marca manual.
-  authMethod String
+  authMethod   String
   /// VALIDA | CONTINGENCIA | OBSERVADA
-  status     String            @default("VALIDA")
+  status       String                 @default("VALIDA")
   /// DENTRO | NA (la tableta es un punto fijo)
-  geo        String?
-  distanceM  Int?
-  accuracyM  Int?
+  geo          String?
+  distanceM    Int?
+  accuracyM    Int?
   /// Huella del equipo del celular (IP y navegador) para detectar un mismo equipo que marca por varias personas.
-  clientKey  String?
-  note       String?
-  prevHash   String?
-  hash       String
-  createdAt  DateTime          @default(now())
-  user       User              @relation("AttendanceMarkUser", fields: [userId], references: [id])
-  site       AttendanceSite?   @relation(fields: [siteId], references: [id])
-  device     AttendanceDevice? @relation(fields: [deviceId], references: [id])
+  clientKey    String?
+  /// Huella de la clave del celular con que se marcó (la misma que guarda «AttendancePhone»): permite agrupar marcas por celular sin guardar la clave.
+  phoneKeyHash String?
+  note         String?
+  prevHash     String?
+  hash         String
+  createdAt    DateTime               @default(now())
+  reviews      AttendanceMarkReview[]
+  user         User                   @relation("AttendanceMarkUser", fields: [userId], references: [id])
+  site         AttendanceSite?        @relation(fields: [siteId], references: [id])
+  device       AttendanceDevice?      @relation(fields: [deviceId], references: [id])
+
   @@unique([userId, day, kind])
   @@index([day])
   @@index([userId, at])
   @@index([clientKey, day])
+  @@index([phoneKeyHash, day])
+}
+
+/// Revisión de una marca observada por Gestión de Personas. La marca no se toca: la revisión queda al lado, con quién, cuándo y por qué.
+model AttendanceMarkReview {
+  id         String         @id @default(uuid()) @db.Uuid
+  markId     String         @db.Uuid
+  reviewerId String         @db.Uuid
+  /// CONFORME | OBJETADA
+  result     String
+  reason     String
+  createdAt  DateTime       @default(now())
+  mark       AttendanceMark @relation(fields: [markId], references: [id])
+  reviewer   User           @relation("AttendanceReviewer", fields: [reviewerId], references: [id])
+
+  @@index([markId])
 }
 
 // ---------- OIRS: solicitudes, sugerencias, reclamos y felicitaciones de la ciudadanía ----------

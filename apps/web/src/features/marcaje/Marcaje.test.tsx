@@ -279,6 +279,39 @@ describe('Administrar marcaje', () => {
     expect(writeText).toHaveBeenCalledWith(TOKEN);
     expect(body(calls.find((c) => c.url.endsWith('/devices') && c.method === 'POST')!)).toEqual({ siteId: 's1', name: 'Recepción' });
   });
+  it('Gestión de Personas revisa una marca observada con motivo y ve el código del celular', async () => {
+    const obs = { id: 'm1', kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'OBSERVADA', geo: 'DENTRO', distanceM: 10, accuracyM: 8, phone: '3F9A21', review: null };
+    const summary = { date: '2026-12-14', rows: [{ userId: 'u2', name: 'Funcionario Dos', run: '***678-5', entry: obs, exit: undefined, minutes: null, flags: ['Marca observada (celular registrado por otra persona)', 'Celular 3F9A21 también usado por Funcionaria Uno (entrada 08:12)', 'ALERTA: el celular 3F9A21 marcó por Funcionaria Uno a las 08:12 y por Funcionario Dos a las 08:30 (18 min de diferencia)'] }], withoutEntry: [], rejections: [], pinFailures: [], pinStats: { withPin: 0, initial: 0 }, totals: { people: 1, marks: 1, rejected: 0, pendingReview: 1 } };
+    const calls = mockApi({ '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary, 'POST /api/v1/marcaje/admin/marks/m1/review': () => ({ body: { id: 'r1' } }) });
+    renderApp(<MarcajeAdminPage />);
+    expect(await screen.findByText(/Hay 1 marca\(s\) observada\(s\) por revisar/)).toBeInTheDocument();
+    expect(screen.getByText('Celular 3F9A21')).toBeInTheDocument();
+    expect(screen.getByText(/Celular 3F9A21 también usado por Funcionaria Uno \(entrada 08:12\)/)).toBeInTheDocument();
+    expect(screen.getByText(/ALERTA: el celular 3F9A21/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar entrada' }));
+    const save = await screen.findByRole('button', { name: 'Guardar la revisión' });
+    expect(save).toBeDisabled(); // pide el motivo
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'Era el celular de su pareja' } });
+    fireEvent.change(screen.getByLabelText('Resultado'), { target: { value: 'OBJETADA' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(body(calls.find((c) => c.method === 'POST')!)).toEqual({ result: 'OBJETADA', reason: 'Era el celular de su pareja' });
+  });
+  it('el panel de celulares compartidos lista las personas y permite quitar el celular registrado', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const shared = [{ code: '3F9A21', marks: 3, lastAt: '2026-12-14T11:30:00Z', people: [{ userId: 'u1', name: 'Funcionaria Uno', active: true, marks: 2, lastAt: '2026-12-14T11:12:00Z', phoneId: 'p1' }, { userId: 'u2', name: 'Funcionario Dos', active: true, marks: 1, lastAt: '2026-12-14T11:30:00Z', phoneId: null }] }];
+    const calls = mockApi({
+      '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': { date: '2026-12-14', rows: [], withoutEntry: [], rejections: [], pinFailures: [], pinStats: { withPin: 0, initial: 0 }, totals: { people: 0, marks: 0, rejected: 0, pendingReview: 0 } },
+      '/api/v1/marcaje/admin/phones/shared': shared, 'POST /api/v1/marcaje/admin/phones/p1/remove': () => ({ body: [] }),
+    });
+    renderApp(<MarcajeAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Celulares compartidos' }));
+    expect(await screen.findByRole('heading', { name: /Celular 3F9A21 · 3 marca\(s\)/ })).toBeInTheDocument();
+    expect(screen.getByText('Funcionario Dos')).toBeInTheDocument();
+    expect(screen.getByText('No lo tiene registrado')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar el celular 3F9A21 de Funcionaria Uno' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/phones/p1/remove'))).toBe(true));
+  });
   it('Gestión de Personas activa o apaga el comprobante por correo de cada marca', async () => {
     const site = { id: 's1', name: 'Blanco 937, Valparaíso', lat: -33.0404, lng: -71.6257, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, kioskPinEnabled: true, receiptEmail: true, active: true };
     const calls = mockApi({

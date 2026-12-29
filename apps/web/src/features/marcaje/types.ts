@@ -7,9 +7,12 @@ export interface MyPhones { phones: Phone[]; max: number; currentRegistered: boo
 export interface KioskQr { url: string; image: string; rotateSeconds: number; serverNow: string; siteName: string; deviceName: string; pinEnabled: boolean }
 export interface Site { id: string; name: string; lat: number; lng: number; radiusM: number; accuracyTolM: number; maxAccuracyM: number; minIntervalMin: number; kioskPinEnabled: boolean; receiptEmail: boolean; active: boolean }
 export interface Device { id: string; name: string; site: string; siteId: string; active: boolean; lastSeenAt: string | null }
-export interface SummaryRow { userId: string; name: string; run: string; entry?: MarkView; exit?: MarkView; minutes: number | null; flags: string[] }
+/** Marca tal como la ve Gestión de Personas: con su celular y la revisión, si la tiene. */
+export interface AdminMark extends MarkView { id: string; phone: string | null; review: { by: string; at: string; result: string; reason: string } | null }
+export interface SharedPhone { code: string; marks: number; lastAt: string | null; people: { userId: string; name: string; active: boolean; marks: number; lastAt: string | null; phoneId: string | null }[] }
+export interface SummaryRow { userId: string; name: string; run: string; entry?: AdminMark; exit?: AdminMark; minutes: number | null; flags: string[] }
 export interface Rejection { at: string; time: string; name: string; code: string; distanceM: number | null; accuracyM: number | null }
-export interface Summary { date: string; rows: SummaryRow[]; withoutEntry: { userId: string; name: string }[]; rejections: Rejection[]; totals: { people: number; marks: number; rejected: number }; pinFailures: { userId: string; name: string; count: number }[]; pinStats: { withPin: number; initial: number } }
+export interface Summary { date: string; rows: SummaryRow[]; withoutEntry: { userId: string; name: string }[]; rejections: Rejection[]; totals: { people: number; marks: number; rejected: number; pendingReview: number }; pinFailures: { userId: string; name: string; count: number }[]; pinStats: { withPin: number; initial: number } }
 export const KIND_LABEL: Record<string, string> = { ENTRADA: 'Entrada', SALIDA: 'Salida' };
 export const CHANNEL_LABEL: Record<string, string> = { TABLETA: 'Tableta', QR: 'Celular (QR)', MANUAL: 'Contingencia' };
 export const fmtDay = (iso: string) => iso.slice(0, 10).split('-').reverse().join('-');

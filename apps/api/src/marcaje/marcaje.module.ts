@@ -20,6 +20,7 @@ import { loadEnv } from '../config/env';
 import { maskRun } from '../documents/signature-common';
 import { NotifyService } from '../notifications/notify.service';
 import { receiptNotice } from './marcaje.receipt';
+import { phoneCode } from './marcaje.rules';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseCsv } from '../users/csv';
 import {
@@ -46,10 +47,13 @@ const siteBody = z.object({ receiptEmail: z.boolean().optional(),
   name: z.string().trim().min(3).max(120), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radiusM: z.number().int().min(20).max(1000), accuracyTolM: z.number().int().min(0).max(200),
   maxAccuracyM: z.number().int().min(20).max(1000), minIntervalMin: z.number().int().min(0).max(240), active: z.boolean(), kioskPinEnabled: z.boolean().optional(),
 });
+const reviewBody = z.object({ result: z.enum(['CONFORME', 'OBJETADA']), reason: z.string().trim().min(5, 'Explique el motivo (mínimo 5 caracteres)').max(500) });
 const deviceBody = z.object({ siteId: z.string().uuid(), name: z.string().trim().min(3).max(80) });
 const manualBody = z.object({ userId: z.string().uuid(), kind: kindEnum, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^\d{2}:\d{2}$/), reason: z.string().trim().min(10, 'Explique el motivo (mínimo 10 caracteres)').max(500) });
-export const EXPORT_COLUMNS = ['run', 'nombre', 'fecha', 'entrada', 'salida', 'minutos', 'estado', 'via_entrada', 'via_salida'] as const;
-const EXPORT_LABEL: Record<(typeof EXPORT_COLUMNS)[number], string> = { run: 'RUN', nombre: 'Nombre', fecha: 'Fecha', entrada: 'Entrada', salida: 'Salida', minutos: 'Minutos', estado: 'Estado', via_entrada: 'Vía de entrada', via_salida: 'Vía de salida' };
+export const EXPORT_COLUMNS = ['run', 'nombre', 'fecha', 'entrada', 'salida', 'minutos', 'estado', 'via_entrada', 'via_salida', 'celular_entrada', 'celular_salida'] as const;
+/** Minutos de diferencia dentro de los cuales un mismo celular marcando por dos personas es una alerta. */
+const SHARED_PHONE_ALERT_MIN = 10;
+const EXPORT_LABEL: Record<(typeof EXPORT_COLUMNS)[number], string> = { run: 'RUN', nombre: 'Nombre', fecha: 'Fecha', entrada: 'Entrada', salida: 'Salida', minutos: 'Minutos', estado: 'Estado', via_entrada: 'Vía de entrada', via_salida: 'Vía de salida', celular_entrada: 'Celular de entrada', celular_salida: 'Celular de salida' };
 
 interface Ctx { ip?: string; userAgent?: string }
 
@@ -62,7 +66,7 @@ export class MarcajeService {
 
   // ---------- Registro de una marca ----------
   /** Aplica la secuencia del día, encadena la huella y guarda. Nada se edita después. */
-  private async register(p: { userId: string; kind: Kind; channel: 'TABLETA' | 'QR' | 'MANUAL'; deviceId?: string; siteId?: string; authMethod: string; status?: string; geo?: string; distanceM?: number | null; accuracyM?: number | null; clientKey?: string; note?: string; at?: Date; minIntervalMin: number }) {
+  private async register(p: { userId: string; kind: Kind; channel: 'TABLETA' | 'QR' | 'MANUAL'; deviceId?: string; siteId?: string; authMethod: string; status?: string; geo?: string; distanceM?: number | null; accuracyM?: number | null; clientKey?: string; phoneKeyHash?: string | null; note?: string; at?: Date; minIntervalMin: number }) {
     const at = p.at ?? new Date();
     const day = santiagoDay(at);
     const marks = await this.prisma.attendanceMark.findMany({ where: { userId: p.userId, day: dateOnly(day) }, select: { kind: true, at: true } });
@@ -73,7 +77,7 @@ export class MarcajeService {
     const hash = markHash({ prevHash: last?.hash ?? null, userId: p.userId, kind: p.kind, at, channel: p.channel, deviceId: p.deviceId ?? null, siteId: p.siteId ?? null, authMethod: p.authMethod, status });
     try {
       const created = await this.prisma.attendanceMark.create({
-        data: { userId: p.userId, kind: p.kind, at, day: dateOnly(day), channel: p.channel, deviceId: p.deviceId, siteId: p.siteId, authMethod: p.authMethod, status, geo: p.geo, distanceM: p.distanceM ?? null, accuracyM: p.accuracyM ?? null, clientKey: p.clientKey, note: p.note, prevHash: last?.hash ?? null, hash },
+        data: { userId: p.userId, kind: p.kind, at, day: dateOnly(day), channel: p.channel, deviceId: p.deviceId, siteId: p.siteId, authMethod: p.authMethod, status, geo: p.geo, distanceM: p.distanceM ?? null, accuracyM: p.accuracyM ?? null, clientKey: p.clientKey, phoneKeyHash: p.phoneKeyHash ?? null, note: p.note, prevHash: last?.hash ?? null, hash },
       });
       void this.sendReceipt(created).catch((e) => new Logger('Marcaje').warn(`comprobante: ${(e as Error).message}`)); // el comprobante nunca frena ni hace fallar la marca
       return created;
@@ -182,7 +186,7 @@ export class MarcajeService {
     const phone = phoneDecision({ hasKey: !!keyHash, mineActive: mine.length, matchesMine: !!keyHash && mine.some((x) => x.keyHash === keyHash), usedByOthers });
     const m = await this.register({
       userId: u.id, kind, channel: 'QR', deviceId: device.id, siteId: device.siteId, authMethod: this.authLabel(u), geo: 'DENTRO', distanceM: geo.distanceM, accuracyM: geo.accuracyM,
-      clientKey: clientKey(ctx.ip, ctx.userAgent), minIntervalMin: device.site.minIntervalMin, ...(phone.observed ? { status: 'OBSERVADA', note: `Observada: ${phone.observed}` } : {}),
+      clientKey: clientKey(ctx.ip, ctx.userAgent), phoneKeyHash: keyHash, minIntervalMin: device.site.minIntervalMin, ...(phone.observed ? { status: 'OBSERVADA', note: `Observada: ${phone.observed}` } : {}),
     });
     // El primer celular con que marca la persona queda registrado como su celular (se puede renombrar o quitar en «Marcar asistencia»).
     let registered = false;
@@ -420,21 +424,53 @@ export class MarcajeService {
   async summary(rawDate?: string) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate ?? '') ? rawDate! : santiagoDay(new Date());
     const marks = await this.prisma.attendanceMark.findMany({ where: { day: dateOnly(date) }, include: { user: { select: { fullName: true, run: true } } }, orderBy: { at: 'asc' } });
+    // Último recurso débil: misma red y navegador. Solo se usa para marcas sin clave de celular.
     const shared = new Set<string>();
     const byKey = new Map<string, Set<string>>();
     for (const m of marks) if (m.clientKey) { const s = byKey.get(m.clientKey) ?? new Set<string>(); s.add(m.userId); byKey.set(m.clientKey, s); }
     for (const [k, s] of byKey) if (s.size > 1) shared.add(k);
-    const rows = new Map<string, { userId: string; name: string; run: string; entry?: ReturnType<MarcajeService['markView']>; exit?: ReturnType<MarcajeService['markView']>; minutes: number | null; flags: string[] }>();
+    // Celulares: con quién se comparte cada uno y qué revisiones tienen las marcas observadas (esto solo lo ve Gestión de Personas).
+    const hashes = [...new Set(marks.map((m) => m.phoneKeyHash).filter((h): h is string => !!h))];
+    const registered = hashes.length ? await this.prisma.attendancePhone.findMany({ where: { keyHash: { in: hashes }, active: true }, select: { keyHash: true, userId: true, user: { select: { fullName: true } } } }) : [];
+    const reviewRows = marks.length ? await this.prisma.attendanceMarkReview.findMany({ where: { markId: { in: marks.map((m) => m.id) } }, include: { reviewer: { select: { fullName: true } } }, orderBy: { createdAt: 'desc' } }) : [];
+    const lastReview = new Map<string, (typeof reviewRows)[number]>();
+    for (const rv of reviewRows) if (!lastReview.has(rv.markId)) lastReview.set(rv.markId, rv);
+    const what = (k: string) => (k === 'ENTRADA' ? 'entrada' : 'salida');
+    const sharing = (m: (typeof marks)[number]) => {
+      if (!m.phoneKeyHash) return { text: null as string | null, alert: null as string | null };
+      const code = phoneCode(m.phoneKeyHash);
+      const others = new Map<string, string>();
+      let alert: string | null = null;
+      for (const o of marks) {
+        if (o.phoneKeyHash !== m.phoneKeyHash || o.userId === m.userId) continue;
+        others.set(o.userId, `${o.user.fullName} (${what(o.kind)} ${santiagoTime(o.at)})`);
+        const min = Math.round(Math.abs(o.at.getTime() - m.at.getTime()) / 60_000);
+        if (min <= SHARED_PHONE_ALERT_MIN && !alert) alert = `ALERTA: el celular ${code} marcó por ${o.user.fullName} a las ${santiagoTime(o.at)} y por ${m.user.fullName} a las ${santiagoTime(m.at)} (${min} min de diferencia)`;
+      }
+      for (const r of registered) if (r.keyHash === m.phoneKeyHash && r.userId !== m.userId && !others.has(r.userId)) others.set(r.userId, `${r.user.fullName} (lo tiene registrado)`);
+      return { text: others.size ? `Celular ${code} también usado por ${[...others.values()].join(', ')}` : null, alert };
+    };
+    type AdminMarkView = ReturnType<MarcajeService['markView']> & { id: string; phone: string | null; review: { by: string; at: string; result: string; reason: string } | null };
+    const adminView = (m: (typeof marks)[number]): AdminMarkView => {
+      const rv = lastReview.get(m.id);
+      return { ...this.markView(m), id: m.id, phone: m.phoneKeyHash ? phoneCode(m.phoneKeyHash) : null, review: rv ? { by: rv.reviewer.fullName, at: rv.createdAt.toISOString(), result: rv.result, reason: rv.reason } : null };
+    };
+    const rows = new Map<string, { userId: string; name: string; run: string; entry?: AdminMarkView; exit?: AdminMarkView; minutes: number | null; flags: string[] }>();
     for (const m of marks) {
       const r = rows.get(m.userId) ?? { userId: m.userId, name: m.user.fullName, run: maskRun(m.user.run), minutes: null, flags: [] };
-      if (m.kind === 'ENTRADA') r.entry = this.markView(m); else r.exit = this.markView(m);
+      if (m.kind === 'ENTRADA') r.entry = adminView(m); else r.exit = adminView(m);
+      const rv = lastReview.get(m.id);
       if (m.status === 'CONTINGENCIA') r.flags.push('Marca de contingencia');
       if (m.authMethod === 'pin-inicial') r.flags.push('PIN inicial sin cambiar');
-      if (m.status === 'OBSERVADA') r.flags.push(m.note ? `Marca observada (${m.note.replace(/^Observada: /, '')})` : 'Marca observada');
-      if (m.clientKey && shared.has(m.clientKey)) r.flags.push('Mismo celular que otra persona');
+      if (m.status === 'OBSERVADA') r.flags.push(rv ? `Observada, revisada por ${rv.reviewer.fullName}: ${rv.result === 'CONFORME' ? 'conforme' : 'objetada'} (${rv.reason})` : m.note ? `Marca observada (${m.note.replace(/^Observada: /, '')})` : 'Marca observada');
+      const sh = sharing(m);
+      if (sh.text) r.flags.push(sh.text);
+      if (sh.alert) r.flags.push(sh.alert);
+      if (!m.phoneKeyHash && m.clientKey && shared.has(m.clientKey)) r.flags.push('Posible: misma red y navegador que otra persona');
       rows.set(m.userId, r);
     }
     for (const r of rows.values()) { r.flags = [...new Set(r.flags)]; if (r.entry && r.exit) r.minutes = Math.round((Date.parse(r.exit.at) - Date.parse(r.entry.at)) / 60_000); }
+    const pendingReview = marks.filter((m) => m.status === 'OBSERVADA' && !lastReview.has(m.id)).length;
     const since = new Date(Date.now() - 30 * 86_400_000);
     const known = await this.prisma.user.findMany({ where: { active: true, OR: [{ attendancePin: { isNot: null } }, { attendanceMarks: { some: { at: { gte: since } } } }] }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } });
     // Intentos rechazados del día (fuera del área, ubicación imprecisa, QR vencido...): permiten ver que la geocerca funciona.
@@ -454,7 +490,43 @@ export class MarcajeService {
     const pinFailures = failUsers.map((x) => ({ userId: x.id, name: x.fullName, count: failCount.get(x.id) ?? 0 })).sort((a, b) => b.count - a.count);
     const [withPin, initialPins] = await Promise.all([this.prisma.attendancePin.count(), this.prisma.attendancePin.count({ where: { initial: true } })]);
     const rowsOut = [...rows.values()].map((r) => (failCount.get(r.userId) ? { ...r, flags: [...r.flags, `${failCount.get(r.userId)} intento(s) fallido(s) de PIN`] } : r));
-    return { date, rows: rowsOut, pinFailures, pinStats: { withPin, initial: initialPins }, withoutEntry: known.filter((k) => !rows.get(k.id)?.entry).map((k) => ({ userId: k.id, name: k.fullName })), rejections, totals: { people: rows.size, marks: marks.length, rejected: rejections.length } };
+    return { date, rows: rowsOut, pinFailures, pinStats: { withPin, initial: initialPins }, withoutEntry: known.filter((k) => !rows.get(k.id)?.entry).map((k) => ({ userId: k.id, name: k.fullName })), rejections, totals: { people: rows.size, marks: marks.length, rejected: rejections.length, pendingReview } };
+  }
+  /** Revisión de una marca observada por Gestión de Personas. La marca no se modifica: la revisión queda al lado, con quién, cuándo y por qué. */
+  async reviewMark(u: AuthUser, id: string, raw: unknown) {
+    const b = parse(reviewBody, raw);
+    const m = await this.prisma.attendanceMark.findUnique({ where: { id }, select: { id: true, status: true, userId: true } });
+    if (!m) throw new NotFoundException();
+    if (m.status !== 'OBSERVADA') throw fail(409, 'NO_OBSERVADA', 'Solo se revisan las marcas observadas.');
+    const r = await this.prisma.attendanceMarkReview.create({ data: { markId: id, reviewerId: u.id, result: b.result, reason: b.reason } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.review', entity: 'AttendanceMark', entityId: id, diff: { result: b.result, userId: m.userId } });
+    return { id: r.id };
+  }
+  /** Celulares que usan o tienen registrados varias personas (últimos 30 días), con sus nombres y cuántas marcas hizo cada una. */
+  async sharedPhones() {
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const [used, regs] = await Promise.all([
+      this.prisma.attendanceMark.groupBy({ by: ['phoneKeyHash', 'userId'], where: { phoneKeyHash: { not: null }, at: { gte: since } }, _count: { _all: true }, _max: { at: true } }),
+      this.prisma.attendancePhone.findMany({ where: { active: true }, select: { id: true, keyHash: true, userId: true, name: true, lastUsedAt: true } }),
+    ]);
+    type Person = { userId: string; marks: number; lastAt: Date | null; phoneId: string | null };
+    const groups = new Map<string, Map<string, Person>>();
+    const person = (hash: string, userId: string) => {
+      const g = groups.get(hash) ?? new Map<string, Person>();
+      const p = g.get(userId) ?? { userId, marks: 0, lastAt: null, phoneId: null };
+      g.set(userId, p); groups.set(hash, g);
+      return p;
+    };
+    const later = (a: Date | null, b: Date | null) => (!a ? b : !b ? a : a > b ? a : b);
+    for (const x of used) { const p = person(x.phoneKeyHash!, x.userId); p.marks = x._count._all; p.lastAt = later(p.lastAt, x._max.at); }
+    for (const r of regs) { const p = person(r.keyHash, r.userId); p.phoneId = r.id; p.lastAt = later(p.lastAt, r.lastUsedAt); }
+    const shared = [...groups].filter(([, g]) => g.size > 1);
+    const ids = [...new Set(shared.flatMap(([, g]) => [...g.keys()]))];
+    const names = new Map((await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, active: true } })).map((x) => [x.id, x]));
+    return shared.map(([hash, g]) => {
+      const people = [...g.values()].map((p) => ({ userId: p.userId, name: names.get(p.userId)?.fullName ?? 'Sin nombre', active: names.get(p.userId)?.active ?? false, marks: p.marks, lastAt: p.lastAt?.toISOString() ?? null, phoneId: p.phoneId })).sort((a, b) => b.marks - a.marks);
+      return { code: phoneCode(hash), people, marks: people.reduce((n, p) => n + p.marks, 0), lastAt: people.map((p) => p.lastAt).filter((x): x is string => !!x).sort().pop() ?? null };
+    }).sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? ''));
   }
   async exportCsv(u: AuthUser, q: { from?: string; to?: string; columns?: string }) {
     const re = /^\d{4}-\d{2}-\d{2}$/;
@@ -478,6 +550,7 @@ export class MarcajeService {
         case 'entrada': return r.entry ? santiagoTime(r.entry.at) : ''; case 'salida': return r.exit ? santiagoTime(r.exit.at) : '';
         case 'minutos': return r.entry && r.exit ? Math.round((r.exit.at.getTime() - r.entry.at.getTime()) / 60_000) : '';
         case 'estado': return estado(r); case 'via_entrada': return r.entry?.channel ?? ''; case 'via_salida': return r.exit?.channel ?? '';
+        case 'celular_entrada': return r.entry?.phoneKeyHash ? phoneCode(r.entry.phoneKeyHash) : ''; case 'celular_salida': return r.exit?.phoneKeyHash ? phoneCode(r.exit.phoneKeyHash) : '';
       }
     };
     const lines = [cols.map((c) => csvCell(EXPORT_LABEL[c])).join(';'), ...[...rows.values()].map((r) => cols.map((c) => csvCell(value(r, c))).join(';'))];
@@ -549,6 +622,8 @@ export class MarcajeAdminController {
   @Post('devices/:id/rotate') @HttpCode(200) rotate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.rotateDevice(u, id); }
   @Post('devices/:id/delete') @HttpCode(200) deleteDevice(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.deleteDevice(u, id); }
   @Post('devices/:id/active') @HttpCode(200) active(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.setDeviceActive(u, id, b); }
+  @Get('phones/shared') sharedPhones() { return this.svc.sharedPhones(); }
+  @Post('marks/:id/review') @HttpCode(200) reviewMark(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.reviewMark(u, id, b); }
   @Get('users/:id/phones') userPhones(@Param('id', ParseUUIDPipe) id: string) { return this.svc.userPhones(id); }
   @Post('phones/:id/remove') @HttpCode(200) removePhone(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.removePhone(u, id); }
   @Get('pins/template') async pinTemplate(@CurrentUser() u: AuthUser, @Res() res: Response) {
