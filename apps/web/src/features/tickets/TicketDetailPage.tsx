@@ -17,6 +17,7 @@ interface Detail {
   data: Record<string, unknown> | null; fields: FieldDef[];
   abilities: { comment: boolean; internal: boolean; reply: boolean; take: boolean; assign: boolean; status: boolean; resolve: boolean; close: boolean; merge: boolean; transfer: boolean; priority: boolean; cancel: boolean; confirm: boolean; reopen: boolean };
   entries: Entry[]; agents: { id: string; name: string }[];
+  updatedAt?: string; resolvedAt?: string | null; similar?: { id: string; code: string; title: string; status: string; createdAt: string; reason: string }[];
 }
 interface Queue { id: string; name: string; categories: { id: string; name: string }[] }
 
@@ -122,6 +123,18 @@ function RequesterPanel({ d, onError }: { d: Detail; onError: (m: string) => voi
   );
 }
 
+/** "hace 3 d\u00edas" a partir de una fecha ISO. */
+function ago(iso: string): string {
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (min < 1) return 'justo ahora';
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `hace ${h} h`;
+  const days = Math.round(h / 24);
+  if (days < 60) return `hace ${days} `;
+  const months = Math.round(days / 30);
+  return months < 24 ? `hace ${months} meses` : `hace ${Math.round(months / 12)} a\u00f1os`;
+}
 const shown = (v: unknown) => {
   const s = v as { name?: string; rbd?: string } | null;
   return s && typeof s === 'object' && s.name ? `${s.name}${s.rbd ? ` (RBD ${s.rbd})` : ''}` : String(v ?? '');
@@ -132,6 +145,8 @@ export function TicketDetailPage() {
   const qc = useQueryClient();
   const [error, setError] = useState('');
   const q = useQuery({ queryKey: ['tickets', 'detail', id], queryFn: () => api<Detail>(`/tickets/${id}`), retry: false });
+  const [tab, setTab] = useState<'all' | 'comments' | 'history' | 'internal'>('all');
+  const take = useAct(id, setError);
   const [body, setBody] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const send = useMutation({
@@ -142,6 +157,7 @@ export function TicketDetailPage() {
   const d = q.data;
   if (q.isError) return <Alert tone="warning">No se encontró la solicitud, o no tienes acceso a ella.</Alert>;
   if (!d) return <p role="status">Cargando…</p>;
+  const tabs = [{ key: 'all' as const, label: 'Todo', count: d.entries.length }, { key: 'comments' as const, label: 'Comentarios', count: d.entries.filter((e) => e.kind === 'PUBLIC').length }, { key: 'history' as const, label: 'Historial', count: d.entries.filter((e) => e.kind === 'EVENT').length }, ...(d.isAgent ? [{ key: 'internal' as const, label: 'Notas internas', count: d.entries.filter((e) => e.kind === 'INTERNAL').length }] : [])];
   const answered = d.fields.filter((f) => d.data?.[f.key] !== undefined);
   return (
     <>
@@ -149,32 +165,9 @@ export function TicketDetailPage() {
       <PageTitle>{d.code} · {d.title}</PageTitle>
       {d.mergedInto && <Alert tone="info" title="Solicitud duplicada">Esta solicitud se unió a {d.mergedInto.id ? <Link className="underline" to={`/mesa-ayuda/${d.mergedInto.id}`}>{d.mergedInto.code}</Link> : d.mergedInto.code}, que trata el mismo tema.</Alert>}
       {(d.mergedFrom ?? []).length > 0 && <Alert tone="info" title="Duplicadas fusionadas aquí">{(d.mergedFrom ?? []).map((m, i) => <span key={m.id}>{i > 0 && ', '}<Link className="underline" to={`/mesa-ayuda/${m.id}`}>{m.code}</Link></span>)}</Alert>}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="min-w-0 space-y-4">
       <Card>
-        <dl className="grid gap-2 text-sm md:grid-cols-3">
-          <div><dt className="font-semibold">Estado</dt><dd>{STATUS_LABEL[d.status] ?? d.status}{d.autoClosed && ' (cerrada automáticamente)'}</dd></div>
-          <div><dt className="font-semibold">Prioridad</dt><dd>{PRIORITY_LABEL[d.priority] ?? d.priority}</dd></div>
-          <div><dt className="font-semibold">Área y categoría</dt><dd>{d.queue} · {d.category}</dd></div>
-          <div><dt className="font-semibold">Solicita</dt><dd>{d.requester}{d.requesterInfo?.position ? ` · ${d.requesterInfo.position}` : ''}</dd></div>
-          {d.school && (
-            <div className="md:col-span-3">
-              <dt className="font-semibold">Establecimiento</dt>
-              <dd>
-                {d.school.name} (RBD {d.school.rbd})
-                {d.requesterInfo?.contact ? ` · contacto: ${d.requesterInfo.contact.roleLabel}${d.requesterInfo.contact.phone ? `, tel. ${d.requesterInfo.contact.phone}` : ''}` : ''}
-                {d.school.techProfile && Object.keys(d.school.techProfile).length > 0 && (
-                  <details className="mt-1"><summary className="cursor-pointer text-[var(--color-link)]">Ficha informática del establecimiento</summary>
-                    <ul className="mt-1 list-disc pl-5">{Object.entries(d.school.techProfile).map(([k, v]) => <li key={k}><strong>{TECH_LABEL[k] ?? k}:</strong> {String(v)}</li>)}</ul>
-                  </details>
-                )}
-              </dd>
-            </div>
-          )}
-          <div><dt className="font-semibold">Atiende</dt><dd>{d.assignee ?? 'Sin asignar'}</dd></div>
-          <div><dt className="font-semibold">Plazo</dt><dd><SlaChip state={d.slaState} /></dd></div>
-          {d.firstResponseDueAt && <div><dt className="font-semibold">Primera respuesta {d.firstResponseAt ? 'dada el' : 'antes del'}</dt><dd>{fmtDate(d.firstResponseAt ?? d.firstResponseDueAt)}{d.firstResponseOverdue && <strong className="ml-1 text-[var(--color-danger)]">Vencida</strong>}</dd></div>}
-          <div><dt className="font-semibold">Solución antes del</dt><dd>{fmtDate(d.slaDueAt)}{d.overdue && <strong className="ml-1 text-[var(--color-danger)]">Vencido</strong>}</dd></div>
-          {d.source && d.source !== 'PLATAFORMA' && <div><dt className="font-semibold">Origen</dt><dd>{d.source}</dd></div>}
-        </dl>
         {d.paused && <p className="mt-2 text-sm text-[var(--color-muted)]">El plazo está en pausa mientras se espera la respuesta de quien solicita.</p>}
         {answered.length > 0 ? (
           <dl className="mt-3 grid gap-2 border-t border-[var(--color-border)] pt-3 text-sm md:grid-cols-2" aria-label="Datos de la solicitud">
@@ -187,8 +180,11 @@ export function TicketDetailPage() {
       {d.isAgent && <AgentPanel d={d} onError={setError} />}
       <RequesterPanel d={d} onError={setError} />
       <Card title="Conversación">
+        <div role="tablist" aria-label="Actividad" className="mb-3 flex flex-wrap gap-1 print:hidden">
+          {tabs.map((t) => <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)} className={`rounded px-3 py-1 text-sm ${tab === t.key ? 'bg-[var(--color-primary)] text-white' : 'border border-[var(--color-border)]'}`}>{t.label} ({t.count})</button>)}
+        </div>
         <ol className="space-y-3">
-          {d.entries.map((e) => (
+          {d.entries.filter((e) => tab === 'all' || (tab === 'comments' && e.kind === 'PUBLIC') || (tab === 'history' && e.kind === 'EVENT') || (tab === 'internal' && e.kind === 'INTERNAL')).map((e) => (
             <li key={e.id} className={e.kind === 'EVENT' ? 'text-sm text-[var(--color-muted)]' : e.kind === 'INTERNAL' ? 'rounded bg-[var(--color-warning-bg)] p-2' : 'rounded border border-[var(--color-border)] p-2'}>
               <span className="text-sm font-semibold">{e.author}</span> <span className="text-sm text-[var(--color-muted)]">{fmtDate(e.at)}{e.kind === 'INTERNAL' ? ' · nota interna' : ''}</span>
               <p className="whitespace-pre-line [overflow-wrap:anywhere]">{e.body}</p>
@@ -206,6 +202,48 @@ export function TicketDetailPage() {
           </form>
         )}
       </Card>
+      </div>
+      <aside aria-label="Detalles de la solicitud" className="space-y-4">
+        <Card title="Detalles">
+        <dl className="grid gap-3 text-sm">
+          <div><dt className="font-semibold">Estado</dt><dd>{STATUS_LABEL[d.status] ?? d.status}{d.autoClosed && ' (cerrada automáticamente)'}</dd></div>
+          <div><dt className="font-semibold">Prioridad</dt><dd>{PRIORITY_LABEL[d.priority] ?? d.priority}</dd></div>
+          <div><dt className="font-semibold">Área y categoría</dt><dd>{d.queue} · {d.category}</dd></div>
+          <div><dt className="font-semibold">Solicita</dt><dd>{d.requester}{d.requesterInfo?.position ? ` · ${d.requesterInfo.position}` : ''}</dd></div>
+          {d.school && (
+            <div>
+              <dt className="font-semibold">Establecimiento</dt>
+              <dd>
+                {d.school.name} (RBD {d.school.rbd})
+                {d.requesterInfo?.contact ? ` · contacto: ${d.requesterInfo.contact.roleLabel}${d.requesterInfo.contact.phone ? `, tel. ${d.requesterInfo.contact.phone}` : ''}` : ''}
+                {d.school.techProfile && Object.keys(d.school.techProfile).length > 0 && (
+                  <details className="mt-1"><summary className="cursor-pointer text-[var(--color-link)]">Ficha informática del establecimiento</summary>
+                    <ul className="mt-1 list-disc pl-5">{Object.entries(d.school.techProfile).map(([k, v]) => <li key={k}><strong>{TECH_LABEL[k] ?? k}:</strong> {String(v)}</li>)}</ul>
+                  </details>
+                )}
+              </dd>
+            </div>
+          )}
+          <div><dt className="font-semibold">Atiende</dt><dd>{d.assignee ?? 'Sin asignar'}{d.abilities.take && <Button type="button" variant="secondary" className="ml-2" disabled={take.isPending} onClick={() => take.mutate({ action: 'take' })}>Asignarme a mí</Button>}</dd></div>
+          <div><dt className="font-semibold">Plazo</dt><dd><SlaChip state={d.slaState} /></dd></div>
+          {d.firstResponseDueAt && <div><dt className="font-semibold">Primera respuesta {d.firstResponseAt ? 'dada el' : 'antes del'}</dt><dd>{fmtDate(d.firstResponseAt ?? d.firstResponseDueAt)}{d.firstResponseOverdue && <strong className="ml-1 text-[var(--color-danger)]">Vencida</strong>}</dd></div>}
+          <div><dt className="font-semibold">Solución antes del</dt><dd>{fmtDate(d.slaDueAt)}{d.overdue && <strong className="ml-1 text-[var(--color-danger)]">Vencido</strong>}</dd></div>
+          <div><dt className="font-semibold">Creada</dt><dd>{fmtDate(d.createdAt)} <span className="text-[var(--color-muted)]">({ago(d.createdAt)})</span></dd></div>
+          {d.updatedAt && <div><dt className="font-semibold">Actualizada</dt><dd>{ago(d.updatedAt)}</dd></div>}
+          {d.resolvedAt && <div><dt className="font-semibold">Resuelta</dt><dd>{fmtDate(d.resolvedAt)} <span className="text-[var(--color-muted)]">({ago(d.resolvedAt)})</span></dd></div>}
+          {d.source && d.source !== 'PLATAFORMA' && <div><dt className="font-semibold">Origen</dt><dd>{d.source}</dd></div>}
+        </dl>
+        <p className="mt-3 print:hidden"><Button type="button" variant="secondary" onClick={() => window.print()}>Imprimir</Button></p>
+        </Card>
+        {(d.similar ?? []).length > 0 && (
+          <Card title="Solicitudes similares">
+            <ul className="space-y-2 text-sm">
+              {d.similar!.map((s) => <li key={s.id}><Link className="underline" to={/mesa-ayuda/+s.id}>{s.code}</Link> &middot; {s.title}<br /><span className="text-[var(--color-muted)]">{s.reason} &middot; {STATUS_LABEL[s.status] ?? s.status} &middot; {ago(s.createdAt)}</span></li>)}
+            </ul>
+          </Card>
+        )}
+      </aside>
+      </div>
     </>
   );
 }

@@ -47,11 +47,11 @@ const STATUS: Record<string, string> = {
   '2': 'EN_CURSO', open: 'EN_CURSO', abierto: 'EN_CURSO', abierta: 'EN_CURSO',
   '3': 'EN_ESPERA', pending: 'EN_ESPERA', pendiente: 'EN_ESPERA',
   '4': 'RESUELTO', resolved: 'RESUELTO', resuelto: 'RESUELTO', resuelta: 'RESUELTO',
-  '5': 'CERRADO', closed: 'CERRADO', cerrado: 'CERRADO', cerrada: 'CERRADO',
+  '5': 'CERRADO', finalizada: 'CERRADO', finalizado: 'CERRADO', closed: 'CERRADO', cerrado: 'CERRADO', cerrada: 'CERRADO',
   '6': 'EN_ESPERA', '7': 'EN_ESPERA', 'waiting on customer': 'EN_ESPERA', 'waiting on third party': 'EN_ESPERA',
   'esperando al cliente': 'EN_ESPERA', 'esperando respuesta del cliente': 'EN_ESPERA', 'esperando a un tercero': 'EN_ESPERA', 'en espera': 'EN_ESPERA',
 };
-const PRIORITY: Record<string, string> = { '1': 'BAJA', low: 'BAJA', baja: 'BAJA', '2': 'MEDIA', medium: 'MEDIA', media: 'MEDIA', '3': 'ALTA', high: 'ALTA', alta: 'ALTA', '4': 'URGENTE', urgent: 'URGENTE', urgente: 'URGENTE' };
+const PRIORITY: Record<string, string> = { '1': 'BAJA', low: 'BAJA', lowest: 'BAJA', baja: 'BAJA', '2': 'MEDIA', medium: 'MEDIA', media: 'MEDIA', '3': 'ALTA', high: 'ALTA', highest: 'URGENTE', alta: 'ALTA', '4': 'URGENTE', urgent: 'URGENTE', urgente: 'URGENTE' };
 const lookup = (custom: Record<string, string>, base: Record<string, string>, raw: string) => {
   const k = norm(raw);
   const c = Object.entries(custom).find(([key]) => norm(key) === k);
@@ -76,9 +76,18 @@ export type ImportReport = {
   unmatchedAgents: Record<string, number>; unmappedTypes: Record<string, number>; problems: Problem[];
 };
 
+/** Origen del archivo. Freshdesk (por defecto) conserva el c\u00f3digo FD-<id>; Jira recibe c\u00f3digos correlativos MA-AAAA-NNNN. */
+export type ImportOrigin = { source: string; userSource: string; runPrefix: string; label: string; codes: 'original' | 'correlative'; fallbackCategory: string; auditAction: string };
+export const FRESHDESK_ORIGIN: ImportOrigin = { source: 'FRESHDESK', userSource: 'freshdesk', runPrefix: 'FD-', label: 'Freshdesk', codes: 'original', fallbackCategory: 'Importado de Freshdesk', auditAction: 'tickets.import.freshdesk' };
+export const JIRA_ORIGIN: ImportOrigin = { source: 'JIRA', userSource: 'jira', runPrefix: 'JI-', label: 'Jira', codes: 'correlative', fallbackCategory: 'Importado de Jira', auditAction: 'tickets.import.jira' };
+async function nextCode(tx: Prisma.TransactionClient, year: number) {
+  const c = await tx.ticketCounter.upsert({ where: { year }, create: { year, last: 1 }, update: { last: { increment: 1 } } });
+  return `MA-${year}-${String(c.last).padStart(4, '0')}`;
+}
 type Planned = { t: FdTicket; categoryName: string | null; status: string; priority: string; agentKey: string | null };
 
-export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappingRaw: unknown, opts: { apply: boolean; actorId: string }): Promise<ImportReport> {
+export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappingRaw: unknown, opts: { apply: boolean; actorId: string; origin?: ImportOrigin }): Promise<ImportReport> {
+  const origin = opts.origin ?? FRESHDESK_ORIGIN;
   const mapping = mappingSchema.parse(mappingRaw);
   const file = fileSchema.parse(raw);
   const rep: ImportReport = { total: file.tickets.length, created: 0, existing: 0, skipped: 0, messages: 0, newRequesters: 0, matchedRequesters: 0, matchedAgents: 0, unmatchedAgents: {}, unmappedTypes: {}, problems: [] };
@@ -90,16 +99,16 @@ export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappin
 
   const users = await prisma.user.findMany({ select: { id: true, run: true, email: true, fullName: true, active: true, source: true } });
   const byEmail = new Map<string, string>();
-  const rank = (u: { active: boolean; source: string }) => (u.active ? 2 : 0) + (u.source === 'freshdesk' ? 0 : 1);
+  const rank = (u: { active: boolean; source: string }) => (u.active ? 2 : 0) + (u.source === origin.userSource ? 0 : 1);
   for (const u of [...users].sort((a, b) => rank(a) - rank(b))) if (u.email) byEmail.set(u.email.toLowerCase(), u.id);
   const byRun = new Map(users.map((u) => [u.run.toLowerCase(), u.id]));
-  const existingIds = new Set((await prisma.ticket.findMany({ where: { source: 'FRESHDESK' }, select: { externalId: true } })).map((t) => t.externalId));
+  const existingIds = new Set((await prisma.ticket.findMany({ where: { source: origin.source }, select: { externalId: true } })).map((t) => t.externalId));
   const requesterCache = new Map<string, string>();
   let fallbackCategory: { id: string } | null = null;
   const seen = new Set<string>();
 
   const nameCount = new Map<string, string[]>();
-  for (const u of users) if (u.active && u.source !== 'freshdesk' && u.source !== 'cargo') nameCount.set(norm(u.fullName), [...(nameCount.get(norm(u.fullName)) ?? []), u.id]);
+  for (const u of users) if (u.active && u.source !== origin.userSource && u.source !== 'cargo') nameCount.set(norm(u.fullName), [...(nameCount.get(norm(u.fullName)) ?? []), u.id]);
   const resolveAgent = (key: string) => {
     if (!key) return null;
     const alias = Object.entries(mapping.agentes).find(([k]) => norm(k) === norm(key))?.[1];
@@ -111,15 +120,16 @@ export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappin
   };
   const requesterOf = async (p: FdTicket['solicitante'], dry: boolean) => {
     const email = (p.correo ?? '').toLowerCase();
-    const key = email || '__none__';
+    const nameKey = norm(p.nombre ?? '');
+    const key = email || (nameKey ? 'n:' + nameKey : '__none__');
     const hit = requesterCache.get(key) ?? (email ? byEmail.get(email) : undefined);
     if (hit) { if (!requesterCache.has(key)) { rep.matchedRequesters++; requesterCache.set(key, hit); } return hit; }
     rep.newRequesters++;
     if (dry) { requesterCache.set(key, 'dry'); return 'dry'; }
-    const run = email ? `FD-${createHash('sha1').update(email).digest('hex').slice(0, 12)}` : 'FD-DESCONOCIDO';
+    const run = email || nameKey ? `${origin.runPrefix}${createHash('sha1').update(email || 'n:' + nameKey).digest('hex').slice(0, 12)}` : `${origin.runPrefix}DESCONOCIDO`;
     const u = await prisma.user.upsert({
       where: { run }, update: {},
-      create: { run, fullName: (p.nombre || email || 'Solicitante sin identificar (Freshdesk)').slice(0, 200), email: email || null, position: 'Solicitante importado de Freshdesk', active: false, source: 'freshdesk' },
+      create: { run, fullName: (p.nombre || email || `Solicitante sin identificar (${origin.label})`).slice(0, 200), email: email || null, position: `Solicitante importado de ${origin.label}`, active: false, source: origin.userSource },
     });
     requesterCache.set(key, u.id);
     if (email) byEmail.set(email, u.id);
@@ -144,6 +154,8 @@ export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappin
     if (!mapped && t.tipo) rep.unmappedTypes[t.tipo] = (rep.unmappedTypes[t.tipo] ?? 0) + 1;
     plan.push({ t, categoryName: mapped ?? mapping.categoriaPorDefecto ?? null, status, priority, agentKey: t.agente.correo || t.agente.nombre || null });
   }
+  // Con códigos correlativos, el número sigue el orden en que se crearon los tickets.
+  if (origin.codes === 'correlative') plan.sort((a, b) => a.t.creado!.getTime() - b.t.creado!.getTime());
   for (const p of plan) {
     const a = p.agentKey ? resolveAgent(p.agentKey) : null;
     if (a) rep.matchedAgents++; else if (p.agentKey) rep.unmatchedAgents[p.agentKey] = (rep.unmatchedAgents[p.agentKey] ?? 0) + 1;
@@ -158,7 +170,7 @@ export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappin
       let categoryId = p.categoryName ? catByName.get(norm(p.categoryName))?.id : undefined;
       if (!categoryId) {
         if (!fallbackCategory) {
-          const f = await prisma.ticketCategory.upsert({ where: { queueId_name: { queueId: queue.id, name: 'Importado de Freshdesk' } }, update: {}, create: { queueId: queue.id, name: 'Importado de Freshdesk', active: false, description: 'Tickets antiguos de Freshdesk sin tipo equivalente. No se ofrece al solicitar.' } });
+          const f = await prisma.ticketCategory.upsert({ where: { queueId_name: { queueId: queue.id, name: origin.fallbackCategory } }, update: {}, create: { queueId: queue.id, name: origin.fallbackCategory, active: false, description: `Tickets antiguos de ${origin.label} sin tipo equivalente. No se ofrece al solicitar.` } });
           fallbackCategory = { id: f.id };
         }
         categoryId = fallbackCategory.id;
@@ -172,27 +184,27 @@ export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappin
       if (closeNow) status = 'CERRADO';
       const lastActivity = (t.actualizado ?? t.creado)!;
       const body = [
-        `Ticket #${t.id} importado de Freshdesk.`, t.tipo && `Tipo: ${t.tipo}.`, t.grupo && `Grupo: ${t.grupo}.`, t.origen && `Origen: ${t.origen}.`,
-        t.etiquetas.length ? `Etiquetas: ${t.etiquetas.join(', ')}.` : '', t.agente.nombre || t.agente.correo ? `Agente en Freshdesk: ${[t.agente.nombre, t.agente.correo && `<${t.agente.correo}>`].filter(Boolean).join(' ')}.` : '',
+        `Ticket #${t.id} importado de ${origin.label}.`, t.tipo && `Tipo: ${t.tipo}.`, t.grupo && `Grupo: ${t.grupo}.`, t.origen && `Origen: ${t.origen}.`,
+        t.etiquetas.length ? `Etiquetas: ${t.etiquetas.join(', ')}.` : '', t.agente.nombre || t.agente.correo ? `Agente en ${origin.label}: ${[t.agente.nombre, t.agente.correo && `<${t.agente.correo}>`].filter(Boolean).join(' ')}.` : '',
         t.adjuntos.length ? `Adjuntos originales (no importados): ${t.adjuntos.map((a) => a.nombre).join(', ')}.` : '', closeNow ? 'Se importó como cerrado por decisión de la migración; el estado original era abierto.' : '',
       ].filter(Boolean).join(' ');
-      const entries: Prisma.TicketEntryCreateManyInput[] = [{ ticketId: '', kind: 'EVENT', body, createdAt: t.creado!, authorLabel: 'Importación de Freshdesk', data: { freshdeskImport: true } }];
+      const entries: Prisma.TicketEntryCreateManyInput[] = [{ ticketId: '', kind: 'EVENT', body, createdAt: t.creado!, authorLabel: `Importación de ${origin.label}`, data: { freshdeskImport: true, origin: origin.source } }];
       const sorted = [...t.conversaciones].sort((a, b) => (a.creado?.getTime() ?? 0) - (b.creado?.getTime() ?? 0));
       for (const c of sorted) {
         const atts = c.adjuntos.length ? `\n\n[Adjuntos originales no importados: ${c.adjuntos.map((a) => a.nombre).join(', ')}]` : '';
         const author = c.entrante ? (c.autor.correo ? byEmail.get(c.autor.correo) : undefined) : resolveAgent(c.autor.correo || c.autor.nombre || '') ?? undefined;
         entries.push({
           ticketId: '', kind: c.privada ? 'INTERNAL' : 'PUBLIC', body: (clean(c.texto) || '(sin texto)') + atts, createdAt: c.creado ?? t.creado!, authorId: author ?? null,
-          authorLabel: author ? null : c.autor.nombre || c.autor.correo || (c.entrante ? 'Solicitante' : 'Agente (Freshdesk)'),
+          authorLabel: author ? null : c.autor.nombre || c.autor.correo || (c.entrante ? 'Solicitante' : `Agente (${origin.label})`),
         });
       }
       const done = t.cerrado ?? t.resuelto;
       await prisma.$transaction(async (tx) => {
         const ticket = await tx.ticket.create({
           data: {
-            code: `FD-${t.id}`, queueId: queue.id, categoryId: categoryId!, title: (t.asunto || `Ticket ${t.id}`).slice(0, 300), description: clean(t.descripcion) || '(sin descripción)',
+            code: origin.codes === 'correlative' ? await nextCode(tx, t.creado!.getFullYear()) : `FD-${t.id}`, queueId: queue.id, categoryId: categoryId!, title: (t.asunto || `Ticket ${t.id}`).slice(0, 300), description: clean(t.descripcion) || '(sin descripción)',
             priority: p.priority, status, requesterId, assigneeId: agentId, slaDueAt: t.vence ?? t.creado!, firstResponseAt: t.primeraRespuesta, resolvedAt: status === 'RESUELTO' || status === 'CERRADO' ? t.resuelto ?? done ?? null : null,
-            closedAt: status === 'CERRADO' ? (closeNow ? new Date() : t.cerrado ?? lastActivity) : null, createdAt: t.creado!, updatedAt: closeNow ? new Date() : lastActivity, source: 'FRESHDESK', externalId: t.id,
+            closedAt: status === 'CERRADO' ? (closeNow ? new Date() : t.cerrado ?? lastActivity) : null, createdAt: t.creado!, updatedAt: closeNow ? new Date() : lastActivity, source: origin.source, externalId: t.id,
             externalRequester: { name: t.solicitante.nombre ?? null, email: t.solicitante.correo ?? null, phone: t.solicitante.telefono ?? null },
           },
         });
@@ -205,7 +217,7 @@ export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappin
     }
   }
   if (opts.apply) {
-    await prisma.auditEvent.create({ data: { actorId: opts.actorId, action: 'tickets.import.freshdesk', entity: 'TicketQueue', entityId: queue.id, diff: { created: rep.created, existing: rep.existing, skipped: rep.skipped, newRequesters: rep.newRequesters } } });
+    await prisma.auditEvent.create({ data: { actorId: opts.actorId, action: origin.auditAction, entity: 'TicketQueue', entityId: queue.id, diff: { created: rep.created, existing: rep.existing, skipped: rep.skipped, newRequesters: rep.newRequesters } } });
   }
   return rep;
 }

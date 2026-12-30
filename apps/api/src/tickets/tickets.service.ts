@@ -305,8 +305,10 @@ export class TicketsService {
     const canReopen = isRequester && (t.status === 'RESUELTO' || (t.status === 'CERRADO' && (t.autoClosed || !!t.mergedIntoId)));
     const mergedInto = t.mergedIntoId ? await this.prisma.ticket.findUnique({ where: { id: t.mergedIntoId }, select: { id: true, code: true } }) : null;
     const mergedFrom = isAgent ? await this.prisma.ticket.findMany({ where: { mergedIntoId: t.id }, select: { id: true, code: true }, orderBy: { createdAt: 'asc' } }) : [];
+    // Solicitudes parecidas (misma cola): de la misma persona o del mismo tipo. Solo las ve quien atiende.
+    const similar = isAgent ? await this.similar(t) : [];
     return {
-      ...base, description: t.description, assetId: t.assetId, firstResponseAt: t.firstResponseAt, resolvedAt: t.resolvedAt, closedAt: t.closedAt, rating: t.rating, autoClosed: t.autoClosed,
+      ...base, similar, updatedAt: t.updatedAt, description: t.description, assetId: t.assetId, firstResponseAt: t.firstResponseAt, resolvedAt: t.resolvedAt, closedAt: t.closedAt, rating: t.rating, autoClosed: t.autoClosed,
       mergedInto: mergedInto ? { code: mergedInto.code, id: isAgent ? mergedInto.id : null } : null, mergedFrom, data: t.data, schoolRbd: t.schoolRbd, fields: fieldsSchema.safeParse(t.category.fields).data ?? [],
       requesterInfo: isAgent ? { name: t.requester.fullName, email: t.requester.email, position: t.requester.position, contact: staffInfo } : null, school, isRequester, isAgent,
       abilities: {
@@ -322,6 +324,12 @@ export class TicketsService {
     };
   }
 
+  private async similar(t: { id: string; queueId: string; requesterId: string; categoryId: string }) {
+    const pick = { id: true, code: true, title: true, status: true, createdAt: true } as const;
+    const mine = await this.prisma.ticket.findMany({ where: { id: { not: t.id }, queueId: t.queueId, requesterId: t.requesterId }, orderBy: { createdAt: 'desc' }, take: 5, select: pick });
+    const sameType = await this.prisma.ticket.findMany({ where: { id: { notIn: [t.id, ...mine.map((m) => m.id)] }, queueId: t.queueId, categoryId: t.categoryId }, orderBy: { createdAt: 'desc' }, take: 5, select: pick });
+    return [...mine.map((m) => ({ ...m, reason: 'Misma persona' })), ...sameType.map((m) => ({ ...m, reason: 'Mismo tipo' }))].slice(0, 5);
+  }
   /** Mensaje de quien solicita o nota interna. La respuesta pública de quien atiende pasa por `reply` (con su firma). */
   async comment(u: AuthUser, id: string, body: unknown, file: Express.Multer.File | Express.Multer.File[] | undefined) {
     const input = parse(commentBody, body);

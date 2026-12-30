@@ -48,3 +48,25 @@ un;nombre;correo;rbd;cargo;telefono), se **revisa** y luego se carga. También s
 - Correo entrante como ticket y avisos por correo: ver `docs/mesa-ayuda-correo.md` (la salida se activa con variables de entorno; la entrada es una versión futura).
 ## Decisiones pendientes
 Ver `docs/mesa-ayuda-checklist.md`.
+
+## Importar tickets de Jira
+
+Para probar la mesa con tickets reales (exportación CSV de un proyecto de soporte de Jira, con todos los campos):
+
+```
+node dist/scripts/importar-jira.js --archivo "Jira.csv" --por <RUN del administrador>            # simulación
+node dist/scripts/importar-jira.js --archivo "Jira.csv" --por <RUN del administrador> --aplicar  # guarda
+```
+
+- Cada ticket recibe un código correlativo `MA-AAAA-NNNN` (contador de la mesa), en orden de fecha de creación. La clave de Jira (`SOP-123`) queda como identificador externo y en la nota de origen.
+- Los tickets quedan con origen `JIRA`, cerrados si estaban «Finalizada», con las fechas, los comentarios y el autor originales. La resolución de Jira (Listo, Won't Do, Declined, Duplicado, Known Error) queda anotada en la nota de origen.
+- El tipo de solicitud se asigna por palabras del asunto (Jira no lo trae): cuentas, claves, intranet, Office, internet, visitas, equipos; lo demás va a «Otra consulta de TI».
+- Se omiten los correos automáticos (boletines, notificaciones). `--con-spam` los incluye.
+- Las claves provisorias (`Clave Provisoria: …`, `la nueva clave es …` y las claves genéricas conocidas) se reemplazan por «[oculta]» y los RUN se enmascaran. `--rut completo` conserva los RUN.
+- Quienes solicitaron se crean como cuentas inactivas (`JI-…`). Los agentes de Jira se asignan solo si su nombre o correo coincide con una cuenta; para el resto use `--agentes agentes.json` con `{ "Nombre en Jira": "RUN o correo" }`.
+- Repetir el comando no duplica (se omiten las claves ya importadas). Si se interrumpe, se puede volver a ejecutar; los códigos de lo que falte continúan desde el último.
+- No envía correos. Los tickets importados cuentan en listados y reportes (a diferencia de Freshdesk).
+
+## Mesa solo de TI
+
+El catálogo y el formulario ofrecen solo las colas activas. Para dejar solo TI, desactive las demás en Administrar la mesa de ayuda (botón «Apagar la cola» en la ficha de cada cola). Los tickets que ya tenían se conservan.

@@ -193,6 +193,32 @@ describe('Detalle del ticket', () => {
     isRequester: false, isAgent: true, assignee: null, status: 'NUEVO',
     abilities: { ...detail().abilities, internal: true, reply: true, take: true, assign: true, status: true, priority: true, transfer: true, cancel: false }, agents: [{ id: 'a1', name: 'Agente TI' }], ...over,
   });
+  it('muestra la actividad en pestañas, "Asignarme a mí" y las solicitudes similares', async () => {
+    const calls = mockApi({
+      '/api/v1/me': ME, '/api/v1/tickets/catalog': [],
+      '/api/v1/tickets/t1': agentView({
+        similar: [{ id: 't9', code: 'MA-2026-0009', title: 'Otro equipo', status: 'CERRADO', createdAt: '2026-11-01T10:00:00Z', reason: 'Misma persona' }],
+        entries: [
+          { id: 'e1', kind: 'EVENT', body: 'Solicitud creada', author: 'Sistema', at: '2026-12-01T10:00:00Z', evidence: null },
+          { id: 'e2', kind: 'PUBLIC', body: 'Mensaje público', author: 'Funcionaria', at: '2026-12-01T11:00:00Z', evidence: null },
+          { id: 'e3', kind: 'INTERNAL', body: 'Nota solo del equipo', author: 'Agente TI', at: '2026-12-01T12:00:00Z', evidence: null },
+        ],
+      }),
+      '/api/v1/tickets/t1/composer': { replies: [], signature: 'Agente TI', separator: '\n\n--\n' }, 'POST /api/v1/tickets/t1/actions': () => ({ body: {} }),
+    });
+    renderApp(<TicketDetailPage />, at);
+    expect(await screen.findByText('Nota solo del equipo')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Comentarios/ }));
+    expect(screen.queryByText('Nota solo del equipo')).not.toBeInTheDocument();
+    expect(screen.getByText('Mensaje público')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Notas internas/ }));
+    expect(screen.getByText('Nota solo del equipo')).toBeInTheDocument();
+    expect(screen.queryByText('Mensaje público')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'MA-2026-0009' })).toHaveAttribute('href', '/mesa-ayuda/t9');
+    fireEvent.click(screen.getByRole('button', { name: 'Asignarme a mí' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(body(calls.find((c) => c.method === 'POST')!)).toEqual({ action: 'take' });
+  });
   it('el agente toma la solicitud', async () => {
     const calls = mockApi({
       '/api/v1/me': ME, '/api/v1/tickets/catalog': [], '/api/v1/tickets/t1': agentView(),
