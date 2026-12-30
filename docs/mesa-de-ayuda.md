@@ -70,3 +70,20 @@ node dist/scripts/importar-jira.js --archivo "Jira.csv" --por <RUN del administr
 ## Mesa solo de TI
 
 El catálogo y el formulario ofrecen solo las colas activas. Para dejar solo TI, desactive las demás en Administrar la mesa de ayuda (botón «Apagar la cola» en la ficha de cada cola). Los tickets que ya tenían se conservan.
+
+### Ejecutarlo en QA o producción
+
+El contenedor no ve los archivos del servidor: se suben el CSV y `agentes.json` a `/opt/slep-digital/tmp/`, se montan en el contenedor y se borran al terminar (tienen datos personales).
+
+```
+# desde su PC
+scp "Jira (2).csv" ubuntu@<servidor>:/tmp/jira.csv
+scp agentes.json ubuntu@<servidor>:/tmp/agentes.json
+# en el servidor
+sudo mkdir -p /opt/slep-digital/tmp && sudo mv /tmp/jira.csv /tmp/agentes.json /opt/slep-digital/tmp/
+sudo bash -c 'cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.qa) docker compose -f infra/compose/docker-compose.yml run --rm -T --no-deps -v /opt/slep-digital/tmp:/datos:ro api-qa node dist/scripts/importar-jira.js --archivo /datos/jira.csv --agentes /datos/agentes.json --por <RUN>'
+# agregue --aplicar al final para guardar
+sudo rm /opt/slep-digital/tmp/jira.csv /opt/slep-digital/tmp/agentes.json
+```
+
+`agentes.json` relaciona el nombre que trae Jira con la cuenta de la plataforma (RUN o correo). Varios nombres pueden apuntar a la misma persona; la nota de origen de cada ticket conserva el nombre original de Jira.
