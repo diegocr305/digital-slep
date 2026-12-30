@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { NotifyService } from '../src/notifications/notify.service';
+import { WorkbookPlan, buildCatalogWorkbook, templatePlan } from '../src/planning/etl/catalogo-xlsx';
 import { MonitoringService } from '../src/planning/monitoring.module';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
@@ -230,5 +231,62 @@ describe('Pendientes de monitoreo', () => {
     expect((await svc.pendingFor(await authOf(REPORTA), new Date('2026-12-10T12:00:00Z'))).toReport.filter((x) => x.label.startsWith('ADP2'))).toEqual([]);
     const near = (await svc.pendingFor(await authOf(REPORTA), new Date('2026-12-20T12:00:00Z'))).toReport.filter((x) => x.label.startsWith(adp.code));
     expect(near.map((x) => x.label)).toEqual(['ADP2-SGDP-2026-2029 · SGDP-2026-I1 · Año 1 · revisión a 6 meses']);
+  });
+});
+describe('Carga de catálogos desde Excel', () => {
+  const book = async (over: Partial<WorkbookPlan> = {}) => buildCatalogWorkbook({ ...templatePlan(), code: 'CDC-2099', title: 'Convenio de Desempeño Colectivo 2099', periodFrom: '2099-01-01', periodTo: '2099-12-31', ...over });
+  const send = async (who: string, dryRun: boolean, buf: Buffer) => http().post(`/api/v1/planning/monitoring/import?dryRun=${dryRun}`).set(as(who)).attach('file', buf, 'catalogo.xlsx');
+
+  it('la plantilla la descarga solo la administración', async () => {
+    expect((await http().get('/api/v1/planning/monitoring/catalog-template').set(as(OTRO))).status).toBe(403);
+    const r = await http().get('/api/v1/planning/monitoring/catalog-template').set(as(CLAUDIA)).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); });
+    expect(r.status).toBe(200);
+    expect(r.headers['content-type']).toContain('spreadsheetml');
+    expect(Buffer.from(r.body).subarray(0, 2).toString('latin1')).toBe('PK');
+  });
+
+  it('vista previa sin escribir; aplicar guarda indicadores y medios; repetir conserva reportes y otras claves de la ficha', async () => {
+    const buf = await book();
+    expect((await send(REPORTA, true, buf)).status).toBe(403);
+    const pre = await send(CLAUDIA, true, buf);
+    expect(pre.status).toBe(200);
+    expect(pre.body.summary).toMatchObject({ plans: 1, errors: 0, crear: 1 });
+    expect(await prisma.monitoringPlan.count()).toBe(0);
+
+    expect((await send(CLAUDIA, false, buf)).body.applied).toBe(true);
+    const plan = await prisma.monitoringPlan.findUniqueOrThrow({ where: { code: 'CDC-2099' }, include: { indicators: { orderBy: { position: 'asc' } } } });
+    expect(plan).toMatchObject({ instrument: 'CDC', cadence: 'MENSUAL' });
+    expect(plan.indicators).toHaveLength(2);
+    expect((plan.indicators[0].extra as { medios: { code: string }[] }).medios.map((m) => m.code)).toEqual(['MV-01', 'MV-02']);
+
+    // Un reporte ya registrado y otra clave en la ficha: la nueva carga no los toca.
+    const i0 = plan.indicators[0];
+    await prisma.monitoringIndicator.update({ where: { id: i0.id }, data: { extra: { ...(i0.extra as object), nota: 'se conserva' } } });
+    await prisma.monitoringReport.create({ data: { indicatorId: i0.id, periodKey: '2099-01', numerator: 1, denominator: 2, result: 50, status: 'REPORTADO', comment: 'enero' } });
+    const second = await book({ indicators: templatePlan().indicators.map((i, k) => (k === 0 ? { ...i, medios: [...(i.medios ?? []), { code: 'MV-03', name: 'Informe anual', periodicity: 'ANUAL', due: ['2099-12-31'], notes: null }] } : i)) });
+    expect((await send(CLAUDIA, false, second)).body.applied).toBe(true);
+    const after = await prisma.monitoringIndicator.findUniqueOrThrow({ where: { id: i0.id } });
+    expect((after.extra as { nota: string; medios: unknown[] }).nota).toBe('se conserva');
+    expect((after.extra as { medios: unknown[] }).medios).toHaveLength(3);
+    expect(await prisma.monitoringReport.count({ where: { indicatorId: i0.id } })).toBe(1);
+  });
+
+  it('no importa con errores y el libro de ejemplo se rechaza', async () => {
+    const ejemplo = await send(CLAUDIA, false, await buildCatalogWorkbook(templatePlan()));
+    expect(ejemplo.status).toBe(422);
+    expect(ejemplo.body.findings.some((f: { code: string }) => f.code === 'EJEMPLO')).toBe(true);
+    expect(await prisma.monitoringPlan.count()).toBe(0);
+    expect((await http().post('/api/v1/planning/monitoring/import?dryRun=true').set(as(CLAUDIA)).attach('file', Buffer.from('PK-no-es-un-excel'), 'x.xlsx')).status).toBe(400);
+  });
+
+  it('descargar el catálogo cargado y volver a importarlo da el mismo resultado', async () => {
+    await send(CLAUDIA, false, await book());
+    const plan = await prisma.monitoringPlan.findUniqueOrThrow({ where: { code: 'CDC-2099' } });
+    const url = `/api/v1/planning/monitoring/plans/${plan.id}/catalog`;
+    expect((await http().get(url).set(as(REPORTA))).status).toBe(403);
+    const r = await http().get(url).set(as(CLAUDIA)).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); });
+    expect(r.status).toBe(200);
+    const back = await send(CLAUDIA, true, Buffer.from(r.body));
+    expect(back.body.summary).toMatchObject({ plans: 1, errors: 0, crear: 0, existentes: 1 });
   });
 });

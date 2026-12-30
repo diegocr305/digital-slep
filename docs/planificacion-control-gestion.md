@@ -183,3 +183,14 @@ Primero muestra la vista previa; agregue `--aplicar` al final para guardar. Es i
 - Por revisar: reportes pendientes de revisión, para quien revisa (nunca los propios).
 
 Manual de uso: `docs/manuales/manual-planificacion.md`.
+
+## Carga de catálogos desde Excel (FH, PAL, PEL, CDC, ADP II)
+
+Planificación puede armar y migrar el catálogo de un instrumento sin depender del JSON del aplicativo anterior.
+
+- **Plantilla:** Planificación → Cargar catálogos → «Descargar plantilla de Excel». Un libro por instrumento y año, con las hojas `Plan`, `Cortes`, `Indicadores` y `Medios`.
+- **Medios de verificación:** una fila por medio (`MV-01`…), con periodicidad (MENSUAL, TRIMESTRAL, SEMESTRAL, ANUAL, PUNTUAL) y plazos propios (fechas separadas por `;`). Se guardan en la ficha del indicador (`extra.medios`), de modo que un decreto nuevo se carga como libro nuevo, sin cambios de código.
+- **Corregir lo ya cargado:** en cada instrumento, «Descargar catálogo para editar (Excel)» entrega el mismo libro con los datos vigentes; se edita y se vuelve a subir.
+- **Seguridad de la carga:** primero vista previa con errores y advertencias; importar es repetible, actualiza fichas, agrega indicadores y medios nuevos, conserva las otras claves de la ficha y nunca borra reportes. El libro de ejemplo no se puede importar sin reemplazar el título.
+- **Cuando salga el decreto:** se carga un libro con el código nuevo (por ejemplo `CDC-2027`); los reportes de años anteriores no se tocan.
+- El archivo JSON de recursos del aplicativo anterior se sigue aceptando en la misma pantalla.

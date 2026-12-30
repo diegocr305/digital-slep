@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, DataTable, EmptyState, FormField, LinkButton, PageTitle, SelectField, StatCard, TextAreaField } from '../../components/ui';
 import { api, downloadFile, errorMessage, postForm } from '../../lib/api';
+import { usePlanningMe } from './PlanningHome';
 
 /** Ruta /planificacion/<código> -> instrumento. */
 export const MONITORED_ROUTES: Record<string, string> = { fh: 'FH', pal: 'PAL', pel: 'PEL', cdc: 'CDC', adp_ii: 'ADP_II' };
@@ -148,6 +149,7 @@ export function MonitoringPage({ instrument }: { instrument: string }) {
   const plans = useQuery({ queryKey: ['planning', 'monitoring', 'plans', instrument], queryFn: () => api<PlanRow[]>(`/planning/monitoring/plans?instrument=${instrument}`), retry: false });
   const planId = params.get('plan') || plans.data?.[0]?.id || '';
   const period = params.get('corte') || '';
+  const isAdmin = !!usePlanningMe().data?.admin;
   const [open, setOpen] = useState<string | null>(null);
   const [group, setGroup] = useState('');
   const [query, setQuery] = useState('');
@@ -181,6 +183,8 @@ export function MonitoringPage({ instrument }: { instrument: string }) {
           {p && (
             <div className="mt-2 flex flex-wrap gap-2">
               <Button type="button" variant="secondary" onClick={() => downloadFile(`/api/v1/planning/monitoring/plans/${p.id}/export`, `matriz-${p.code}.csv`)}>Descargar matriz (Excel)</Button>
+              {isAdmin && <Button type="button" variant="secondary" onClick={() => downloadFile(`/api/v1/planning/monitoring/plans/${p.id}/catalog`, `catalogo-${p.code}.xlsx`)}>Descargar catálogo para editar (Excel)</Button>}
+              {isAdmin && <LinkButton to="/planificacion/cargar-catalogos" variant="secondary">Cargar catálogo</LinkButton>}
             </div>
           )}
         </Card>

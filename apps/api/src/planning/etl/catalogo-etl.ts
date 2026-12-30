@@ -13,11 +13,15 @@
 import type { Finding } from '../../assets/etl/inventario-etl';
 
 export interface PlannedPeriod { key: string; label: string; due?: string }
+/** Medio de verificación comprometido de un indicador: periodicidad y plazos propios. Se guarda en la ficha del indicador (extra.medios). */
+export interface PlannedMedium { code: string; name: string; periodicity: string; due: string[]; notes: string | null }
 export interface PlannedIndicator {
   code: string; position: number; group: string | null; objective: string | null; name: string; shortName: string | null; formula: string | null;
   unit: string | null; kind: 'percent' | 'variation' | 'ratio' | 'literal'; goal: string | null; goalValue: number | null; weight: number | null;
   responsibleUnit: string | null; numeratorLabel: string | null; denominatorLabel: string | null; verification: string | null; notes: string | null;
   extra: Record<string, unknown> | null;
+  /** Si viene definido, reemplaza la lista de medios de verificación de la ficha (el libro de Excel siempre la trae). */
+  medios?: PlannedMedium[];
   history: { periodKey: string; statusText: string | null; resultText: string | null; comment: string | null; sourceRef: string | null }[];
 }
 export interface PlannedPlan {

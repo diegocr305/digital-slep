@@ -14,7 +14,9 @@ import { parse } from '../common/zod';
 import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
-import { PlannedPlan, computeResult, planCatalog } from './etl/catalogo-etl';
+import { readWorkbook } from '../assets/etl/xlsx-reader';
+import { PlannedMedium, PlannedPlan, computeResult, planCatalog } from './etl/catalogo-etl';
+import { buildCatalogWorkbook, planCatalogXlsx, templatePlan } from './etl/catalogo-xlsx';
 import { INSTRUMENT_LABEL, Instrument, PlanningAccess } from './planning-access';
 
 export const MONITORED = ['FH', 'PAL', 'PEL', 'CDC', 'ADP_II'] as const;
@@ -47,9 +49,17 @@ export class MonitoringService {
   // ---------- Carga de catálogos ----------
   async importCatalog(buffer: Buffer, actor: AuthUser, dryRun: boolean) {
     await this.access.requireAdmin(actor);
-    let json: unknown;
-    try { json = JSON.parse(buffer.toString('utf8').replace(/^\uFEFF/, '')); } catch { throw new BadRequestException('El archivo no es un JSON válido'); }
-    const plan = planCatalog(json);
+    let plan: ReturnType<typeof planCatalog>;
+    if (buffer.subarray(0, 2).toString('latin1') === 'PK') {
+      // Libro de Excel (.xlsx): un instrumento por libro. Misma vista previa y mismo aplicado que el JSON del aplicativo anterior.
+      let sheets: Awaited<ReturnType<typeof readWorkbook>>;
+      try { sheets = await readWorkbook(buffer); } catch { throw new BadRequestException('El archivo no es un Excel (.xlsx) válido'); }
+      plan = planCatalogXlsx(sheets);
+    } else {
+      let json: unknown;
+      try { json = JSON.parse(buffer.toString('utf8').replace(/^\uFEFF/, '')); } catch { throw new BadRequestException('El archivo no es un Excel (.xlsx) ni un JSON válido'); }
+      plan = planCatalog(json);
+    }
     const findings = [...plan.findings];
     const existing = new Map((await this.prisma.monitoringPlan.findMany({ include: { indicators: { select: { code: true } } } })).map((p) => [p.code, p]));
     const rows = plan.plans.map((p) => {
@@ -79,6 +89,12 @@ export class MonitoringService {
         goalValue: i.goalValue, weight: i.weight, responsibleUnit: i.responsibleUnit, numeratorLabel: i.numeratorLabel, denominatorLabel: i.denominatorLabel,
         verification: i.verification, notes: i.notes, extra: (i.extra ?? Prisma.JsonNull) as Prisma.InputJsonValue,
       };
+      // Los medios de verificación viven en la ficha (extra.medios); al cargarlos se conservan las demás claves de la ficha.
+      if (i.medios) {
+        const prev = await tx.monitoringIndicator.findUnique({ where: { planId_code: { planId: plan.id, code: i.code } }, select: { extra: true } });
+        const base = prev?.extra && typeof prev.extra === 'object' && !Array.isArray(prev.extra) ? (prev.extra as Record<string, unknown>) : {};
+        fields.extra = { ...base, ...(i.extra ?? {}), medios: i.medios } as unknown as Prisma.InputJsonValue;
+      }
       const ind = await tx.monitoringIndicator.upsert({ where: { planId_code: { planId: plan.id, code: i.code } }, create: { planId: plan.id, code: i.code, ...fields }, update: fields });
       // Antecedentes históricos: se cargan una vez; si ya existen para ese corte no se duplican.
       for (const h of i.history) {
@@ -310,6 +326,30 @@ export class MonitoringService {
     return out;
   }
 
+  /** Libro de catálogo en blanco, con un ejemplo mínimo (no se puede importar sin reemplazar el título de ejemplo). */
+  async catalogTemplate(u: AuthUser) {
+    await this.access.requireAdmin(u);
+    return { name: 'plantilla-catalogo-planificacion.xlsx', buffer: await buildCatalogWorkbook(templatePlan()) };
+  }
+  /** El catálogo vigente de un instrumento como libro de Excel: se edita y se vuelve a importar (migrar o corregir sin código). */
+  async catalogWorkbook(u: AuthUser, planId: string) {
+    await this.access.requireAdmin(u);
+    const p = await this.prisma.monitoringPlan.findUnique({ where: { id: planId }, include: { indicators: { orderBy: { position: 'asc' } } } });
+    if (!p) throw new NotFoundException();
+    const meta = (p.meta && typeof p.meta === 'object' ? p.meta : {}) as Record<string, unknown>;
+    const buffer = await buildCatalogWorkbook({
+      instrument: p.instrument, code: p.code, title: p.title, periodFrom: DATE(p.periodFrom), periodTo: DATE(p.periodTo), cadence: p.cadence, status: p.status, owner: p.owner,
+      resolution: typeof meta.resolucion === 'string' ? meta.resolucion : null, periods: (p.periods as unknown as Period[]) ?? [],
+      indicators: p.indicators.map((i) => ({
+        code: i.code, position: i.position, group: i.group, objective: i.objective, name: i.name, shortName: i.shortName, formula: i.formula, unit: i.unit,
+        kind: (['percent', 'variation', 'ratio', 'literal'].includes(i.kind) ? i.kind : 'percent') as 'percent', goal: i.goal, goalValue: n(i.goalValue), weight: n(i.weight),
+        responsibleUnit: i.responsibleUnit, numeratorLabel: i.numeratorLabel, denominatorLabel: i.denominatorLabel, verification: i.verification, notes: i.notes,
+        medios: i.extra && typeof i.extra === 'object' && Array.isArray((i.extra as Record<string, unknown>).medios) ? ((i.extra as Record<string, unknown>).medios as PlannedMedium[]) : [],
+      })),
+    });
+    await this.audit.record({ actorId: u.id, action: 'planning.catalog.export', entity: 'MonitoringPlan', entityId: p.id });
+    return { name: `catalogo-${p.code}.xlsx`, buffer };
+  }
   /** Matriz del plan en CSV (para Excel): indicador, corte, estado y resultado vigente de cada corte. */
   async exportCsv(u: AuthUser, planId: string) {
     const { p, visible } = await this.loadPlan(u, planId);
@@ -336,9 +376,20 @@ export class MonitoringController {
   @Post('import') @HttpCode(200)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 12 * 1024 * 1024 } }))
   import(@UploadedFile() f: Express.Multer.File | undefined, @Query('dryRun') dryRun: string | undefined, @CurrentUser() u: AuthUser) {
-    if (!f?.buffer?.length) throw new BadRequestException('Adjunte el archivo de catálogos (.json)');
+    if (!f?.buffer?.length) throw new BadRequestException('Adjunte el libro de catálogo (.xlsx) o el archivo de recursos (.json)');
     return this.svc.importCatalog(f.buffer, u, dryRun !== 'false');
   }
+  private static xlsx(res: Response, f: { name: string; buffer: Buffer }) {
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
+    res.send(f.buffer);
+  }
+  /** Plantilla de Excel para armar el catálogo de un instrumento (se importa con POST import). */
+  @Get('catalog-template')
+  async catalogTemplate(@CurrentUser() u: AuthUser, @Res() res: Response) { MonitoringController.xlsx(res, await this.svc.catalogTemplate(u)); }
+  @Get('plans/:id/catalog')
+  async catalogWorkbook(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response) { MonitoringController.xlsx(res, await this.svc.catalogWorkbook(u, id)); }
   @Get('plans') plans(@CurrentUser() u: AuthUser, @Query('instrument') instrument?: string) { return this.svc.plans(u, instrument?.toUpperCase()); }
   @Get('plans/:id') plan(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('period') period?: string) { return this.svc.plan(u, id, period); }
   @Get('plans/:id/export')
