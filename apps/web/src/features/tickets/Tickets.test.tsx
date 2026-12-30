@@ -313,7 +313,35 @@ describe('Administrar la mesa', () => {
     expect(await screen.findByText(/Catálogo de TI cargado: 7 tipos de solicitud, 7 respuestas frecuentes, horario y plazos sugeridos nuevos/)).toBeInTheDocument();
     expect(calls.some((c) => c.url.endsWith('/defaults'))).toBe(true);
   });
-  it('arma el formulario de una solicitud con sus campos', async () => {
+  it('importa tickets de Jira: vista previa con avisos y, sin errores, la importación con las opciones elegidas', async () => {
+    const preview = {
+      dryRun: true, applied: false, summary: { errors: 0, total: 201, tickets: 179, existing: 0, spam: 22, messages: 460, redactions: 409, newRequesters: 104, matchedAgents: 0 },
+      findings: [{ severity: 'warning', code: 'AGENTE', message: 'El agente «Mauricio Casanova» (94 ticket(s)) no tiene cuenta en la plataforma: sus tickets quedarían sin asignar.' }],
+      rows: [{ tipo: 'Creación de cuentas', tickets: 48 }],
+    };
+    let n = 0;
+    const calls = mockApi({ ...routes, 'POST /api/v1/ticket-admin/import-jira': () => ({ body: n++ === 0 ? preview : { ...preview, dryRun: false, applied: true } }) });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp(<TicketAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Importar de Jira' }));
+    fireEvent.change(screen.getByLabelText(/Asignación de agentes/), { target: { value: 'Mauricio Casanova = mauricio.casanova@slepvalparaiso.cl' } });
+    fireEvent.change(screen.getByLabelText('RUN dentro de los textos'), { target: { value: 'completo' } });
+    fireEvent.click(screen.getByLabelText(/Incluir también los correos automáticos/));
+    fireEvent.change(screen.getByLabelText('Archivo CSV exportado de Jira'), { target: { files: [new File(['a,b'], 'jira.csv', { type: 'text/csv' })] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Vista previa' }));
+    expect(await screen.findByText(/179 ticket\(s\) nuevo\(s\) de 201 filas/)).toBeInTheDocument();
+    expect(screen.getByText(/Mauricio Casanova.*no tiene cuenta/)).toBeInTheDocument();
+    expect(screen.getByText('Creación de cuentas')).toBeInTheDocument();
+    const first = calls.find((c) => c.method === 'POST' && c.url.includes('import-jira'))!;
+    expect(first.url).toContain('dryRun=true');
+    expect(first.url).toContain('cola=TI');
+    expect(first.url).toContain('spam=1');
+    expect(first.url).toContain('rut=completo');
+    expect(decodeURIComponent(first.url)).toContain('agentes=Mauricio Casanova = mauricio.casanova@slepvalparaiso.cl');
+    fireEvent.click(screen.getByRole('button', { name: 'Importar' }));
+    expect(await screen.findByText(/Importación aplicada/)).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes('dryRun=false'))).toBe(true);
+  });  it('arma el formulario de una solicitud con sus campos', async () => {
     const calls = mockApi({ ...routes, 'POST /api/v1/ticket-admin/categories/c1': () => ({ body: { id: 'c1' } }) });
     renderApp(<TicketAdminPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Editar Equipo con falla' }));

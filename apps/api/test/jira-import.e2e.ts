@@ -2,6 +2,8 @@ import { PrismaClient } from '@prisma/client';
 import { computeRunDv } from '@slep/shared';
 import { importFreshdesk, JIRA_ORIGIN } from '../src/tickets/freshdesk-import';
 import { classify, convertJira, jiraToText, parseJiraDate, redact } from '../src/tickets/jira-convert';
+import { JiraImportService, parseAgentLines } from '../src/tickets/jira-import.service';
+import type { PrismaService } from '../src/prisma/prisma.service';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const ADMIN = run(59000001);
@@ -86,5 +88,55 @@ describe('importación de Jira con código correlativo', () => {
     expect(again.existing).toBe(2);
     expect(await prisma.ticket.count()).toBe(2);
     expect((await prisma.ticketCounter.findUnique({ where: { year: 2026 } }))?.last).toBe(2);
+  });
+});
+
+describe('importación desde la pantalla de administración', () => {
+  const svc = new JiraImportService(prisma as unknown as PrismaService);
+  const admin = () => ({ id: actorId, run: ADMIN, fullName: 'Admin', roles: ['ADMIN_PLATAFORMA'], authMethod: 'claveunica' as const });
+  const file = () => ({ buffer: Buffer.from(CSV, 'utf8'), size: CSV.length, originalname: 'jira.csv' }) as unknown as Express.Multer.File;
+  beforeAll(async () => {
+    await prisma.$executeRawUnsafe('TRUNCATE "AuditEvent","TicketEntry","Ticket","TicketCategory","TicketQueue","TicketCounter","UserRole","User" CASCADE');
+    const queue = await prisma.ticketQueue.create({ data: { code: 'TIJ', name: 'TI Jira' } });
+    await prisma.ticketCategory.createMany({ data: ['Restablecer o cambiar contraseña', 'Creación de cuentas', 'Otra consulta de TI'].map((name) => ({ queueId: queue.id, name })) });
+    actorId = (await prisma.user.create({ data: { run: ADMIN, fullName: 'Admin', email: 'admin@ejemplo.invalid' } })).id;
+    await prisma.user.create({ data: { run: run(59000002), fullName: 'Ana Agente Real', email: 'ana.agente@slepvalparaiso.cl' } });
+  });
+  it('interpreta la asignación de agentes escrita a mano', () => {
+    expect(parseAgentLines('Ana Agente = ana.agente@slepvalparaiso.cl\n\nGustavo Salinas = mauricio@slepvalparaiso.cl; Otro = 12345678-5\nsin igual')).toEqual({
+      'Ana Agente': 'ana.agente@slepvalparaiso.cl', 'Gustavo Salinas': 'mauricio@slepvalparaiso.cl', Otro: '12345678-5',
+    });
+  });
+  it('solo la administración de la plataforma importa y el archivo es obligatorio', async () => {
+    await expect(svc.run({ ...admin(), roles: ['FUNCIONARIO'] }, file(), { cola: 'TIJ' }, true)).rejects.toMatchObject({ status: 403 });
+    await expect(svc.run(admin(), undefined, { cola: 'TIJ' }, true)).rejects.toMatchObject({ status: 400 });
+    await expect(svc.run(admin(), file(), { cola: 'NOEXISTE' }, true)).rejects.toMatchObject({ status: 400 });
+    await expect(svc.run(admin(), { buffer: Buffer.from('a,b\n1,2'), size: 7, originalname: 'x.csv' } as unknown as Express.Multer.File, { cola: 'TIJ' }, true)).rejects.toMatchObject({ status: 400 });
+  });
+  it('la vista previa no guarda y avisa de los agentes sin cuenta; con la asignación los reconoce', async () => {
+    const pre = await svc.run(admin(), file(), { cola: 'TIJ' }, true);
+    expect(pre).toMatchObject({ dryRun: true, applied: false, summary: { errors: 0, total: 3, tickets: 2, spam: 1, existing: 0 } });
+    expect(pre.findings.some((f) => f.code === 'AGENTE' && f.message.includes('Ana Agente'))).toBe(true);
+    expect(pre.rows.map((r) => r.tickets).reduce((a, b) => a + b, 0)).toBe(2);
+    expect(await prisma.ticket.count()).toBe(0);
+    const mapped = await svc.run(admin(), file(), { cola: 'TIJ', agentes: 'Ana Agente = ana.agente@slepvalparaiso.cl' }, true);
+    expect(mapped.summary.matchedAgents).toBe(1);
+    expect(mapped.findings.some((f) => f.code === 'AGENTE')).toBe(false);
+  });
+  it('aplica con la asignación, numera, asigna al agente y no duplica al repetir', async () => {
+    const o = { cola: 'TIJ', agentes: 'Ana Agente = ana.agente@slepvalparaiso.cl' };
+    const done = await svc.run(admin(), file(), o, false);
+    expect(done).toMatchObject({ dryRun: false, applied: true, summary: { tickets: 2, errors: 0 } });
+    const t = await prisma.ticket.findMany({ orderBy: { createdAt: 'asc' }, include: { assignee: true } });
+    expect(t.map((x) => x.code)).toEqual(['MA-2026-0001', 'MA-2026-0002']);
+    expect(t[1].assignee?.fullName).toBe('Ana Agente Real');
+    const again = await svc.run(admin(), file(), o, false);
+    expect(again.summary).toMatchObject({ tickets: 0, existing: 2 });
+    expect(await prisma.ticket.count()).toBe(2);
+  });
+  it('con el RUN completo y los correos automáticos incluidos, lo respeta', async () => {
+    const pre = await svc.run(admin(), file(), { cola: 'TIJ', spam: '1', rut: 'completo' }, true);
+    expect(pre.summary.spam).toBe(0);
+    expect(pre.summary.tickets).toBe(1); // el tercero (correo automático) es nuevo; los otros dos ya estaban
   });
 });

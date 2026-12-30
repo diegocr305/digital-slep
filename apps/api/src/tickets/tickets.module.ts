@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
-import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser } from '../auth/auth';
 import { RequireModule } from '../catalog/modules.module';
 import { MAX_TICKET_FILES, MAX_VIDEO } from '../common/evidence';
+import { JiraImportOptions, JiraImportService } from './jira-import.service';
 import { SchoolPortalController, SchoolPortalService, SchoolStaffAdminController } from './school-portal';
 import { TicketAdminService } from './tickets-admin.service';
 import { TicketsService } from './tickets.service';
@@ -72,7 +73,11 @@ export class TicketsController {
 @Controller('api/v1/ticket-admin')
 @RequireModule('mesa_ayuda_admin')
 export class TicketAdminController {
-  constructor(private readonly svc: TicketAdminService) {}
+  constructor(private readonly svc: TicketAdminService, private readonly jira: JiraImportService) {}
+  /** Importa tickets de un CSV de Jira: vista previa (dryRun=true, por defecto) y aplicación (dryRun=false). Solo la administración de la plataforma. */
+  @Post('import-jira') @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 8 * 1024 * 1024 } }))
+  importJira(@UploadedFile() f: Express.Multer.File | undefined, @Query() q: JiraImportOptions & { dryRun?: string }, @CurrentUser() u: AuthUser) { return this.jira.run(u, f, q, q.dryRun !== 'false'); }
   @Get('queues') list() { return this.svc.adminList(); }
   @Post('defaults') @HttpCode(200) defaults(@CurrentUser() u: AuthUser) { return this.svc.defaults(u); }
   @Post('queues') @HttpCode(200) createQueue(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.createQueue(u, b); }
@@ -92,5 +97,5 @@ export class TicketAdminController {
   @Post('replies/:id') @HttpCode(200) updateReply(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.updateReply(u, id, b); }
 }
 
-@Module({ controllers: [TicketsController, TicketAdminController, SchoolPortalController, SchoolStaffAdminController], providers: [TicketsService, TicketAdminService, TicketSlaService, SchoolPortalService], exports: [TicketsService, TicketSlaService] })
+@Module({ controllers: [TicketsController, TicketAdminController, SchoolPortalController, SchoolStaffAdminController], providers: [TicketsService, TicketAdminService, JiraImportService, TicketSlaService, SchoolPortalService], exports: [TicketsService, TicketSlaService] })
 export class TicketsModule {}

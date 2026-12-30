@@ -5,12 +5,13 @@ import { api, errorMessage } from '../../lib/api';
 import { AdminQueue } from './admin/adminTypes';
 import { CategoriesTab } from './admin/CategoriesTab';
 import { HoursSlaTab } from './admin/HoursSlaTab';
+import { JiraImportTab } from './admin/JiraImportTab';
 import { RepliesTab } from './admin/RepliesTab';
 import { ReportTab } from './admin/ReportTab';
 import { SchoolStaffTab } from './admin/SchoolStaffTab';
 import { TeamTab } from './admin/TeamTab';
 
-type Tab = 'solicitudes' | 'escuelas' | 'equipo' | 'plazos' | 'respuestas' | 'opciones' | 'informe';
+type Tab = 'solicitudes' | 'escuelas' | 'equipo' | 'plazos' | 'respuestas' | 'opciones' | 'informe' | 'importar';
 
 function OptionsTab({ q, onSaved }: { q: AdminQueue; onSaved: () => void }) {
   const [name, setName] = useState(q.name);
@@ -90,7 +91,7 @@ export function TicketAdminPage() {
             <>
               <Tabs<Tab> label="Secciones de la administración" value={tab} onChange={setTab} tabs={[
                 { id: 'solicitudes', label: 'Tipos de solicitud' }, { id: 'escuelas', label: 'Establecimientos' }, { id: 'equipo', label: 'Equipo y visibilidad' }, { id: 'plazos', label: 'Horario y plazos' },
-                { id: 'respuestas', label: 'Respuestas frecuentes' }, { id: 'opciones', label: 'Opciones' }, { id: 'informe', label: 'Informe' },
+                { id: 'respuestas', label: 'Respuestas frecuentes' }, { id: 'opciones', label: 'Opciones' }, { id: 'informe', label: 'Informe' }, { id: 'importar', label: 'Importar de Jira' },
               ]} />
               {tab === 'solicitudes' && <CategoriesTab key={q.id + JSON.stringify(q.categories)} q={q} onSaved={refresh} />}
               {tab === 'escuelas' && <SchoolStaffTab />}
@@ -98,6 +99,7 @@ export function TicketAdminPage() {
               {tab === 'plazos' && <HoursSlaTab key={q.id + JSON.stringify([q.hours, q.sla])} q={q} onSaved={refresh} />}
               {tab === 'respuestas' && <RepliesTab key={q.id} queueId={q.id} />}
               {tab === 'opciones' && <OptionsTab key={q.id + q.name + q.copyTeam + q.active} q={q} onSaved={refresh} />}
+              {tab === 'importar' && <JiraImportTab q={q} />}
               {tab === 'informe' && <ReportTab queues={list.data.map((x) => ({ id: x.id, name: x.name }))} />}
             </>
           )}

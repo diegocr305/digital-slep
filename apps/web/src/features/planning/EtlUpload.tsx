@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { Alert, Button, Card, Column, DataTable } from '../../components/ui';
 import { TemplateButton } from '../../components/TemplateButton';
 import { ApiError, errorMessage, uploadFiles } from '../../lib/api';
@@ -28,6 +28,8 @@ export function EtlUpload<R>({ endpoint, accept, label, hint, columns, rowKey, s
   const [file, setFile] = useState<File | undefined>();
   const [result, setResult] = useState<EtlResult<R> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Si cambian las opciones de la carga, la vista previa anterior deja de valer.
+  useEffect(() => { setResult(null); }, [query]);
   const run = useMutation({
     mutationFn: (dryRun: boolean) => uploadFiles<EtlResult<R>>(endpoint, { file }, `?dryRun=${dryRun}${query}`),
     onSuccess: (r) => { setResult(r); if (r.applied) { qc.invalidateQueries(); invalidate.forEach((k) => qc.invalidateQueries({ queryKey: k })); } },

@@ -87,3 +87,13 @@ sudo rm /opt/slep-digital/tmp/jira.csv /opt/slep-digital/tmp/agentes.json
 ```
 
 `agentes.json` relaciona el nombre que trae Jira con la cuenta de la plataforma (RUN o correo). Varios nombres pueden apuntar a la misma persona; la nota de origen de cada ticket conserva el nombre original de Jira.
+
+### Importar desde la pantalla (sin servidor ni llave)
+
+La administración de la plataforma también puede importar el CSV desde **Administrar la mesa de ayuda → Importar de Jira**:
+
+1. Escriba la asignación de agentes (una línea por persona: `Nombre en Jira = correo institucional`; varios nombres pueden ir a la misma persona) y elija si oculta los RUN y si incluye los correos automáticos.
+2. Elija el CSV exportado de Jira (hasta 8 MB) y pulse **Vista previa**. No guarda nada: muestra el total de filas, los tickets nuevos, los ya importados, los correos automáticos omitidos, los avisos (agentes sin cuenta, tipos que no existen en la cola) y los errores.
+3. Sin errores, pulse **Importar**. Si cambia alguna opción, hay que volver a hacer la vista previa.
+
+Hace lo mismo que el script `importar-jira`, con las mismas reglas (código correlativo, claves ocultas, repetir no duplica). Solo lo ejecuta quien tiene el rol de administración de la plataforma. Los tickets importados están cerrados: en la Bandeja se ven con el estado «Cerradas y canceladas» o «Todas», y se buscan por el código o por la clave de Jira (por ejemplo `SOP-219`).
