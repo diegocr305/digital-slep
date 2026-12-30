@@ -22,6 +22,7 @@ describe('catálogo en Excel', () => {
     const p = r.plans[0];
     expect(p).toMatchObject({ instrument: 'CDC', code: 'CDC-2027', cadence: 'MENSUAL', status: 'VIGENTE', periodFrom: '2027-01-01', periodTo: '2027-12-31' });
     expect(p.periods).toHaveLength(12);
+    expect(p.meta).toMatchObject({ resolucion: 'Resolución o decreto que fija los indicadores' });
     expect(p.periods[0]).toEqual({ key: '2027-01', label: 'Enero 2027' });
     expect(p.indicators.map((i) => i.code)).toEqual(['CDC-2027-I01', 'CDC-2027-I02']);
     const i1 = p.indicators[0];

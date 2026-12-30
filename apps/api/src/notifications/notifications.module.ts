@@ -5,6 +5,7 @@ import { AttendanceModule, AttendanceService } from '../attendance/attendance.mo
 import { RecoveryService } from '../assets/recovery.service';
 import { AuthUser, CurrentUser } from '../auth/auth';
 import { ModuleAccessService, RequireModule } from '../catalog/modules.module';
+import { CdcModule, CdcService } from '../planning/cdc.module';
 import { subrogationState } from '../org/subrogation';
 import { LegalModule } from '../legal/legal.module';
 import { LegalService } from '../legal/legal.service';
@@ -32,6 +33,7 @@ export class PendingService {
     private readonly prisma: PrismaService, private readonly modules: ModuleAccessService, private readonly permits: PermitsService,
     private readonly attendance: AttendanceService, private readonly tickets: TicketsService, private readonly recovery: RecoveryService,
     private readonly notify: NotifyService, private readonly monitoring: MonitoringService, private readonly cdp: CdpService, private readonly legal: LegalService,
+    private readonly cdc: CdcService,
   ) {}
 
   /** Cada fuente se calcula por separado: si una falla, las demás se informan igual. */
@@ -76,6 +78,9 @@ export class PendingService {
     }
     // Planificación: indicadores por reportar, observados por corregir y reportes por revisar.
     const m = !(await can('planificacion')) ? { toReport: [], observed: [], toReview: [] } as Awaited<ReturnType<MonitoringService['pendingFor']>> : await this.safe('monitoreo', () => this.monitoring.pendingFor(u), { toReport: [], observed: [], toReview: [] } as Awaited<ReturnType<MonitoringService['pendingFor']>>);
+    // CDC: reportes mensuales y medios por cargar, devueltos por corregir y entregas por revisar (con su propio flujo).
+    const cd = !(await can('planificacion')) ? m : await this.safe('cdc', () => this.cdc.pendingFor(u), m);
+    if (cd !== m) { m.toReport.push(...cd.toReport); m.observed.push(...cd.observed); m.toReview.push(...cd.toReview); }
     if (m.toReport.length) items.push({ code: 'monitoreo_reportar', label: 'Indicadores de planificación por reportar', count: m.toReport.length, to: m.toReport[0].to, entries: m.toReport.slice(0, 10) });
     if (m.observed.length) items.push({ code: 'monitoreo_observado', label: 'Reportes de indicadores observados por corregir', count: m.observed.length, to: m.observed[0].to, entries: m.observed.slice(0, 10) });
     if (m.toReview.length) items.push({ code: 'monitoreo_revisar', label: 'Reportes de indicadores por revisar', count: m.toReview.length, to: m.toReview[0].to, entries: m.toReview.slice(0, 10) });
@@ -247,5 +252,5 @@ export class MailPreviewController {
   }
 }
 
-@Module({ imports: [PermitsModule, AttendanceModule, TicketsModule, MonitoringModule, CdpModule, LegalModule], controllers: [PendingController, MailPreviewController], providers: [PendingService], exports: [PendingService] })
+@Module({ imports: [PermitsModule, AttendanceModule, TicketsModule, MonitoringModule, CdcModule, CdpModule, LegalModule], controllers: [PendingController, MailPreviewController], providers: [PendingService], exports: [PendingService] })
 export class NotificationsModule {}

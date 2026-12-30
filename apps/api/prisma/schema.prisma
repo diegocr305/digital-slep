@@ -871,6 +871,7 @@ model EvidenceFile {
   monitoringReports MonitoringReport[]
   legalFiles        LegalFile[]
   adpFiles          AdpFile[]
+  cdcMediaFiles     CdcMediaFile[]
   adpDocuments      AdpDocument[]
 }
 
@@ -1146,6 +1147,9 @@ model MonitoringIndicator {
   plan             MonitoringPlan     @relation(fields: [planId], references: [id], onDelete: Cascade)
   reports          MonitoringReport[]
   adpMedia         AdpMedium[]
+  cdcReports       CdcReport[]
+  cdcMonitoring    CdcMonitoring[]
+  cdcDeliveries    CdcMediaDelivery[]
 
   @@unique([planId, code])
 }
@@ -1954,4 +1958,108 @@ model OirsSetting {
   value     Json
   validated Boolean  @default(false)
   updatedAt DateTime @updatedAt
+}
+
+// ---------- CDC: antecedentes mensuales, medios de verificación, monitoreo y revisión de Planificación ----------
+
+/// Reporte mensual de un indicador completo. Corregir una entrega devuelta crea una versión nueva; la entrega original no se modifica.
+model CdcReport {
+  id           String              @id @default(uuid()) @db.Uuid
+  indicatorId  String              @db.Uuid
+  /// aaaa-mm
+  periodKey    String
+  version      Int
+  numerator    Decimal?            @db.Decimal(18, 4)
+  denominator  Decimal?            @db.Decimal(18, 4)
+  /// Calculado a partir del numerador y el denominador.
+  result       Decimal?            @db.Decimal(18, 4)
+  comment      String?
+  /// BORRADOR | ENVIADO | DEVUELTO | VALIDADO
+  status       String              @default("BORRADOR")
+  /// plataforma | excel
+  source       String              @default("plataforma")
+  authorId     String?             @db.Uuid
+  submittedAt  DateTime?
+  reviewerId   String?             @db.Uuid
+  reviewedAt   DateTime?
+  reviewNote   String?
+  cureDeadline DateTime?           @db.Date
+  /// Revisión guardada sin finalizar: { decision, note, cureDeadline }
+  reviewDraft  Json?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  indicator    MonitoringIndicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+
+  @@unique([indicatorId, periodKey, version])
+}
+
+/// Monitoreo mensual de Planificación: numerador y denominador efectivos. Convive con el reporte del equipo y nunca lo modifica.
+model CdcMonitoring {
+  id          String              @id @default(uuid()) @db.Uuid
+  indicatorId String              @db.Uuid
+  periodKey   String
+  version     Int
+  numerator   Decimal?            @db.Decimal(18, 4)
+  denominator Decimal?            @db.Decimal(18, 4)
+  result      Decimal?            @db.Decimal(18, 4)
+  comment     String?
+  authorId    String?             @db.Uuid
+  createdAt   DateTime            @default(now())
+  indicator   MonitoringIndicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+
+  @@unique([indicatorId, periodKey, version])
+}
+
+/// Entrega de un medio de verificación para un plazo. El medio (código, nombre, periodicidad y plazos) viene de la ficha del indicador (extra.medios).
+model CdcMediaDelivery {
+  id           String              @id @default(uuid()) @db.Uuid
+  indicatorId  String              @db.Uuid
+  mediumCode   String
+  dueDate      DateTime            @db.Date
+  /// PENDIENTE | CARGADO | OBSERVADO | VALIDADO
+  status       String              @default("PENDIENTE")
+  reviewerId   String?             @db.Uuid
+  reviewedAt   DateTime?
+  reviewNote   String?
+  cureDeadline DateTime?           @db.Date
+  reviewDraft  Json?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  indicator    MonitoringIndicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+  files        CdcMediaFile[]
+
+  @@unique([indicatorId, mediumCode, dueDate])
+}
+
+/// Archivo de un medio. Reemplazar crea una versión nueva del mismo archivo (slot); las versiones anteriores se conservan.
+model CdcMediaFile {
+  id           String           @id @default(uuid()) @db.Uuid
+  deliveryId   String           @db.Uuid
+  slot         String           @db.Uuid
+  version      Int
+  current      Boolean          @default(true)
+  name         String
+  evidenceId   String           @db.Uuid
+  uploadedById String           @db.Uuid
+  createdAt    DateTime         @default(now())
+  delivery     CdcMediaDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  evidence     EvidenceFile     @relation(fields: [evidenceId], references: [id])
+
+  @@index([deliveryId, slot])
+}
+
+/// Actuaciones del CDC (historial): envíos, devoluciones, validaciones, cargas de archivos y monitoreos.
+model CdcEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  planId      String   @db.Uuid
+  indicatorId String?  @db.Uuid
+  periodKey   String?
+  mediumCode  String?
+  type        String
+  actorId     String?  @db.Uuid
+  note        String?
+  data        Json?
+  createdAt   DateTime @default(now())
+
+  @@index([planId, indicatorId, createdAt])
 }

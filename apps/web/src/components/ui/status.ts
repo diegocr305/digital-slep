@@ -46,6 +46,18 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   COMPLETADA: { label: 'Completada', tone: 'success' },
   VIGENTE: { label: 'Vigente', tone: 'info' },
   VENCIDO: { label: 'Vencido', tone: 'danger' },
+  // CDC (reporte mensual y medios de verificación)
+  CDC_SIN_DATOS: { label: 'Sin datos', tone: 'neutral' },
+  CDC_BORRADOR: { label: 'Borrador', tone: 'info' },
+  CDC_ENVIADO: { label: 'En revisión', tone: 'warning' },
+  CDC_DEVUELTO: { label: 'Devuelto', tone: 'danger' },
+  CDC_VALIDADO: { label: 'Validado', tone: 'success' },
+  CDC_FUTURO: { label: 'Aún no se habilita', tone: 'neutral' },
+  CDC_PENDIENTE: { label: 'Pendiente de carga', tone: 'warning' },
+  CDC_VENCIDO: { label: 'Plazo vencido', tone: 'danger' },
+  CDC_NO_EXIGIBLE: { label: 'No exigible todavía', tone: 'neutral' },
+  CDC_CARGADO: { label: 'En revisión', tone: 'warning' },
+  CDC_OBSERVADO: { label: 'Con observaciones', tone: 'danger' },
 };
 
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s.replaceAll('_', ' ').toLowerCase();

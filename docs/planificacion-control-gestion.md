@@ -194,3 +194,7 @@ Planificación puede armar y migrar el catálogo de un instrumento sin depender 
 - **Seguridad de la carga:** primero vista previa con errores y advertencias; importar es repetible, actualiza fichas, agrega indicadores y medios nuevos, conserva las otras claves de la ficha y nunca borra reportes. El libro de ejemplo no se puede importar sin reemplazar el título.
 - **Cuando salga el decreto:** se carga un libro con el código nuevo (por ejemplo `CDC-2027`); los reportes de años anteriores no se tocan.
 - El archivo JSON de recursos del aplicativo anterior se sigue aceptando en la misma pantalla.
+
+## CDC
+
+El Convenio de Desempeño Colectivo tiene sus propias pantallas (listado, ficha, reporte mensual, medios de verificación, monitoreo, revisión e historial). Ver `cdc-antecedentes.md`: reglas, lo que hay que definir con Planificación y los datos que faltan para probar con información real.

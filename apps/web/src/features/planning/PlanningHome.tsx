@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Card, EmptyState, LinkButton, PageTitle } from '../../components/ui';
+import { CdcPage } from './cdc/CdcPage';
 import { MONITORED_ROUTES, MonitoringPage } from './MonitoringPage';
 import { api } from '../../lib/api';
 import { AdpIiPage } from './adp2/AdpIiPage';
@@ -76,6 +77,7 @@ export function InstrumentPending() {
   const { code = '' } = useParams();
   const instrument = MONITORED_ROUTES[code];
   if (code === 'adp_ii') return <AdpIiPage />;
+  if (code === 'cdc') return <CdcPage />;
   if (instrument) return <MonitoringPage instrument={instrument} />;
   const label = GROUPS.flatMap((g) => g.items).find((i) => i.code.toLowerCase() === code)?.short ?? 'Instrumento';
   return (

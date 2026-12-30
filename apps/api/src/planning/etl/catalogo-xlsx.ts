@@ -56,7 +56,7 @@ const MED_COLS: Record<string, string[]> = {
 const CUT_COLS: Record<string, string[]> = { key: ['clave', 'codigo'], label: ['etiqueta', 'nombre'], due: ['plazo', 'fecha'] };
 const PLAN_KEYS: Record<string, string[]> = {
   instrument: ['instrumento'], code: ['codigo', 'codigo plan'], title: ['titulo', 'nombre'], from: ['desde', 'inicio', 'vigencia desde'], to: ['hasta', 'termino', 'vigencia hasta'],
-  cadence: ['periodicidad', 'frecuencia', 'monitoreo'], status: ['estado'], owner: ['responsable', 'directivo'], resolution: ['resolucion', 'decreto', 'resolucion decreto', 'rex'],
+  cadence: ['periodicidad', 'frecuencia', 'monitoreo'], status: ['estado'], owner: ['responsable', 'directivo'], resolution: ['resolucion', 'decreto', 'resolucion decreto', 'resolucion o decreto', 'rex'],
 };
 
 function table(sheet: SheetGrid | undefined, cols: Record<string, string[]>) {

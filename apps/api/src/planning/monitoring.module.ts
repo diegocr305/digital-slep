@@ -292,7 +292,8 @@ export class MonitoringService {
     const out = { toReport: [] as { label: string; to: string }[], observed: [] as { label: string; to: string }[], toReview: [] as { label: string; to: string }[] };
     if (!grants.length && !admin) return out;
     const today = DATE(now);
-    const plans = await this.prisma.monitoringPlan.findMany({ where: { status: 'VIGENTE', instrument: { in: [...MONITORED] } }, include: { indicators: { select: { id: true, code: true, shortName: true, name: true } } } });
+    // El CDC tiene su propio flujo (reporte mensual, medios y revisión) y sus propios pendientes: ver cdc.module.ts.
+    const plans = await this.prisma.monitoringPlan.findMany({ where: { status: 'VIGENTE', instrument: { in: MONITORED.filter((x) => x !== 'CDC') } }, include: { indicators: { select: { id: true, code: true, shortName: true, name: true } } } });
     const link = (p: { id: string; instrument: string }, key: string) => `/planificacion/${p.instrument.toLowerCase()}?plan=${p.id}&corte=${encodeURIComponent(key)}`;
     for (const p of plans) {
       const periods = (p.periods as unknown as Period[]) ?? [];

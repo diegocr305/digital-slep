@@ -18,7 +18,7 @@ export const GRANT_ROLES: Record<string, string[]> = {
   FH: ['administrador', 'reporta', 'revisa'],
   PAL: ['administrador', 'reporta', 'revisa'],
   PEL: ['administrador', 'reporta', 'revisa'],
-  CDC: ['administrador', 'reporta'],
+  CDC: ['administrador', 'reporta', 'revisa'],
   PMG: ['administrador', 'reporta', 'revisa'],
 };
 export const ROLE_LABEL_PLANNING: Record<string, string> = {

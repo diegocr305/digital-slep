@@ -9,7 +9,7 @@ interface Person { id: string; name: string; position: string | null; unit: stri
 interface Option { id: string; label: string; group: string | null }
 const ROLES: Record<string, string[]> = {
   PLANIFICACION: ['administrador'], ADP_EE: ['administrador', 'coordinacion', 'comision'], ADP_II: ['administrador', 'reporta', 'revisa'], CGE: ['administrador'],
-  FH: ['administrador', 'reporta', 'revisa'], PAL: ['administrador', 'reporta', 'revisa'], PEL: ['administrador', 'reporta', 'revisa'], CDC: ['administrador', 'reporta'], PMG: ['administrador', 'reporta', 'revisa'],
+  FH: ['administrador', 'reporta', 'revisa'], PAL: ['administrador', 'reporta', 'revisa'], PEL: ['administrador', 'reporta', 'revisa'], CDC: ['administrador', 'reporta', 'revisa'], PMG: ['administrador', 'reporta', 'revisa'],
 };
 const INSTRUMENT: Record<string, string> = {
   PLANIFICACION: 'Planificación (administración general)', ADP_EE: 'ADP Directores de establecimientos', ADP_II: 'ADP II', CGE: 'CGE', FH: 'FH', PAL: 'PAL', PEL: 'PEL', CDC: 'CDC', PMG: 'PMG',
