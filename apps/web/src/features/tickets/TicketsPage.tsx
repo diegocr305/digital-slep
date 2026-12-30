@@ -58,7 +58,7 @@ function Inbox() {
           <option value="todas">Todas</option><option value="yo">Asignadas a mí</option><option value="sin_asignar">Sin asignar</option>
         </SelectField>
         <SelectField label="Estado" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-          <option value="">Abiertas</option>{['NUEVO', 'EN_CURSO', 'EN_ESPERA', 'RESUELTO'].map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}<option value="cerradas">Cerradas y canceladas</option>
+          <option value="">Abiertas</option>{['NUEVO', 'EN_CURSO', 'EN_ESPERA', 'RESUELTO'].map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}<option value="cerradas">Cerradas y canceladas</option><option value="todas">Todas</option>
         </SelectField>
         <SelectField label="Plazo" value={sla} onChange={(e) => { setSla(e.target.value); setPage(1); }}>
           <option value="">Todos</option><option value="vencidos">Solo vencidos</option>

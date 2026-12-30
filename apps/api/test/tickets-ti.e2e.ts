@@ -413,7 +413,44 @@ describe('avisos al equipo y a quien solicita', () => {
     await http().post(`/api/v1/tickets/${id}/comments`).set(as(REQ)).field('body', 'Le respondo lo que pidió.');
     expect(await marks('ticket_respuesta_solicitante', since)).toEqual([ID[AG1]]);
   });
-  it('sin buzón configurado el aviso queda registrado como omitido y no falla la operación', async () => {
+  it('el correo de la respuesta lleva el texto; si trae una clave provisoria, el texto no sale por correo', async () => {
+    const mail = vi.mocked(sendMailSpaced);
+    mail.mockClear();
+    const keep = { h: process.env.SMTP_HOST, u: process.env.SMTP_USER, p: process.env.SMTP_PASS };
+    process.env.SMTP_HOST = 'smtp.prueba.invalid'; process.env.SMTP_USER = 'digital@slepvalparaiso.cl'; process.env.SMTP_PASS = 'abcdefghijklmnop';
+    const sent = async () => { await new Promise((res) => setTimeout(res, 300)); await app.get(NotifyService).flush(); return mail.mock.calls.map((c) => c[1]).filter((m) => m.to === 'funcionaria@slepvalparaiso.cl' && /tienes una respuesta/.test(m.subject)); };
+    try {
+      const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' })).body.id as string;
+      mail.mockClear();
+      await reply(AG1, id, { body: 'Revise el cable de red del equipo.\nLuego reinicie el router.' });
+      const [m1] = await sent();
+      expect(m1, 'no salió el aviso de respuesta').toBeTruthy();
+      expect(m1.text).toContain('Revise el cable de red del equipo.');
+      expect(m1.text).toContain('Luego reinicie el router.');
+      expect(m1.html).toContain('white-space:pre-line');
+      expect(m1.html).toContain('Revise el cable de red del equipo.');
+      mail.mockClear();
+      const [pw] = (await post(AG1, '/tickets/secrets', { count: 1 })).body.passwords as string[];
+      await reply(AG1, id, { body: `Su clave provisoria es ${pw}`, secrets: JSON.stringify([pw]) });
+      const [m2] = await sent();
+      expect(m2, 'no salió el aviso de la respuesta con clave').toBeTruthy();
+      expect(m2.text).not.toContain(pw);
+      expect(m2.html).not.toContain(pw);
+      expect(m2.text).not.toContain('Su clave provisoria es');
+      expect(m2.text).toContain('clave provisoria');
+    } finally {
+      for (const [k, v] of [['SMTP_HOST', keep.h], ['SMTP_USER', keep.u], ['SMTP_PASS', keep.p]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+  });
+  it('el listado de la bandeja distingue abiertas, cerradas y todas, y busca por la clave externa', async () => {
+    const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Importada de Jira', description: 'Ticket histórico.' })).body.id as string;
+    await prisma.ticket.update({ where: { id }, data: { status: 'CERRADO', closedAt: new Date(), resolvedAt: new Date(), source: 'JIRA', externalId: 'SOP-219' } });
+    const list = async (qs: string) => ((await http().get(`/api/v1/tickets/queue${qs}`).set(as(AG1))).body.data as { id: string }[]).map((t) => t.id);
+    expect(await list('')).not.toContain(id);
+    expect(await list('?status=cerradas')).toContain(id);
+    expect(await list('?status=todas')).toContain(id);
+    expect(await list('?status=todas&query=SOP-219')).toEqual([id]);
+  });  it('sin buzón configurado el aviso queda registrado como omitido y no falla la operación', async () => {
     await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Consulta general', description: 'Una consulta cualquiera de TI.' });
     await app.get(NotifyService).flush();
     const ev = await prisma.auditEvent.findFirst({ where: { action: 'mail.skipped' } });

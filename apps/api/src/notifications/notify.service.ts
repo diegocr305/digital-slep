@@ -10,6 +10,8 @@ export interface Notice {
   title: string;
   /** Párrafos introductorios. */
   intro: string[];
+  /** Texto citado del mensaje (por ejemplo, la respuesta de la mesa de ayuda). Respeta los saltos de línea. */
+  quote?: string;
   /** Lista destacada (días, solicitudes...). */
   items?: string[];
   /** Pasos a seguir, numerados. */
@@ -63,6 +65,7 @@ export class NotifyService {
     const link = (to: string) => (to.startsWith('http') ? to : `${base}${to}`);
     const text = [
       `${n.title}`, '', `Hola ${firstName(name)}:`, '', ...n.intro, '',
+      ...(n.quote ? [...n.quote.split('\n').map((l) => `  > ${l}`), ''] : []),
       ...(n.items?.length ? [...n.items.map((i) => `  - ${i}`), ''] : []),
       ...(n.alert ? [n.alert, ''] : []),
       ...(n.steps?.length ? ['Qué debes hacer:', ...n.steps.map((s, i) => `  ${i + 1}. ${s}`), ''] : []),
@@ -84,6 +87,7 @@ ${qa ? `<tr><td colspan="2" style="background:#fff4e5;color:#9a3412;font-size:13
 <h1 style="margin:0 0 16px;font-size:20px;color:${NAVY}">${esc(n.title)}</h1>
 <p style="margin:0 0 12px;font-size:15px">Hola ${esc(firstName(name))}:</p>
 ${n.intro.map((p) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.5">${esc(p)}</p>`).join('')}
+${n.quote ? `<div style="margin:8px 0 16px;padding:12px 16px;background:#f4f6fa;border-left:4px solid #0f69b4;font-size:14px;line-height:1.6;white-space:pre-line">${esc(n.quote)}</div>` : ''}
 ${n.items?.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 16px;background:#f4f6fa;border-left:4px solid ${NAVY}"><tr><td style="padding:12px 16px;font-size:14px;line-height:1.6">${n.items.map((i) => `&bull; ${esc(i)}`).join('<br>')}</td></tr></table>` : ''}
 ${n.alert ? `<p style="margin:0 0 16px;padding:10px 14px;background:#fdecee;border-left:4px solid #eb3c46;font-size:14px">${esc(n.alert)}</p>` : ''}
 ${n.steps?.length ? `<p style="margin:16px 0 6px;font-size:15px;font-weight:bold;color:${NAVY}">Qué debes hacer</p><ol style="margin:0 0 16px 20px;padding:0;font-size:14px;line-height:1.6">${n.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}

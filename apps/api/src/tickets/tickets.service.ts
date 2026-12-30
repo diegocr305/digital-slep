@@ -53,6 +53,8 @@ export const replyDef = z.object({
 /** Qué cola y con qué alcance atiende una persona. */
 interface AgentCtx { all: boolean; queues: Map<string, { role: string; scope: string; groups: string[] }> }
 
+/** Texto de una respuesta para citarlo en el correo: sin saltos de línea de más y con tope de largo. */
+const quoteOf = (text: string) => { const t = text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim(); return t.length > 2500 ? `${t.slice(0, 2500).trimEnd()}…\n(Continúa en la plataforma)` : t; };
 @Injectable()
 export class TicketsService {
   constructor(
@@ -193,7 +195,7 @@ export class TicketsService {
         await tx.ticket.update({ where: { id: ticket.id }, data: { firstResponseAt: now, status: autoClosed ? 'CERRADO' : 'EN_CURSO', ...(autoClosed ? { resolvedAt: now, closedAt: now, autoClosed: true } : {}) } });
         await this.audit.record({ actorId: u.id, action: 'ticket.auto_reply', entity: 'Ticket', entityId: ticket.id, diff: { category: cat.name, closed: autoClosed } }, tx);
       });
-      this.notify.toUser(u.id, 'ticket_autorespuesta', () => this.notice(ticket, 'respuesta a tu solicitud', 'Tu solicitud tiene respuesta', ['La mesa de ayuda respondió tu solicitud automáticamente.']));
+      this.notify.toUser(u.id, 'ticket_autorespuesta', () => this.notice(ticket, 'respuesta a tu solicitud', 'Tu solicitud tiene respuesta', ['La mesa de ayuda respondió tu solicitud automáticamente.'], { quote: quoteOf(text) }));
     }
     if (cat.queue.copyTeam) this.notify.toUsers(await this.team(cat.queueId, [u.id]), 'ticket_nuevo', () => this.notice(ticket, 'solicitud nueva', 'Llegó una solicitud nueva a la mesa', [`${me?.fullName ?? u.fullName} creó una solicitud en «${cat.name}».`], { steps: ['Abre la solicitud y toma la atención, o asígnala.'] }));
     // Quien pidió la solicitud recibe la confirmación con su código (si la respuesta es automática, ya recibe esa respuesta).
@@ -232,19 +234,21 @@ export class TicketsService {
     const and: Prisma.TicketWhereInput[] = [];
     if (visible) and.push(visible);
     if (q.queueId && (c.all || c.queues.has(q.queueId))) and.push({ queueId: q.queueId });
-    and.push({ status: q.status === 'cerradas' ? { in: ['CERRADO', 'CANCELADO'] } : q.status && (OPEN_STATUSES as readonly string[]).includes(q.status) ? q.status : { in: [...OPEN_STATUSES] } });
+    // Sin filtro: abiertas. «cerradas»: cerradas y canceladas (incluye lo importado de Jira o Freshdesk). «todas»: sin filtrar por estado.
+    if (q.status !== 'todas') and.push({ status: q.status === 'cerradas' ? { in: ['CERRADO', 'CANCELADO'] } : q.status && (OPEN_STATUSES as readonly string[]).includes(q.status) ? q.status : { in: [...OPEN_STATUSES] } });
     if (q.who === 'yo') and.push({ assigneeId: u.id });
     else if (q.who === 'sin_asignar') and.push({ assigneeId: null });
     if (q.sla === 'vencidos') and.push({ status: { in: WORKING }, slaPausedAt: null, OR: [{ slaDueAt: { lt: new Date() } }, { firstResponseAt: null, firstResponseDueAt: { lt: new Date() } }] });
     if (q.query?.trim()) {
       const s = q.query.trim();
-      and.push({ OR: [{ code: { contains: s, mode: 'insensitive' } }, { title: { contains: s, mode: 'insensitive' } }, { requester: { fullName: { contains: s, mode: 'insensitive' } } }] });
+      and.push({ OR: [{ code: { contains: s, mode: 'insensitive' } }, { externalId: { contains: s, mode: 'insensitive' } }, { title: { contains: s, mode: 'insensitive' } }, { requester: { fullName: { contains: s, mode: 'insensitive' } } }] });
     }
     const where: Prisma.TicketWhereInput = { AND: and };
+    const closedView = q.status === 'cerradas' || q.status === 'todas'; // lo más reciente primero
     const page = Math.max(1, Number(q.page) || 1);
     const [total, rows] = await Promise.all([
       this.prisma.ticket.count({ where }),
-      this.prisma.ticket.findMany({ where, orderBy: [{ slaDueAt: 'asc' }], skip: (page - 1) * PAGE, take: PAGE, include: this.include }),
+      this.prisma.ticket.findMany({ where, orderBy: closedView ? [{ createdAt: 'desc' }] : [{ slaDueAt: 'asc' }], skip: (page - 1) * PAGE, take: PAGE, include: this.include }),
     ]);
     const data = rows.map((t) => this.row(t)).sort((a, b) => Number(b.overdue || b.firstResponseOverdue) - Number(a.overdue || a.firstResponseOverdue) || (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9));
     return { total, page, pageSize: PAGE, data };
@@ -397,8 +401,13 @@ export class TicketsService {
       if (reply) await tx.ticketReply.update({ where: { id: reply.id }, data: { uses: { increment: 1 } } });
       await this.audit.record({ actorId: u.id, action: 'ticket.reply', entity: 'Ticket', entityId: id, diff: { status: to, template: reply?.title ?? null, secrets: protectedBody.secrets.length } }, tx);
     });
-    // El aviso no lleva el texto del mensaje: las claves se leen solo dentro de la plataforma.
-    this.notify.toUser(t.requesterId, 'ticket_respuesta', () => this.notice(t, 'tienes una respuesta', 'Tu solicitud tiene una respuesta', ['El equipo de la mesa de ayuda respondió tu solicitud.'], to === 'EN_ESPERA' ? { alert: 'Falta una respuesta tuya para continuar.' } : {}));
+    // El aviso lleva el texto de la respuesta. Si trae una clave provisoria, el texto no sale por correo: se lee solo dentro de la plataforma.
+    const withSecret = protectedBody.secrets.length > 0;
+    this.notify.toUser(t.requesterId, 'ticket_respuesta', () => this.notice(
+      t, 'tienes una respuesta', 'Tu solicitud tiene una respuesta',
+      ['El equipo de la mesa de ayuda respondió tu solicitud.', ...(withSecret ? ['La respuesta incluye una clave provisoria: por seguridad se lee solo dentro de la plataforma.'] : [])],
+      { ...(withSecret ? {} : { quote: quoteOf(full) }), ...(to === 'EN_ESPERA' ? { alert: 'Falta una respuesta tuya para continuar.' } : {}) },
+    ));
     return this.get(u, id);
   }
 
