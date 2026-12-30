@@ -28,8 +28,9 @@ export function CdcMedios({ planId, item, go, onFicha }: { planId: string; item:
     <Card title="Medios de verificación comprometidos">
       <p className="text-sm font-bold text-[var(--color-muted)]">{v.indicator.code} · <button type="button" className="font-bold text-[var(--color-primary)] underline" onClick={onFicha}>Ficha del indicador</button></p>
       <h2 className="text-lg font-bold">{v.indicator.name}</h2>
-      <p className="mb-3 text-sm text-[var(--color-muted)]">Varios medios por indicador · plazos independientes · uno o más archivos por medio (hasta {v.maxFiles}; PDF, Word, Excel, PowerPoint, PNG o JPG, 10 MB cada uno).</p>
+      <p className="mb-3 text-sm text-[var(--color-muted)]">Varios medios por indicador · plazos independientes · uno o más archivos por medio (hasta {v.maxFiles}; PDF, Word, Excel, PowerPoint, PNG o JPG, {v.maxFileMb ?? 10} MB cada uno). Puedes cargarlos antes de su plazo, por ejemplo un borrador para que Planificación lo revise; su falta no impide enviar el reporte del mes{v.closingDate ? `. Los antecedentes se pueden completar hasta el ${fmtDate(v.closingDate)}` : ''}.</p>
       {!v.canReport && <Alert tone="info">Tienes acceso de consulta a este indicador. Los archivos los carga el equipo responsable.</Alert>}
+      {v.locked && <Alert tone="warning" title="Edición bloqueada por Planificación">{v.lockNote ? `${v.lockNote}. ` : ''}Planificación está revisando este indicador; la carga se habilitará cuando haya observaciones por corregir.</Alert>}
       {notice && <Alert tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Alert>}
       {v.medios.length === 0 && <Alert tone="info">El convenio no registra medios de verificación para este indicador.</Alert>}
       {v.medios.map((m) => (
@@ -68,7 +69,7 @@ function Delivery({ d, max, busy, code, onUpload }: { d: CdcDelivery; max: numbe
           </>
         )}
       </div>
-      {d.state === 'NO_EXIGIBLE' && <p className="text-sm text-[var(--color-muted)]">Próxima entrega: {monthLabel(d.due)}. Podrás cargar archivos desde el primer día de ese mes.</p>}
+      {d.state === 'NO_EXIGIBLE' && <p className="text-sm text-[var(--color-muted)]">Próxima entrega: {monthLabel(d.due)}. Aún no es exigible; puedes adelantar la carga (por ejemplo un borrador).</p>}
       {d.state === 'OBSERVADO' && d.reviewNote && <Alert tone="warning" title="Observación de Planificación">{d.reviewNote}{d.cureDeadline ? ` Plazo de subsanación: ${fmtDate(d.cureDeadline)}.` : ''} Carga el archivo corregido o complementario.</Alert>}
       {d.state === 'VALIDADO' && <p className="text-sm text-[var(--color-muted)]">Medio validado por Planificación. Para cambiarlo, Planificación debe reabrirlo.</p>}
       {current.length === 0 && d.state !== 'NO_EXIGIBLE' && <p className="text-sm text-[var(--color-muted)]">Ningún archivo adjunto.</p>}

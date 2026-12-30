@@ -78,9 +78,12 @@ export class MonitoringService {
   }
 
   private async applyPlan(tx: Prisma.TransactionClient, p: PlannedPlan) {
+    // Al volver a cargar el libro se conservan los parámetros, las resoluciones adjuntas (meta.cdc) y los bloqueos de edición del CDC.
+    const before = await tx.monitoringPlan.findUnique({ where: { code: p.code }, select: { meta: true } });
+    const keptCdc = before?.meta && typeof before.meta === 'object' && !Array.isArray(before.meta) ? (before.meta as Record<string, unknown>).cdc : undefined;
     const data = {
       instrument: p.instrument, title: p.title, periodFrom: new Date(`${p.periodFrom}T00:00:00Z`), periodTo: new Date(`${p.periodTo}T00:00:00Z`), cadence: p.cadence,
-      periods: p.periods as unknown as Prisma.InputJsonValue, owner: p.owner, meta: p.meta as Prisma.InputJsonValue,
+      periods: p.periods as unknown as Prisma.InputJsonValue, owner: p.owner, meta: (keptCdc ? { ...p.meta, cdc: keptCdc } : p.meta) as Prisma.InputJsonValue,
     };
     const plan = await tx.monitoringPlan.upsert({ where: { code: p.code }, create: { code: p.code, status: p.status, ...data }, update: data });
     for (const i of p.indicators) {
@@ -89,12 +92,15 @@ export class MonitoringService {
         goalValue: i.goalValue, weight: i.weight, responsibleUnit: i.responsibleUnit, numeratorLabel: i.numeratorLabel, denominatorLabel: i.denominatorLabel,
         verification: i.verification, notes: i.notes, extra: (i.extra ?? Prisma.JsonNull) as Prisma.InputJsonValue,
       };
+      const before0 = await tx.monitoringIndicator.findUnique({ where: { planId_code: { planId: plan.id, code: i.code } }, select: { extra: true } });
+      const prevLock = before0?.extra && typeof before0.extra === 'object' && !Array.isArray(before0.extra) ? (before0.extra as Record<string, unknown>).lock : undefined;
       // Los medios de verificación viven en la ficha (extra.medios); al cargarlos se conservan las demás claves de la ficha.
       if (i.medios) {
         const prev = await tx.monitoringIndicator.findUnique({ where: { planId_code: { planId: plan.id, code: i.code } }, select: { extra: true } });
         const base = prev?.extra && typeof prev.extra === 'object' && !Array.isArray(prev.extra) ? (prev.extra as Record<string, unknown>) : {};
         fields.extra = { ...base, ...(i.extra ?? {}), medios: i.medios } as unknown as Prisma.InputJsonValue;
       }
+      if (prevLock) fields.extra = { ...(fields.extra && typeof fields.extra === 'object' && !Array.isArray(fields.extra) ? (fields.extra as Record<string, unknown>) : {}), lock: prevLock } as unknown as Prisma.InputJsonValue;
       const ind = await tx.monitoringIndicator.upsert({ where: { planId_code: { planId: plan.id, code: i.code } }, create: { planId: plan.id, code: i.code, ...fields }, update: fields });
       // Antecedentes históricos: se cargan una vez; si ya existen para ese corte no se duplican.
       for (const h of i.history) {

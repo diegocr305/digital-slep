@@ -248,3 +248,115 @@ describe('CDC: historial (5)', () => {
     expect(screen.getAllByText(/\(anterior\)/).length).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe('CDC: calendario a mes vencido, parámetros, bloqueo, resolución y resultados', () => {
+  const plan = { ...PLANS[0], profile: 'PLANIFICACION' };
+  const settings = { reportDeadlineDay: 15, closingDate: '2028-01-15', reminderDay: 1 };
+  const admin = () => ({ ...cover('PLANIFICACION'), settings, canAdmin: true, closed: false });
+  const planner = { ...base, '/api/v1/planning/cdc/plans': [plan], '/api/v1/planning/cdc/plans/p1': admin() };
+  it('el reporte muestra el plazo, el atraso y el bloqueo de Planificación', async () => {
+    const m = months({ '2027-02': { state: 'SIN_DATOS', editable: false, deadline: '2027-03-15', late: true }, '2027-03': { deadline: '2027-04-15', late: false }, '2027-04': { state: 'FUTURO', editable: false } });
+    mockApi({ ...base, '/api/v1/planning/cdc/plans/p1': { ...cover(), settings }, '/api/v1/planning/cdc/plans/p1/indicators/i1/report': { ...report(m), settings, locked: true, lockNote: 'Revisión del primer semestre' } });
+    renderApp(<CdcPage />, { route: '/?plan=p1&ind=i1&vista=reporte' });
+    expect(await screen.findByText('Edición bloqueada por Planificación')).toBeInTheDocument();
+    expect(screen.getByText(/Revisión del primer semestre/)).toBeInTheDocument();
+    const feb = screen.getByRole('row', { name: /Febrero 2027/ });
+    expect(within(feb).getByText('Atrasado')).toBeInTheDocument();
+    expect(within(feb).getByText(/Plazo: 15-03-2027/)).toBeInTheDocument();
+    expect(within(screen.getByRole('row', { name: /Abril 2027/ })).getByText(/mes vencido/)).toBeInTheDocument();
+    expect(screen.getByText(/su plazo es el día 15 del mes siguiente/)).toBeInTheDocument();
+  });
+  it('Planificación guarda los parámetros, bloquea y habilita la edición y envía el recordatorio', async () => {
+    const calls = mockApi({
+      ...planner, '/api/v1/planning/cdc/plans/p1/resolutions': [],
+      'PUT /api/v1/planning/cdc/plans/p1/settings': settings, 'POST /api/v1/planning/cdc/plans/p1/lock': { changed: 2 }, 'POST /api/v1/planning/cdc/plans/p1/reminders': { sent: 3 },
+    });
+    renderApp(<CdcPage />, { route: '/?plan=p1&tab=convenio' });
+    expect(await screen.findByText(/Los reportes se ingresan/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Día límite de cada mes/), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar parámetros' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.method === 'PUT')!.init!.body))).toEqual({ reportDeadlineDay: 5, closingDate: '2028-01-15', reminderDay: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Bloquear edición' }));
+    expect(await screen.findByText(/Edición bloqueada en 2 indicador/)).toBeInTheDocument();
+    expect(JSON.parse(String(calls.find((c) => c.url.endsWith('/lock'))!.init!.body))).toMatchObject({ locked: true, scope: 'PLAN' });
+    fireEvent.click(screen.getByRole('button', { name: 'Habilitar edición' }));
+    await waitFor(() => expect(calls.filter((c) => c.url.endsWith('/lock'))).toHaveLength(2));
+    expect(JSON.parse(String(calls.filter((c) => c.url.endsWith('/lock'))[1].init!.body))).toMatchObject({ locked: false });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar el recordatorio ahora' }));
+    expect(await screen.findByText(/Recordatorio enviado a 3 persona/)).toBeInTheDocument();
+  });
+  it('quien reporta consulta los parámetros y las resoluciones sin poder modificarlos', async () => {
+    mockApi({
+      ...base, '/api/v1/planning/cdc/plans/p1': { ...cover(), settings, canAdmin: false },
+      '/api/v1/planning/cdc/plans/p1/resolutions': [{ id: 'r1', name: 'rex 05844.pdf', kind: 'RESOLUCION', number: '05844/2026', date: '2026-12-23', note: 'Aprueba el convenio 2027', by: 'Claudia', at: '2026-12-24T10:00:00Z' }],
+    });
+    renderApp(<CdcPage />, { route: '/?plan=p1&tab=convenio' });
+    expect(await screen.findByText(/Resolución N\.º 05844\/2026/)).toBeInTheDocument();
+    expect(screen.getByText('Aprueba el convenio 2027')).toBeInTheDocument();
+    expect(screen.getByText(/Los parámetros los fija Planificación/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Guardar parámetros' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bloquear edición' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Adjuntar' })).not.toBeInTheDocument();
+  });
+  it('Planificación adjunta la resolución de un año', async () => {
+    const calls = mockApi({ ...planner, '/api/v1/planning/cdc/plans/p1/resolutions': [], 'POST /api/v1/planning/cdc/plans/p1/resolutions': { id: 'r2' } });
+    renderApp(<CdcPage />, { route: '/?plan=p1&tab=convenio' });
+    const form = await screen.findByRole('form', { name: 'Adjuntar resolución' });
+    expect(within(form).getByRole('button', { name: 'Adjuntar' })).toBeDisabled();
+    fireEvent.change(within(form).getByLabelText('Archivo de la resolución (PDF)'), { target: { files: [new File(['%PDF'], 'rex.pdf', { type: 'application/pdf' })] } });
+    fireEvent.change(within(form).getByLabelText('Número (opcional)'), { target: { value: '05844/2026' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Adjuntar' }));
+    expect(await screen.findByText('Resolución adjuntada.')).toBeInTheDocument();
+    const sent = calls.find((c) => c.method === 'POST')!.init!.body as FormData;
+    expect(sent.get('number')).toBe('05844/2026');
+    expect(sent.get('kind')).toBe('RESOLUCION');
+  });
+  it('los resultados muestran el cumplimiento por indicador y el global del equipo, y Planificación descarga el reporte de la DEP', async () => {
+    const results = {
+      plan: { id: 'p1', code: 'CDC-2027', title: 'CDC 2027' }, asOf: '2027-05-22', official: false, note: 'Considera solo lo validado por Planificación. La evaluación final del cumplimiento corresponde a Auditoría.',
+      indicators: [
+        { id: 'i1', code: 'CDC-2027-I01', name: 'Porcentaje de cumplimiento de actividades programadas', group: 'Apoyo Técnico-Pedagógico', unit: '%', goal: '90 %', goalValue: 90, weight: 40, mode: 'ULTIMO', monthsDue: 4, monthsValidated: 2, lastPeriod: '2027-03', numerator: 8, denominator: 10, result: 80, compliance: 88.89, weighted: 35.56 },
+        { id: 'i3', code: 'CDC-2027-I03', name: 'Otro indicador', group: 'Apoyo Técnico-Pedagógico', unit: '%', goal: '100 %', goalValue: 100, weight: 60, mode: 'ULTIMO', monthsDue: 4, monthsValidated: 0, lastPeriod: null, numerator: null, denominator: null, result: null, compliance: null, weighted: null },
+      ],
+      teams: [{ team: 'Apoyo Técnico-Pedagógico', indicators: 2, withResult: 1, weightSum: 100, score: 35.56, complete: false, increment: null }],
+    };
+    mockApi({ ...planner, '/api/v1/planning/cdc/plans/p1/results': results });
+    renderApp(<CdcPage />, { route: '/?plan=p1&tab=resultados' });
+    expect(await screen.findByText(/Cumplimiento global del equipo/)).toHaveTextContent('35,56 %');
+    expect(screen.getByText(/corresponde a Auditoría/)).toBeInTheDocument();
+    expect(screen.getByText(/el cumplimiento global es parcial/)).toBeInTheDocument();
+    const row = screen.getByRole('row', { name: /CDC-2027-I01/ });
+    expect(within(row).getByText('88,89 %')).toBeInTheDocument();
+    expect(within(row).getByText('2 de 4 meses validados')).toBeInTheDocument();
+    expect(within(screen.getByRole('row', { name: /CDC-2027-I03/ })).getByText('Sin validar')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Descargar reporte consolidado para la DEP/ })).toBeInTheDocument();
+  });
+  it('reabrir un mes validado exige el motivo', async () => {
+    const validated = { ...review0(), items: [{ ...review0().items[0], status: 'VALIDADO', version: 2 }] };
+    const calls = mockApi({ ...planner, '/api/v1/planning/cdc/plans/p1/review': validated, 'POST /api/v1/planning/cdc/plans/p1/review': { ok: true, reopened: true } });
+    renderApp(<CdcPage />, { route: '/?plan=p1&tab=revision' });
+    const box = await screen.findByRole('group', { name: /Reabrir/ });
+    const button = within(box).getByRole('button', { name: 'Reabrir' });
+    expect(button).toBeDisabled();
+    fireEvent.change(within(box).getByLabelText('Motivo de la reapertura'), { target: { value: 'La DEP cambió el criterio' } });
+    fireEvent.change(within(box).getByLabelText('Plazo de subsanación (opcional)'), { target: { value: '2027-04-30' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.method === 'POST')!.init!.body))).toMatchObject({ action: 'REABRIR', note: 'La DEP cambió el criterio', cureDeadline: '2027-04-30', kind: 'REPORTE', periodKey: '2027-03' });
+    expect(await screen.findByText(/Reabierto y devuelto al equipo/)).toBeInTheDocument();
+  });
+  it('la carga de reportes desde Excel pide confirmar si los meses entran como borrador o ya validados', async () => {
+    mockApi(planner);
+    renderApp(<CdcPage />, { route: '/?plan=p1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar reportes desde Excel' }));
+    expect(screen.getByLabelText(/Borrador: el equipo los revisa/)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/Ya validados por Planificación/));
+    expect(screen.getByLabelText(/Ya validados por Planificación/)).toBeChecked();
+  });
+});
+const review0 = () => ({
+  counters: { mediaToReview: 0, mediaObserved: 0, mediaValidated: 0, reportsToReview: 0 }, estado: 'por_revisar', truncated: false, today: '2027-03-10',
+  items: [{ kind: 'REPORTE', key: 'R|i1|2027-03', indicator: { id: 'i1', code: 'CDC-2027-I01', name: 'Porcentaje de cumplimiento', group: 'ATP', position: 1 }, periodKey: '2027-03', status: 'ENVIADO', version: 1, numerator: 85, denominator: 100, result: 85, comment: null, reviewNote: null, cureDeadline: null, draft: null, ownReport: false }],
+});

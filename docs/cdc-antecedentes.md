@@ -12,50 +12,65 @@ Implementa la propuesta «CDC · Propuesta ajustada para Informática» (15 de d
 | 3A. Reporte mensual | Un registro por mes: numerador y denominador obligatorios, resultado automático, comentario opcional. Se guarda mes a mes y se envía a revisión mes por mes. Los enviados quedan en lectura salvo devolución; los futuros se habilitan según calendario. |
 | 3B. Medios de verificación | Todos los medios del indicador, cada uno con periodicidad, plazo y estado propios. Uno o varios archivos por medio y plazo (hasta 10). Reemplazar crea versión nueva y conserva las anteriores. |
 | 3C. Monitoreo de Planificación | El reporte del equipo en solo lectura y, al lado, numerador y denominador efectivos de Planificación, con versiones. No modifica el reporte original. |
-| 4. Revisión de Planificación | Contadores por estado; revisión por medio y por reporte con observaciones y plazo de subsanación; guardar revisión, devolver con observaciones y finalizar (no se puede finalizar como validada una entrega con observaciones pendientes). Reabrir un validado. |
+| 4. Revisión de Planificación | Contadores por estado; revisión por medio y por reporte con observaciones y plazo de subsanación; guardar revisión, devolver con observaciones y finalizar (no se puede finalizar como validada una entrega con observaciones pendientes). Reabrir un validado (solo Planificación, con el motivo). |
 | 5. Historial | Versiones por mes (estado, resultado, revisión), monitoreos, medios con sus versiones de archivo, y al abrir una versión sus actuaciones y documentos. |
 
+## Respuesta de Planificación (correo de Claudia Oyarzún, diciembre de 2026) y qué se implementó
+
+| Tema | Lo que se pidió | Cómo quedó |
+|---|---|---|
+| Calendario | Reportar a mes vencido; plazo mensual parametrizable; al vencer, «pendiente o atrasado» sin impedir el ingreso; correo mensual a los responsables | Un mes se habilita el día 1 del mes siguiente. Planificación fija el día límite (por defecto el 15 del mes siguiente) en **Convenio y parámetros**. Pasado el plazo el mes figura como **atrasado** (listado, reporte, campana), pero se puede seguir ingresando. Recordatorio mensual por correo (ver abajo). |
+| Medios de verificación | Exigibles según los plazos de las notas técnicas; carga anticipada (borradores); su falta no bloquea el envío; hasta el 15 de enero del año siguiente para completar | La exigibilidad sigue los plazos del catálogo. Se puede cargar antes del plazo. Nada bloquea el envío del mes. Hay una **fecha de cierre de antecedentes** (por defecto 15 de enero del año siguiente, ampliable por Planificación); pasada esa fecha solo se corrige lo devuelto con plazo de subsanación vigente. |
+| Bloqueo | Planificación puede bloquear temporalmente la edición mientras revisa y habilitarla cuando haya observaciones | En **Convenio y parámetros → Bloqueo temporal**: todo el convenio, un equipo o un indicador, con una nota. Mientras dure, el equipo no guarda, envía ni carga archivos (la revisión de Planificación sigue). Al habilitar se avisa por correo a quienes reportan. Queda en el historial. |
+| Revisión | Devolución individual por medio; solo Planificación reabre un mes validado, con el motivo y plazos de subsanación | Se mantiene la revisión por medio y por reporte. **Reabrir** exige el motivo (mínimo 5 caracteres) y admite un plazo de subsanación: el mes vuelve al equipo como devuelto (se corrige con una versión nueva) y se les avisa. El equipo nunca modifica un mes validado. |
+| Monitoreo | Los equipos ven todos sus reportes, medios, historial y observaciones; cálculo del resultado efectivo, avance acumulado anual, % de la meta, cumplimiento ponderado y global por equipo; se usa el último resultado validado; la evaluación final es de Auditoría | Pestaña **Resultados** para todos (cada equipo ve sus indicadores). Solo cuenta lo **validado**. Ver fórmulas abajo. Siempre se indica que es referencial y que la evaluación final corresponde a Auditoría. |
+| Reporte a la DEP | Reporte consolidado de numerador y denominador | **Descargar reporte consolidado para la DEP (Excel)** en Resultados (Planificación): numerador y denominador validados mes a mes, acumulado, resultado, cumplimiento y ponderado, y hoja por equipo. |
+| Equipos y perfiles | Asignación de responsables, revisores y permisos administrable por Planificación | Ya existe: Planificación → accesos por instrumento (CDC), por indicador. La visación previa de las jefaturas queda pendiente de confirmación (no se construyó). |
+| Nuevo período y migración | Nuevo período con una plantilla nueva, sin perder los años anteriores; adjuntar la resolución de cada año y sus modificaciones; confirmar el estado de validación antes de migrar | Cargar el libro de catálogo con otro código (por ejemplo `CDC-2028`) crea un convenio nuevo y deja intacto el anterior; el selector de año los separa. **Resolución y modificaciones**: Planificación adjunta el PDF de la resolución del año y cada modificación (número, fecha, qué cambia); quedan registradas. La carga de reportes desde Excel pide **elegir el estado**: borrador (lo habitual) o ya validados (migración; solo con la revisión del indicador). Al volver a cargar el catálogo se conservan los parámetros, las resoluciones y los bloqueos. |
+| Archivos | Sin videos; PDF de 100 a 300 páginas | El límite de los medios de verificación y de la resolución sube a **80 MB** por archivo (antes 10 MB). No se admite video. Nginx admite hasta 90 MB en `/api/v1/planning/cdc` (ver «Puesta en marcha»). |
+| Avisos | Sin resumen semanal; solo recordatorio mensual y reporte consolidado | No hay resumen semanal. Recordatorio mensual (script con cron) y reporte consolidado para la DEP. |
+
+### Cálculo de resultados
+- **Resultado oficial**: el último mes **validado** por Planificación (un mes reportado, devuelto o reabierto no cuenta hasta que se valide).
+- **Avance acumulado anual**: por defecto, el último mes validado (el numerador de cada reporte ya acumula lo cumplido en el año, como pide la fórmula de los hitos). Si un indicador debe sumar los meses (columna **Acumulado anual** del libro de catálogo: `ULTIMO` o `SUMA`), se suman los numeradores y los denominadores de los meses validados.
+- **Resultado** = numerador ÷ denominador × 100 (según el tipo de cálculo del indicador).
+- **Cumplimiento de la meta** = resultado ÷ meta (valor numérico), con tope de 100 %.
+- **Cumplimiento ponderado** = cumplimiento × ponderación del indicador.
+- **Cumplimiento global del equipo** = suma de los ponderados de sus indicadores. Si falta algún resultado validado, el global es parcial y se indica. Se muestra el tramo referencial del incremento (≥ 90 %: 8 %; ≥ 75 %: 4 %, según la resolución) solo cuando todos los indicadores tienen resultado.
+- No se usa el monitoreo propio de Planificación para estos cálculos: se usa lo validado.
+
 ## Reglas implementadas
-
 - **Estados del mes:** sin datos, borrador, en revisión (enviado), devuelto, validado. Corregir un mes devuelto crea una versión nueva; la anterior queda.
-- **Calendario:** un mes se habilita desde el día 1 de ese mes (incluye el mes en curso). Los meses futuros no se pueden guardar ni enviar. Hora de Chile.
-- **Medio exigible:** desde el día 1 del mes de su plazo. Antes: «No exigible todavía». Pasado el plazo sin carga: «Plazo vencido». Un medio validado no se cambia; Planificación debe reabrirlo.
+- **Calendario a mes vencido:** un mes se habilita el día 1 del mes siguiente (el mes en curso no se puede guardar ni enviar). Hora de Chile. Los meses sin enviar después del plazo figuran como atrasados.
+- **Medio exigible:** desde el día 1 del mes de su plazo («No exigible todavía» antes), pero se puede cargar antes. Pasado el plazo sin carga: «Plazo vencido». Un medio validado no se cambia; Planificación debe reabrirlo (con motivo).
 - **Envío con medios pendientes:** no se bloquea; se avisa qué medios exigibles faltan.
-- **Quién puede qué:** administración de Planificación (todo), «reporta» por indicador (carga y envía), «revisa» por indicador (revisa y monitorea). Se asigna en Planificación → accesos por instrumento (CDC). Nadie revisa su propio reporte salvo la administración.
-- **Avisos:** al enviar un mes, a quienes revisan; al devolver, a quienes reportan ese indicador. En la campana y el resumen diario: meses sin enviar (meses anteriores, y el mes en curso desde el día 20), medios por cargar, devueltos por corregir, y entregas por revisar.
-- **Archivos:** PDF, Word, Excel, PowerPoint, PNG o JPG, hasta 10 MB cada uno y 10 por medio. Se valida el contenido, no solo la extensión.
-- **Carga desde Excel de los reportes:** plantilla descargable, vista previa con errores, y los meses quedan como borrador (nunca se envían solos).
+- **Quién puede qué:** administración de Planificación (todo), «reporta» y «revisa» por indicador (InstrumentGrant). El servidor decide siempre. Nadie revisa su propio reporte salvo la administración.
+- **Parámetros** (por convenio, en `meta.cdc.settings`): día límite mensual (1 a 28, por defecto 15), fecha de cierre de antecedentes (por defecto 15 de enero del año siguiente) y día del recordatorio (por defecto 1).
+- **Avisos:** al enviar un mes, a quienes revisan; al devolver o reabrir, a quienes reportan ese indicador; al habilitar la edición, a quienes reportan. En la campana: meses sin enviar (con «atrasado»), medios por cargar, devueltos por corregir y entregas por revisar.
+- **Archivos:** PDF, Word, Excel, PowerPoint, PNG o JPG, hasta 80 MB cada uno y 10 por medio. Se valida el contenido, no solo la extensión.
+- **Carga desde Excel de los reportes:** plantilla descargable, vista previa con errores y elección explícita del estado (borrador o ya validados). Los borradores nunca se envían solos; los meses ya enviados, futuros o bloqueados se omiten.
 
-## Qué hay que definir en el demo con Planificación
+## Puesta en marcha de estos cambios
+1. **Despliegue**: no hay migración nueva (los parámetros, bloqueos y resoluciones viven en los datos del convenio).
+2. **Nginx**: se agregó un bloque para `/api/v1/planning/cdc` con `client_max_body_size 90m`. El deploy recrea el contenedor web con la configuración nueva; no hace falta recargarlo a mano. Cloudflare corta las cargas de más de 100 MB, por eso el tope es 80 MB.
+3. **Recordatorio mensual**: programar una vez al día (el script envía una sola vez al mes por convenio, desde el día fijado por Planificación):
+   ```
+   0 8 * * * cd /opt/slep-digital/app && RELEASE=$(cat /opt/slep-digital/release.prod) docker compose -f infra/compose/docker-compose.yml run --rm --no-deps api-prod node dist/scripts/cdc-recordatorio.js >> /var/log/slep-cdc-recordatorio.log 2>&1
+   ```
+   Probar sin enviar: agregar `--prueba`. Para repetir un envío: `--forzar`. Planificación también puede enviarlo a mano desde «Convenio y parámetros».
+4. **Columna nueva del catálogo**: «Acumulado anual» (`ULTIMO` o `SUMA`, opcional). Sin ella se usa `ULTIMO`.
 
-1. **Cuándo se reporta un mes:** ¿se puede reportar el mes en curso o solo el mes vencido? ¿Hay un día límite de envío cada mes y qué pasa si se pasa (hoy solo avisa desde el día 20)?
-2. **Cuándo es exigible un medio:** hoy desde el día 1 del mes del plazo. ¿Otra regla (por ejemplo, 30 días antes)? ¿Se puede adelantar la carga?
-3. **Medios exigibles sin archivo:** ¿deben bloquear el envío del mes? Hoy solo avisan.
-4. **Unidad de revisión:** hoy se revisa por medio y por reporte, cada uno con su decisión. ¿Prefieren una sola decisión por entrega mensual completa?
-5. **Plazo de subsanación:** ¿obligatorio siempre, con máximo de días y qué ocurre al vencer (reclamo, pérdida del medio, aviso)?
-6. **Corregir un mes validado:** hoy solo Planificación lo reabre. ¿Quién lo autoriza y se registra el motivo?
-7. **Monitoreo:** ¿lo ve el equipo responsable? Hoy no. ¿Cuál es el resultado oficial del indicador: el reportado, el monitoreado o el más reciente? ¿Se calcula el acumulado anual y el cumplimiento de la meta?
-8. **Cumplimiento final y bono:** ¿el sistema debe calcular el % de cumplimiento ponderado por indicador y por equipo? No está construido.
-9. **Perfiles y equipos:** nombres exactos de los equipos, quién reporta cada indicador, si hay jefatura de equipo que visa antes de enviar, y quiénes revisan en Planificación (¿puede un revisor revisar lo que él mismo cargó por Excel?).
-10. **Cambios por decreto:** ¿se carga un libro nuevo con otro código (por ejemplo `CDC-2027-v2`) o se corrige el mismo? Si un indicador deja de existir, ¿se marca como inactivo y conserva su historial?
-11. **Resolución (REX):** ¿basta el texto o necesitan adjuntar el PDF de la resolución?
-12. **Histórico:** al migrar meses ya reportados en Excel, ¿entran como borrador (hoy) o directamente como validados?
-13. **Archivos:** ¿se necesitan videos, enlaces o archivos de más de 10 MB? ¿Nomenclatura obligatoria del nombre del archivo?
-14. **Avisos:** ¿recordatorio días antes del plazo, a quién, y resumen semanal para jefaturas?
-15. **Historial:** ¿el equipo responsable puede ver todo el historial (hoy sí, sin el monitoreo) o solo lo suyo?
-
-## Qué falta que envíe SLEP para probar con datos reales
-
-- La **resolución o decreto vigente del CDC** con los indicadores completos: código, equipo, objetivo, fórmula, meta, ponderación, notas técnicas, y los **medios de verificación con su periodicidad y sus plazos**.
-- El **Excel que usa hoy Planificación** para el monitoreo, con dos o tres meses reales (para armar la plantilla y la migración).
-- La **lista de equipos y de responsables** por indicador (nombre y correo institucional) y de quienes revisan en Planificación.
-- **Archivos de ejemplo** de cada tipo de medio (anonimizados), para probar formatos y tamaños.
-- El **calendario de entregas** del año y las reglas de cumplimiento (cómo se calcula el cumplimiento y el bono).
-- Para FH, PAL y PEL: sus Excel o decretos, para armar un libro de catálogo por instrumento con la misma plantilla.
+## Qué falta definir con Planificación
+1. **Visación previa de las jefaturas** (queda pendiente de su confirmación): si el equipo debe pasar por la jefatura antes de enviar.
+2. **Acumulado anual de cada indicador**: confirmar si el numerador mensual ya es acumulado del año (`ULTIMO`, lo que hoy se asume para los indicadores de hitos) o si es el del mes (`SUMA`), indicador por indicador.
+3. **Meta numérica** de cada indicador (columna «Meta valor» del catálogo) y las ponderaciones, para que el cumplimiento se calcule. Sin meta numérica el cumplimiento queda vacío.
+4. **Estado de los reportes anteriores** que se migren (borrador o validados): hay que confirmarlo antes de cargar; la plataforma lo pide.
+5. **Día límite mensual y día del recordatorio**: se parte con 15 y 1; Planificación los ajusta.
+6. **Fecha de cierre de antecedentes** de cada convenio (se parte con el 15 de enero del año siguiente).
+7. **Equipos y responsables** por indicador, con la resolución exenta de equipos (04433/2026) y el listado por equipo (Anexo 2), para cargar los accesos.
+8. **Tramo del incremento**: hoy se muestra solo como referencia; confirmar si Planificación quiere verlo.
+9. **Qué cuenta como «cumplido» con indicadores sin meta numérica** (por ejemplo literales o de variación) y cómo se pondera cuando un equipo no suma 100 %.
 
 ## Pendiente de construir
-
-- Cálculo de cumplimiento anual y ponderado por equipo (depende de la definición 7 y 8).
-- Recordatorios con días de anticipación (hoy hay aviso al enviar o devolver, y campana y resumen diario).
-- Marcar indicadores inactivos al cambiar el decreto.
-- Adjuntar la resolución (REX) como archivo.
+- Visación previa de las jefaturas (si se confirma).
+- Marcar indicadores inactivos al cambiar el decreto dentro del mismo año.

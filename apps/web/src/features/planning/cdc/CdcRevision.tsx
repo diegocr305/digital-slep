@@ -89,7 +89,7 @@ function ReviewBox({ cover, item, today }: { cover: CdcCover; item: Item; today:
   });
   const act = useMutation({
     mutationFn: (action: string) => api(`/planning/cdc/plans/${cover.id}/review`, { method: 'POST', json: body(action) }),
-    onSuccess: (_r, action) => { setMsg({ tone: 'success', text: action === 'GUARDAR' ? 'Revisión guardada.' : action === 'DEVOLVER' ? 'Devuelto al responsable con las observaciones.' : action === 'REABRIR' ? 'Reabierto.' : 'Revisión finalizada.' }); void qc.invalidateQueries({ queryKey: ['planning', 'cdc', cover.id] }); },
+    onSuccess: (_r, action) => { setMsg({ tone: 'success', text: action === 'GUARDAR' ? 'Revisión guardada.' : action === 'DEVOLVER' ? 'Devuelto al responsable con las observaciones.' : action === 'REABRIR' ? 'Reabierto y devuelto al equipo con el motivo indicado.' : 'Revisión finalizada.' }); void qc.invalidateQueries({ queryKey: ['planning', 'cdc', cover.id] }); },
     onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
   });
   const title = item.kind === 'REPORTE' ? `Reporte mensual · versión ${item.version}` : `${item.mediumCode}. ${item.mediumName}`;
@@ -111,7 +111,15 @@ function ReviewBox({ cover, item, today }: { cover: CdcCover; item: Item; today:
       {(item.status === 'OBSERVADO' || item.status === 'DEVUELTO') && (
         <Alert tone="warning" title="Devuelto con observaciones">{item.reviewNote}{item.cureDeadline ? ` Plazo de subsanación: ${fmtDate(item.cureDeadline)}.` : ''}</Alert>
       )}
-      {item.status === 'VALIDADO' && <Button type="button" variant="secondary" disabled={act.isPending} onClick={() => act.mutate('REABRIR')}>Reabrir</Button>}
+      {item.status === 'VALIDADO' && (
+        <fieldset disabled={act.isPending} className="mt-2">
+          <legend className="font-bold">Reabrir (solo Planificación)</legend>
+          <p className="text-sm text-[var(--color-muted)]">Lo validado se reporta a la DEP. Al reabrirlo vuelve al equipo como devuelto, con el motivo y el plazo de subsanación que indiques.</p>
+          <TextAreaField label="Motivo de la reapertura" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+          <FormField label="Plazo de subsanación (opcional)" type="date" min={today} value={cure} onChange={(e) => setCure(e.target.value)} />
+          <div className="mt-2"><Button type="button" variant="secondary" disabled={note.trim().length < 5} onClick={() => act.mutate('REABRIR')}>Reabrir</Button></div>
+        </fieldset>
+      )}
       {reviewable && (
         <fieldset disabled={act.isPending}>
           <legend className="font-bold">Resultado de la revisión</legend>

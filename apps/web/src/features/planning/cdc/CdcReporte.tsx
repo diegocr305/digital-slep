@@ -61,6 +61,7 @@ export function CdcReporte({ planId, item, drafts, go, onFicha }: { planId: stri
         {v.indicator.numeratorLabel ? ` · Numerador: ${v.indicator.numeratorLabel}` : ''}{v.indicator.denominatorLabel ? ` · Denominador: ${v.indicator.denominatorLabel}` : ''}
       </p>
       {!v.canReport && <Alert tone="info">Tienes acceso de consulta a este indicador. El reporte lo carga el equipo responsable.</Alert>}
+      {v.locked && <Alert tone="warning" title="Edición bloqueada por Planificación">{v.lockNote ? `${v.lockNote}. ` : ''}Planificación está revisando este indicador; la edición se habilitará cuando haya observaciones por corregir.</Alert>}
       {notice && <Alert tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Alert>}
       <div className="overflow-x-auto">
         <table className="tabla w-full text-left text-sm">
@@ -79,6 +80,8 @@ export function CdcReporte({ planId, item, drafts, go, onFicha }: { planId: stri
                   <td><input className="w-full min-w-[12rem] rounded border border-[var(--color-card-border)] px-2 py-1" aria-label={`Comentario ${m.label}`} maxLength={1000} disabled={!m.editable || busy} value={m.editable ? r.comment : m.comment} onChange={(e) => set(m, 'comment', e.target.value)} /></td>
                   <td>
                     <StatusChip status={`CDC_${dirty(m) && m.editable ? 'BORRADOR' : m.state}`} />
+                    {m.state === 'FUTURO' && <p className="mt-1 text-xs text-[var(--color-muted)]">Se reporta a mes vencido: se habilita al terminar el mes.</p>}
+                    {m.state !== 'FUTURO' && m.deadline && !m.submittedAt && <p className="mt-1 text-xs">Plazo: {fmtDate(m.deadline)}{m.late && <strong className="ml-1 text-[var(--color-danger,#c62828)]">Atrasado</strong>}</p>}
                     {m.state === 'DEVUELTO' && m.reviewNote && <p className="mt-1 max-w-[16rem] text-xs">Planificación: {m.reviewNote}{m.cureDeadline ? ` · Plazo de subsanación: ${fmtDate(m.cureDeadline)}` : ''}</p>}
                   </td>
                   <td>{sendable(m) && <Button type="button" variant="secondary" disabled={busy} onClick={() => send.mutate(m)} aria-label={`Enviar ${m.label} a revisión`}>Enviar</Button>}</td>
@@ -95,7 +98,7 @@ export function CdcReporte({ planId, item, drafts, go, onFicha }: { planId: stri
         {v.canReport && next && <Button type="button" disabled={busy} onClick={() => send.mutate(next)}>Enviar {next.label.split(' ')[0].toLowerCase()} a revisión</Button>}
       </div>
       <p className="mt-2 text-sm text-[var(--color-muted)]">
-        Guarda cada mes por separado y envíalo a revisión desde aquí. Los meses enviados quedan en lectura salvo devolución; los meses futuros se habilitan según el calendario. Los medios que aún no son exigibles no bloquean el envío.
+        Guarda cada mes por separado y envíalo a revisión desde aquí. Los meses se reportan a mes vencido: cada uno se habilita al terminar el mes{v.settings ? ` y su plazo es el día ${v.settings.reportDeadlineDay} del mes siguiente` : ''}. Pasado el plazo figura como atrasado, pero se puede seguir ingresando. Los meses enviados quedan en lectura salvo devolución. Los medios de verificación no bloquean el envío.
       </p>
     </Card>
   );

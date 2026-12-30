@@ -48,6 +48,8 @@ const IND_COLS: Record<string, string[]> = {
   goalValue: ['meta valor', 'valor meta', 'meta numerica'], weight: ['ponderacion', 'peso'], responsibleUnit: ['unidad responsable', 'responsable'],
   numeratorLabel: ['etiqueta numerador', 'numerador'], denominatorLabel: ['etiqueta denominador', 'denominador'], verification: ['medios de verificacion', 'medios', 'verificacion'],
   notes: ['notas', 'notas tecnicas', 'observaciones'],
+  /** CDC: como se acumula el avance anual. ULTIMO (por defecto): el ultimo mes validado; SUMA: la suma de los meses validados. */
+  accumulation: ['acumulado', 'acumulado anual', 'acumulacion', 'forma de acumulacion'],
 };
 const MED_COLS: Record<string, string[]> = {
   indicator: ['indicador', 'codigo indicador'], code: ['codigo', 'codigo medio', 'medio'], name: ['nombre', 'nombre medio', 'denominacion'],
@@ -146,12 +148,14 @@ export function planCatalogXlsx(sheets: SheetGrid[]): CatalogPlan {
     const weight = v.weight ? num(v.weight) : null;
     if (v.weight && weight == null) add('warning', 'PONDERACION', `La ponderación «${v.weight}» de ${icode} no es un número; se deja vacía.`, ref);
     if (weight != null && (weight < 0 || weight > 100)) add('error', 'PONDERACION_RANGO', `La ponderación de ${icode} debe estar entre 0 y 100.`, ref);
+    const accN = norm(clean(v.accumulation));
+    if (accN && accN !== 'ultimo' && accN !== 'suma') add('warning', 'ACUMULADO', `El acumulado anual «${clean(v.accumulation)}» de ${icode} no es válido (use ULTIMO o SUMA); se usa ULTIMO.`, ref);
     const position = num(v.position);
     indicators.push({
       code: icode, position: position != null && position > 0 ? Math.trunc(position) : indicators.length + 1, group: clean(v.group) || null, objective: keep(v.objective) || null,
       name: clean(v.name), shortName: clean(v.shortName) || null, formula: keep(v.formula) || null, unit: clean(v.unit) || null, kind: kind ?? 'percent', goal: clean(v.goal) || null,
       goalValue, weight, responsibleUnit: clean(v.responsibleUnit) || null, numeratorLabel: clean(v.numeratorLabel) || null, denominatorLabel: clean(v.denominatorLabel) || null,
-      verification: keep(v.verification) || null, notes: keep(v.notes) || null, extra: null, history: [], medios: [],
+      verification: keep(v.verification) || null, notes: keep(v.notes) || null, extra: accN === 'ultimo' || accN === 'suma' ? { acumulado: accN.toUpperCase() } : null, history: [], medios: [],
     });
   }
   if (indSheet && !indicators.length) add('error', 'SIN_INDICADORES', 'La hoja de indicadores no tiene filas.', SHEET.indicators);
@@ -192,7 +196,7 @@ export function planCatalogXlsx(sheets: SheetGrid[]): CatalogPlan {
 // ---------- Libro: plantilla y exportación ----------
 export interface WorkbookPlan {
   instrument: string; code: string; title: string; periodFrom: string; periodTo: string; cadence: string; status: string; owner: string | null; resolution: string | null;
-  periods: PlannedPeriod[]; indicators: (Omit<PlannedIndicator, 'history' | 'extra'> & { medios?: PlannedMedium[] })[];
+  periods: PlannedPeriod[]; indicators: (Omit<PlannedIndicator, 'history' | 'extra'> & { medios?: PlannedMedium[]; acumulado?: string | null })[];
 }
 const HEAD = { font: { bold: true, color: { argb: 'FFFFFFFF' } }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2A5C' } } } as const;
 function addTable(wb: ExcelJS.Workbook, name: string, header: string[], rows: (string | number | null)[][], widths: number[]) {
@@ -231,9 +235,9 @@ export async function buildCatalogWorkbook(p: WorkbookPlan): Promise<Buffer> {
   for (const [k, v] of kv) { const r = plan.addRow([k, v]); r.getCell(1).font = { bold: true }; }
   addTable(wb, SHEET.cuts, ['Clave', 'Etiqueta', 'Plazo'], p.periods.map((x) => [x.key, x.label, x.due ?? '']), [16, 40, 16]);
   addTable(wb, SHEET.indicators,
-    ['Código', 'Orden', 'Equipo', 'Objetivo', 'Nombre', 'Nombre corto', 'Fórmula', 'Unidad', 'Tipo', 'Meta', 'Meta valor', 'Ponderación', 'Unidad responsable', 'Etiqueta numerador', 'Etiqueta denominador', 'Medios de verificación', 'Notas'],
-    p.indicators.map((i) => [i.code, i.position, i.group, i.objective, i.name, i.shortName, i.formula, i.unit, i.kind, i.goal, i.goalValue, i.weight, i.responsibleUnit, i.numeratorLabel, i.denominatorLabel, i.verification, i.notes]),
-    [14, 7, 22, 30, 44, 20, 36, 8, 10, 14, 11, 12, 22, 24, 24, 36, 40]);
+    ['Código', 'Orden', 'Equipo', 'Objetivo', 'Nombre', 'Nombre corto', 'Fórmula', 'Unidad', 'Tipo', 'Meta', 'Meta valor', 'Ponderación', 'Unidad responsable', 'Etiqueta numerador', 'Etiqueta denominador', 'Medios de verificación', 'Notas', 'Acumulado anual'],
+    p.indicators.map((i) => [i.code, i.position, i.group, i.objective, i.name, i.shortName, i.formula, i.unit, i.kind, i.goal, i.goalValue, i.weight, i.responsibleUnit, i.numeratorLabel, i.denominatorLabel, i.verification, i.notes, i.acumulado ?? '']),
+    [14, 7, 22, 30, 44, 20, 36, 8, 10, 14, 11, 12, 22, 24, 24, 36, 40, 16]);
   addTable(wb, SHEET.media, ['Indicador', 'Código', 'Nombre', 'Periodicidad', 'Plazos', 'Notas'],
     p.indicators.flatMap((i) => (i.medios ?? []).map((m) => [i.code, m.code, m.name, m.periodicity, m.due.join('; '), m.notes])), [14, 10, 50, 14, 50, 30]);
   return Buffer.from(await wb.xlsx.writeBuffer());

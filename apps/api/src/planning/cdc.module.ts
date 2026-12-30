@@ -21,7 +21,7 @@ import { readWorkbook } from '../assets/etl/xlsx-reader';
 import type { Finding } from '../assets/etl/inventario-etl';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, CurrentUser } from '../auth/auth';
-import { MAX_EVIDENCE, safeName, sniffEvidence } from '../common/evidence';
+import { safeName, sniffEvidence } from '../common/evidence';
 import { parse } from '../common/zod';
 import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -39,6 +39,34 @@ const DATE = (d: Date) => d.toISOString().slice(0, 10);
 const todayOf = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: TZ });
 const toNum = (s?: string | null) => { const t = (s ?? '').trim().replace(/\s/g, ''); return t ? Number(t.replace(',', '.')) : null; };
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+
+/** Tamaño máximo de un archivo de medio de verificación: hay informes de 100 a 300 páginas. Nginx lo admite en /api/v1/planning/cdc; Cloudflare corta las cargas de más de 100 MB. */
+export const MAX_CDC_FILE = 80 * 1024 * 1024;
+export type CdcSettings = { reportDeadlineDay: number; closingDate: string; reminderDay: number };
+const prevMonth = (today: string) => { const [y, m] = today.slice(0, 7).split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+const nextMonth = (key: string) => { const [y, m] = key.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
+/** A mes vencido: un mes se reporta desde el día 1 del mes siguiente. */
+export const reportable = (period: string, today: string) => period < today.slice(0, 7);
+/** Fecha límite (parametrizable por Planificación) para reportar un mes: el día indicado del mes siguiente. Pasada esa fecha el mes figura como atrasado, pero se puede seguir ingresando. */
+export const monthDeadline = (period: string, day: number) => `${nextMonth(period)}-${String(day).padStart(2, '0')}`;
+const asRecord = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const intIn = (v: unknown, lo: number, hi: number, d: number) => (Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi ? (v as number) : d);
+/** Parámetros del convenio fijados por Planificación (meta.cdc.settings). Por defecto: plazo mensual el día 15, entrega de antecedentes hasta el 15 de enero del año siguiente, recordatorio el día 1. */
+export function settingsOf(p: { periodFrom: Date; meta: unknown }): CdcSettings {
+  const s = asRecord(asRecord(asRecord(p.meta).cdc).settings);
+  const closing = typeof s.closingDate === 'string' && isDate(s.closingDate) ? s.closingDate : `${p.periodFrom.getUTCFullYear() + 1}-01-15`;
+  return { reportDeadlineDay: intIn(s.reportDeadlineDay, 1, 28, 15), closingDate: closing, reminderDay: intIn(s.reminderDay, 1, 28, 1) };
+}
+type Lock = { at: string; by: string; note: string | null };
+/** Bloqueo temporal de la edición de un indicador mientras Planificación revisa (extra.lock). */
+export function lockOf(extra: unknown): Lock | null {
+  const l = asRecord(asRecord(extra).lock);
+  return typeof l.at === 'string' ? { at: l.at, by: typeof l.by === 'string' ? l.by : '', note: typeof l.note === 'string' ? l.note : null } : null;
+}
+const LOCK_MSG = 'Planificación bloqueó temporalmente la edición de este indicador mientras lo revisa. Se habilitará cuando haya observaciones por corregir.';
+/** Pasada la fecha de cierre de antecedentes solo se corrige lo devuelto u observado que tenga plazo de subsanación vigente. */
+const closedFor = (today: string, s: CdcSettings, cure: Date | null | undefined, returned: boolean) => today > s.closingDate && !(returned && cure && DATE(cure) >= today);
+const closedMsg = (s: CdcSettings) => `El plazo para completar los antecedentes terminó el ${s.closingDate.split('-').reverse().join('-')}. Planificación puede ampliarlo en los parámetros del convenio.`;
 
 /** Estado de una entrega de medio. «NO_EXIGIBLE» hasta el mes del plazo; «VENCIDO» si el plazo pasó sin carga. */
 export function mediaState(status: string | undefined, due: string, today: string) {
@@ -143,16 +171,19 @@ export class CdcService {
       this.prisma.cdcReport.findMany({ where: { indicatorId: { in: ids } }, orderBy: { version: 'desc' } }),
       this.prisma.cdcMediaDelivery.findMany({ where: { indicatorId: { in: ids } } }),
     ]);
-    const dueMonths = periods.filter((x) => x.key <= today.slice(0, 7)).length;
+    const cfg = settingsOf(p);
+    const dueMonths = periods.filter((x) => reportable(x.key, today)).length;
     const items = visible.map((i) => {
       const a = ab(i.code);
       const latest = this.latestByPeriod(reports.filter((r) => r.indicatorId === i.id));
       const sent = [...latest.values()].filter((r) => r.status === 'ENVIADO' || r.status === 'VALIDADO').length;
       const returned = [...latest.values()].filter((r) => r.status === 'DEVUELTO').length;
+      const late = periods.filter((x) => reportable(x.key, today) && today > monthDeadline(x.key, cfg.reportDeadlineDay) && !(['ENVIADO', 'VALIDADO', 'DEVUELTO'].includes(latest.get(x.key)?.status ?? ''))).length;
+      const lock = lockOf(i.extra);
       const rows = this.mediaRows(i, deliveries.filter((d) => d.indicatorId === i.id), today);
       return {
         id: i.id, code: i.code, position: i.position, name: i.name, shortName: i.shortName, group: i.group, goal: i.goal, weight: n(i.weight), unit: i.unit,
-        monthsSent: sent, monthsDue: dueMonths, monthsReturned: returned,
+        monthsSent: sent, monthsDue: dueMonths, monthsReturned: returned, monthsLate: late, locked: !!lock, lockNote: lock?.note ?? null,
         media: { total: rows.length, pending: rows.filter((r) => r.state === 'PENDIENTE' || r.state === 'VENCIDO').length, observed: rows.filter((r) => r.state === 'OBSERVADO').length, validated: rows.filter((r) => r.state === 'VALIDADO').length },
         canReport: a.report, canReview: a.review,
       };
@@ -160,7 +191,7 @@ export class CdcService {
     const meta = (p.meta && typeof p.meta === 'object' ? p.meta : {}) as Record<string, unknown>;
     return {
       id: p.id, code: p.code, title: p.title, year: p.periodFrom.getUTCFullYear(), status: p.status, resolution: typeof meta.resolucion === 'string' ? meta.resolucion : null,
-      profile: this.profile(visible.map((i) => ab(i.code))), today, currentPeriod: today.slice(0, 7), periods, items,
+      profile: this.profile(visible.map((i) => ab(i.code))), today, currentPeriod: today.slice(0, 7), periods, items, settings: cfg, closed: today > cfg.closingDate, canAdmin: visible.some((i) => ab(i.code).review),
       teams: [...new Set(items.map((i) => i.group).filter((g): g is string => !!g))].sort(),
     };
   }
@@ -191,33 +222,42 @@ export class CdcService {
 
   // ---------- 3A. Reporte mensual ----------
   private monthState(now: string, period: string, latest?: { status: string }) {
-    if (period > now.slice(0, 7)) return 'FUTURO';
+    if (!reportable(period, now)) return 'FUTURO';
     return latest?.status ?? 'SIN_DATOS';
   }
   async report(u: AuthUser, planId: string, indId: string, now = new Date()) {
     const { p, i, a, periods } = await this.indicator(u, planId, indId);
     const today = todayOf(now);
+    const cfg = settingsOf(p);
+    const lock = lockOf(i.extra);
     const rows = await this.prisma.cdcReport.findMany({ where: { indicatorId: i.id }, orderBy: { version: 'desc' } });
     const latest = this.latestByPeriod(rows);
+    const cure = new Set(rows.filter((r) => r.status === 'DEVUELTO' && r.cureDeadline && DATE(r.cureDeadline) >= today).map((r) => r.periodKey));
     const months = periods.map((x) => {
       const r = latest.get(x.key);
       const state = this.monthState(today, x.key, r);
+      const deadline = monthDeadline(x.key, cfg.reportDeadlineDay);
       return {
-        key: x.key, label: x.label, state, version: r?.version ?? 0,
-        editable: a.report && p.status !== 'CERRADO' && state !== 'FUTURO' && (!r || r.status === 'BORRADOR' || r.status === 'DEVUELTO'),
+        key: x.key, label: x.label, state, version: r?.version ?? 0, deadline, late: state !== 'FUTURO' && today > deadline && !r?.submittedAt,
+        editable: a.report && p.status !== 'CERRADO' && !lock && state !== 'FUTURO' && (!r || r.status === 'BORRADOR' || r.status === 'DEVUELTO') && (today <= cfg.closingDate || cure.has(x.key)),
         numerator: n(r?.numerator), denominator: n(r?.denominator), result: n(r?.result), comment: r?.comment ?? '',
         submittedAt: r?.submittedAt?.toISOString() ?? null, reviewNote: r?.status === 'DEVUELTO' ? r.reviewNote : null, cureDeadline: r?.status === 'DEVUELTO' && r.cureDeadline ? DATE(r.cureDeadline) : null,
       };
     });
     return {
       plan: { id: p.id, code: p.code, title: p.title, status: p.status }, indicator: { id: i.id, code: i.code, name: i.name, goal: i.goal, kind: i.kind, unit: i.unit, numeratorLabel: i.numeratorLabel, denominatorLabel: i.denominatorLabel },
-      canReport: a.report, months, today,
+      canReport: a.report, months, today, settings: cfg, locked: !!lock, lockNote: lock?.note ?? null, lockedBy: lock?.by ?? null,
     };
   }
 
-  private async saveMonth(p: { id: string; status: string }, i: { id: string; code: string; kind: string }, period: string, v: { numerator?: string | null; denominator?: string | null; comment?: string | null }, u: AuthUser, today: string, source = 'plataforma') {
+  /** ¿El mes tiene una devolución con plazo de subsanación vigente? Permite corregirlo aunque haya pasado el cierre de antecedentes. */
+  private async cureOpen(indicatorId: string, period: string, today: string) {
+    return !!(await this.prisma.cdcReport.findFirst({ where: { indicatorId, periodKey: period, status: 'DEVUELTO', cureDeadline: { gte: new Date(`${today}T00:00:00Z`) } }, select: { id: true } }));
+  }
+  private async saveMonth(p: { id: string; status: string; periodFrom: Date; meta: unknown }, i: { id: string; code: string; kind: string; extra: unknown }, period: string, v: { numerator?: string | null; denominator?: string | null; comment?: string | null }, u: AuthUser, today: string, source = 'plataforma') {
     if (p.status === 'CERRADO') throw new ConflictException('El instrumento está cerrado');
-    if (period > today.slice(0, 7)) throw new ConflictException('Ese mes todavía no se habilita');
+    if (!reportable(period, today)) throw new ConflictException(`El mes ${period} se reporta a mes vencido: se habilita el día 1 de ${nextMonth(period)}`);
+    if (lockOf(i.extra)) throw new ConflictException(LOCK_MSG);
     const numerator = toNum(v.numerator);
     const denominator = toNum(v.denominator);
     if ((numerator == null) !== (denominator == null)) throw new BadRequestException('Indique numerador y denominador, o ninguno');
@@ -226,6 +266,8 @@ export class CdcService {
     const comment = v.comment?.trim() || null;
     const latest = await this.prisma.cdcReport.findFirst({ where: { indicatorId: i.id, periodKey: period }, orderBy: { version: 'desc' } });
     if (latest && (latest.status === 'ENVIADO' || latest.status === 'VALIDADO')) throw new ConflictException(`El mes ${period} ya fue enviado y está en solo lectura`);
+    const cfg = settingsOf(p);
+    if (today > cfg.closingDate && !(await this.cureOpen(i.id, period, today))) throw new ConflictException(closedMsg(cfg));
     if (!latest && numerator == null && !comment) return false;
     const result = computeResult(i.kind, numerator, denominator);
     const same = latest && latest.status === 'BORRADOR' && n(latest.numerator) === numerator && n(latest.denominator) === denominator && (latest.comment ?? null) === comment;
@@ -250,9 +292,12 @@ export class CdcService {
     const today = todayOf(now);
     const label = periods.find((x) => x.key === period)?.label;
     if (!label) throw new BadRequestException('Mes inválido');
-    if (period > today.slice(0, 7)) throw new ConflictException('Ese mes todavía no se habilita');
+    if (!reportable(period, today)) throw new ConflictException(`El mes ${period} se reporta a mes vencido: se habilita el día 1 de ${nextMonth(period)}`);
+    if (lockOf(i.extra)) throw new ConflictException(LOCK_MSG);
+    const cfg = settingsOf(p);
     const r = await this.prisma.cdcReport.findFirst({ where: { indicatorId: i.id, periodKey: period }, orderBy: { version: 'desc' } });
     if (!r || r.status !== 'BORRADOR') throw new ConflictException('Guarde el mes antes de enviarlo (o ya fue enviado)');
+    if (today > cfg.closingDate && !(await this.cureOpen(i.id, period, today))) throw new ConflictException(closedMsg(cfg));
     if (r.numerator == null || r.denominator == null) throw new UnprocessableEntityException('El numerador y el denominador son obligatorios para enviar el mes');
     const sent = await this.prisma.cdcReport.update({ where: { id: r.id }, data: { status: 'ENVIADO', submittedAt: now, authorId: u.id, reviewNote: null, cureDeadline: null, reviewDraft: Prisma.JsonNull } });
     await this.event(p.id, u, 'REPORTE_ENVIADO', { indicatorId: i.id, periodKey: period, data: { version: sent.version, numerator: n(sent.numerator), denominator: n(sent.denominator), result: n(sent.result) } });
@@ -275,6 +320,8 @@ export class CdcService {
   async media(u: AuthUser, planId: string, indId: string, now = new Date()) {
     const { p, i, a } = await this.indicator(u, planId, indId);
     const today = todayOf(now);
+    const cfg = settingsOf(p);
+    const lock = lockOf(i.extra);
     const deliveries = await this.prisma.cdcMediaDelivery.findMany({ where: { indicatorId: i.id }, include: { files: { orderBy: [{ slot: 'asc' }, { version: 'desc' }], include: { evidence: { select: { size: true, contentType: true } } } } } });
     const medios = mediaOf(i.extra).map((m) => ({
       code: m.code, name: m.name, periodicity: m.periodicity, notes: m.notes,
@@ -285,11 +332,11 @@ export class CdcService {
         return {
           due, state, status: d?.status ?? 'PENDIENTE', files, reviewNote: d?.status === 'OBSERVADO' || d?.status === 'CARGADO' ? d?.reviewNote ?? null : null,
           cureDeadline: d?.cureDeadline && (d.status === 'OBSERVADO' || d.status === 'CARGADO') ? DATE(d.cureDeadline) : null,
-          canUpload: a.report && p.status !== 'CERRADO' && state !== 'NO_EXIGIBLE' && state !== 'VALIDADO',
+          canUpload: a.report && p.status !== 'CERRADO' && !lock && state !== 'VALIDADO' && !closedFor(today, cfg, d?.cureDeadline, d?.status === 'OBSERVADO'),
         };
       }),
     }));
-    return { plan: { id: p.id, code: p.code, title: p.title }, indicator: { id: i.id, code: i.code, name: i.name }, canReport: a.report, medios, maxFiles: MAX_FILES_PER_MEDIUM };
+    return { plan: { id: p.id, code: p.code, title: p.title }, indicator: { id: i.id, code: i.code, name: i.name }, canReport: a.report, medios, maxFiles: MAX_FILES_PER_MEDIUM, maxFileMb: MAX_CDC_FILE / 1024 / 1024, locked: !!lock, lockNote: lock?.note ?? null, closingDate: cfg.closingDate };
   }
 
   async uploadFile(u: AuthUser, planId: string, indId: string, b: { mediumCode?: string; due?: string; replaceSlot?: string }, file: Express.Multer.File | undefined, now = new Date()) {
@@ -298,15 +345,17 @@ export class CdcService {
     if (p.status === 'CERRADO') throw new ConflictException('El instrumento está cerrado');
     const medium = mediaOf(i.extra).find((m) => m.code === b.mediumCode);
     if (!medium || !b.due || !medium.due.includes(b.due)) throw new BadRequestException('Medio o plazo inválido');
-    const state = mediaState(undefined, b.due, todayOf(now));
-    if (state === 'NO_EXIGIBLE') throw new ConflictException('Este medio todavía no es exigible');
+    if (lockOf(i.extra)) throw new ConflictException(LOCK_MSG);
+    // Se admite la carga anticipada (por ejemplo un borrador de un informe que Planificación quiere revisar antes del plazo).
     if (!file?.buffer?.length) throw new BadRequestException('Adjunte un archivo');
-    if (file.size > MAX_EVIDENCE) throw new BadRequestException('El archivo supera 10 MB');
+    if (file.size > MAX_CDC_FILE) throw new BadRequestException(`El archivo supera ${MAX_CDC_FILE / 1024 / 1024} MB`);
     const type = sniffEvidence(file.buffer);
     if (!type) throw new BadRequestException('Formato no permitido. Use PDF, Word, Excel, PowerPoint, PNG o JPG');
     const dueDate = new Date(`${b.due}T00:00:00Z`);
     let d = await this.prisma.cdcMediaDelivery.findUnique({ where: { indicatorId_mediumCode_dueDate: { indicatorId: i.id, mediumCode: medium.code, dueDate } }, include: { files: true } });
     if (d?.status === 'VALIDADO') throw new ConflictException('Este medio ya fue validado; Planificación debe reabrirlo para cambiarlo');
+    const cfg = settingsOf(p);
+    if (closedFor(todayOf(now), cfg, d?.cureDeadline, d?.status === 'OBSERVADO')) throw new ConflictException(closedMsg(cfg));
     if (!d) d = await this.prisma.cdcMediaDelivery.create({ data: { indicatorId: i.id, mediumCode: medium.code, dueDate }, include: { files: true } });
     const slots = new Set(d.files.filter((f) => f.current).map((f) => f.slot));
     if (!b.replaceSlot && slots.size >= MAX_FILES_PER_MEDIUM) throw new ConflictException(`Un medio admite hasta ${MAX_FILES_PER_MEDIUM} archivos`);
@@ -353,7 +402,7 @@ export class CdcService {
       months: periods.map((x) => {
         const r = lr.get(x.key); const m = lm.get(x.key);
         return {
-          key: x.key, label: x.label, future: x.key > today.slice(0, 7),
+          key: x.key, label: x.label, future: !reportable(x.key, today),
           reported: r ? { status: r.status, version: r.version, numerator: n(r.numerator), denominator: n(r.denominator), result: n(r.result), comment: r.comment } : null,
           monitoring: m ? { version: m.version, numerator: n(m.numerator), denominator: n(m.denominator), result: n(m.result), comment: m.comment ?? '' } : null,
         };
@@ -368,7 +417,7 @@ export class CdcService {
     const today = todayOf(now);
     let saved = 0;
     for (const r of b.rows) {
-      if (r.period > today.slice(0, 7)) throw new ConflictException(`El mes ${r.period} todavía no se habilita`);
+      if (!reportable(r.period, today)) throw new ConflictException(`El mes ${r.period} todavía no se habilita (se reporta a mes vencido)`);
       const numerator = toNum(r.numerator); const denominator = toNum(r.denominator);
       if ((numerator == null) !== (denominator == null)) throw new BadRequestException(`Indique numerador y denominador efectivos de ${r.period}, o ninguno`);
       if (denominator != null && denominator <= 0) throw new BadRequestException('El denominador debe ser mayor que 0');
@@ -448,9 +497,12 @@ export class CdcService {
       if (!r || r.status === 'BORRADOR') throw new NotFoundException();
       if (b.action === 'REABRIR') {
         if (r.status !== 'VALIDADO') throw new ConflictException('Solo se reabre un reporte validado');
-        await this.prisma.cdcReport.update({ where: { id: r.id }, data: { status: 'ENVIADO', reviewerId: null, reviewedAt: null } });
-        await this.event(p.id, u, 'REPORTE_REABIERTO', { indicatorId: i.id, periodKey: b.periodKey, note, data: { version: r.version } });
-        return { ok: true };
+        this.reopenRules(note, cure, today);
+        // Solo Planificación reabre un mes validado (la información se reporta a la DEP): vuelve al equipo como devuelto, con el motivo y, si corresponde, un plazo para subsanar.
+        await this.prisma.cdcReport.update({ where: { id: r.id }, data: { status: 'DEVUELTO', reviewNote: note, cureDeadline: cure ? new Date(`${cure}T00:00:00Z`) : null, reviewDraft: Prisma.JsonNull, reviewerId: u.id, reviewedAt: now } });
+        await this.event(p.id, u, 'REPORTE_REABIERTO', { indicatorId: i.id, periodKey: b.periodKey, note, data: { version: r.version, cureDeadline: cure ?? null } });
+        await this.notifyReturn(u, p, i, `el reporte de ${b.periodKey} (reabierto)`, note!, cure ?? null, `/planificacion/cdc?plan=${p.id}&ind=${i.id}&vista=reporte`, 'reabrió');
+        return { ok: true, reopened: true };
       }
       if (r.status !== 'ENVIADO') throw new ConflictException('Solo se revisan reportes enviados');
       if (r.authorId === u.id && !a.admin) throw new ForbiddenException('No puede revisar su propio reporte');
@@ -467,9 +519,11 @@ export class CdcService {
     if (!d) throw new NotFoundException();
     if (b.action === 'REABRIR') {
       if (d.status !== 'VALIDADO') throw new ConflictException('Solo se reabre un medio validado');
-      await this.prisma.cdcMediaDelivery.update({ where: { id: d.id }, data: { status: 'CARGADO', reviewerId: null, reviewedAt: null } });
-      await this.event(p.id, u, 'MEDIO_REABIERTO', { indicatorId: i.id, periodKey: b.dueDate.slice(0, 7), mediumCode: b.mediumCode, note });
-      return { ok: true };
+      this.reopenRules(note, cure, today);
+      await this.prisma.cdcMediaDelivery.update({ where: { id: d.id }, data: { status: 'OBSERVADO', reviewNote: note, cureDeadline: cure ? new Date(`${cure}T00:00:00Z`) : null, reviewDraft: Prisma.JsonNull, reviewerId: u.id, reviewedAt: now } });
+      await this.event(p.id, u, 'MEDIO_REABIERTO', { indicatorId: i.id, periodKey: b.dueDate.slice(0, 7), mediumCode: b.mediumCode, note, data: { due: b.dueDate, cureDeadline: cure ?? null } });
+      await this.notifyReturn(u, p, i, `el medio ${b.mediumCode} (reabierto)`, note!, cure ?? null, `/planificacion/cdc?plan=${p.id}&ind=${i.id}&vista=medios`, 'reabrió');
+      return { ok: true, reopened: true };
     }
     if (d.status !== 'CARGADO') throw new ConflictException('Solo se revisan medios con archivos cargados y pendientes de revisión');
     if (!d.files.length) throw new ConflictException('El medio no tiene archivos');
@@ -509,12 +563,16 @@ export class CdcService {
     return { ok: true, validated: true };
   }
 
-  private async notifyReturn(u: AuthUser, p: { id: string; code: string; title: string }, i: { code: string; name: string; shortName: string | null }, what: string, note: string, cure: string, to: string) {
+  private reopenRules(note: string | undefined, cure: string | undefined, today: string) {
+    if (!note || note.length < 5) throw new BadRequestException('Escriba el motivo de la reapertura (mínimo 5 caracteres)');
+    if (cure && cure < today) throw new BadRequestException('El plazo de subsanación no puede estar en el pasado');
+  }
+  private async notifyReturn(u: AuthUser, p: { id: string; code: string; title: string }, i: { code: string; name: string; shortName: string | null }, what: string, note: string, cure: string | null, to: string, verb = 'devolvió') {
     const ids = (await this.reportersOf(i.code)).filter((x) => x !== u.id);
     this.notify.toUsers(ids, 'monitoreo_observado', () => ({
-      subject: `${p.code}: ${i.code} devuelto con observaciones`, title: 'Planificación devolvió un antecedente del CDC',
-      intro: [`Planificación devolvió ${what} del indicador ${i.code} de ${p.title}.`],
-      items: [i.shortName ?? i.name, `Observación: ${note}`, `Plazo de subsanación: ${cure.split('-').reverse().join('-')}`],
+      subject: `${p.code}: ${i.code} ${verb === 'devolvió' ? 'devuelto con observaciones' : 'reabierto por Planificación'}`, title: `Planificación ${verb} un antecedente del CDC`,
+      intro: [`Planificación ${verb} ${what} del indicador ${i.code} de ${p.title}.`],
+      items: [i.shortName ?? i.name, `${verb === 'devolvió' ? 'Observación' : 'Motivo'}: ${note}`, ...(cure ? [`Plazo de subsanación: ${cure.split('-').reverse().join('-')}`] : [])],
       steps: ['Ingresa a SLEP Digital y abre Planificación y Control de Gestión → CDC.', 'Abre el indicador, corrige o complementa lo observado y vuelve a enviarlo.'],
       button: { label: 'Corregir', to },
     }));
@@ -576,11 +634,15 @@ export class CdcService {
       'La carga deja los meses como borrador: usted los revisa en la plataforma y los envía a revisión. Los meses ya enviados o futuros no se modifican.'].forEach((t, k) => { help.getCell(k + 1, 1).value = t; });
     const ws = wb.addWorksheet('Reportes', { views: [{ state: 'frozen', ySplit: 1 }] });
     ws.addRow(['Indicador', 'Mes', 'Nombre del indicador', 'Numerador', 'Denominador', 'Comentario']).font = { bold: true };
-    for (const i of visible.filter((x) => ab(x.code).report)) for (const x of periods.filter((y) => y.key <= today.slice(0, 7))) ws.addRow([i.code, x.key, i.name, '', '', '']);
+    for (const i of visible.filter((x) => ab(x.code).report)) for (const x of periods.filter((y) => reportable(y.key, today))) ws.addRow([i.code, x.key, i.name, '', '', '']);
     [16, 10, 50, 14, 14, 50].forEach((w, k) => { ws.getColumn(k + 1).width = w; });
     return { name: `cdc-carga-reportes-${p.code}.xlsx`, buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
   }
-  async importReports(u: AuthUser, planId: string, buffer: Buffer, dryRun: boolean, now = new Date()) {
+  /**
+   * Carga de reportes mensuales desde Excel. `estado` debe confirmarse al cargar: «BORRADOR» (el equipo los revisa y envía) o «VALIDADO» (meses ya validados por Planificación, p. ej. al migrar
+   * reportes anteriores; solo con la revisión del indicador).
+   */
+  async importReports(u: AuthUser, planId: string, buffer: Buffer, dryRun: boolean, now = new Date(), estado: 'BORRADOR' | 'VALIDADO' = 'BORRADOR') {
     const { p, visible, ab, periods } = await this.load(u, planId);
     let sheets: Awaited<ReturnType<typeof readWorkbook>>;
     try { sheets = await readWorkbook(buffer); } catch { throw new BadRequestException('El archivo no es un Excel (.xlsx) válido'); }
@@ -606,15 +668,17 @@ export class CdcService {
       if (!num && !den && !comment) continue;
       const i = visible.find((x) => x.code === code);
       if (!i) { add('error', 'INDICADOR', `El indicador «${code}» no existe en este CDC o no tiene acceso.`, ref); continue; }
-      if (!ab(i.code).report) { add('error', 'SIN_PERMISO', `No tiene asignado el reporte de ${i.code}.`, ref); continue; }
+      if (estado === 'VALIDADO' ? !ab(i.code).review : !ab(i.code).report) { add('error', 'SIN_PERMISO', estado === 'VALIDADO' ? `Para cargar meses ya validados necesita la revisión de ${i.code}.` : `No tiene asignado el reporte de ${i.code}.`, ref); continue; }
       if (!periods.some((x) => x.key === period)) { add('error', 'MES', `El mes «${period}» no es válido (use aaaa-mm).`, ref); continue; }
-      if (period > today.slice(0, 7)) { add('warning', 'MES_FUTURO', `${i.code} ${period}: el mes todavía no se habilita; se omite.`, ref); continue; }
+      if (!reportable(period, today)) { add('warning', 'MES_FUTURO', `${i.code} ${period}: el mes todavía no se habilita (se reporta a mes vencido); se omite.`, ref); continue; }
+      if (estado === 'BORRADOR' && lockOf(i.extra)) { add('warning', 'BLOQUEADO', `${i.code}: Planificación bloqueó temporalmente la edición; se omite.`, ref); continue; }
       const key = `${i.code}|${period}`;
       if (seen.has(key)) { add('error', 'REPETIDO', `${i.code} ${period} aparece más de una vez.`, ref); continue; }
       seen.add(key);
       if (!/^-?\d+([.,]\d+)?$/.test(num.replace(/\s/g, '')) && num) { add('error', 'NUMERADOR', `${i.code} ${period}: numerador «${num}» no es un número.`, ref); continue; }
       if (!/^-?\d+([.,]\d+)?$/.test(den.replace(/\s/g, '')) && den) { add('error', 'DENOMINADOR', `${i.code} ${period}: denominador «${den}» no es un número.`, ref); continue; }
       if (!num !== !den) { add('error', 'PAR', `${i.code} ${period}: indique numerador y denominador, o ninguno.`, ref); continue; }
+      if (estado === 'VALIDADO' && !num) { add('error', 'SIN_DATOS', `${i.code} ${period}: un mes validado necesita numerador y denominador.`, ref); continue; }
       if (den && Number(den.replace(',', '.')) <= 0) { add('error', 'DENOMINADOR_CERO', `${i.code} ${period}: el denominador debe ser mayor que 0.`, ref); continue; }
       const latest = await this.prisma.cdcReport.findFirst({ where: { indicatorId: i.id, periodKey: period }, orderBy: { version: 'desc' } });
       if (latest && (latest.status === 'ENVIADO' || latest.status === 'VALIDADO')) { add('warning', 'YA_ENVIADO', `${i.code} ${period}: ya fue enviado y está en solo lectura; se omite.`, ref); continue; }
@@ -622,16 +686,245 @@ export class CdcService {
       rows.push({ indicator: i.code, period, action: latest ? 'actualizar' : 'crear', numerator: toNum(num), denominator: toNum(den) });
     }
     const errors = findings.filter((f) => f.severity === 'error').length;
-    const summary = { rows: rows.length, crear: rows.filter((x) => x.action === 'crear').length, actualizar: rows.filter((x) => x.action === 'actualizar').length, errors, warnings: findings.filter((f) => f.severity === 'warning').length };
+    const summary = { estado, rows: rows.length, crear: rows.filter((x) => x.action === 'crear').length, actualizar: rows.filter((x) => x.action === 'actualizar').length, errors, warnings: findings.filter((f) => f.severity === 'warning').length };
     const result = { dryRun, applied: false, summary, findings, rows };
     if (dryRun) return result;
     if (errors) throw new UnprocessableEntityException({ code: 'ETL_HAS_ERRORS', message: 'Corrija los errores antes de importar', ...result });
-    for (const t of todo) await this.saveMonth(p, t.i, t.period, { numerator: t.numerator, denominator: t.denominator, comment: t.comment }, u, today, 'excel');
-    await this.event(p.id, u, 'CARGA_EXCEL', { data: { rows: rows.length } });
+    for (const t of todo) {
+      if (estado === 'BORRADOR') { await this.saveMonth(p, t.i, t.period, { numerator: t.numerator, denominator: t.denominator, comment: t.comment }, u, today, 'excel'); continue; }
+      const numerator = toNum(t.numerator); const denominator = toNum(t.denominator);
+      const last = await this.prisma.cdcReport.findFirst({ where: { indicatorId: t.i.id, periodKey: t.period }, orderBy: { version: 'desc' } });
+      const data = { numerator, denominator, result: computeResult(t.i.kind, numerator, denominator), comment: t.comment || null, status: 'VALIDADO', source: 'excel', authorId: u.id, submittedAt: now, reviewerId: u.id, reviewedAt: now, reviewNote: null, cureDeadline: null };
+      if (last?.status === 'BORRADOR') await this.prisma.cdcReport.update({ where: { id: last.id }, data });
+      else await this.prisma.cdcReport.create({ data: { indicatorId: t.i.id, periodKey: t.period, version: (last?.version ?? 0) + 1, ...data } });
+      await this.event(p.id, u, 'REPORTE_VALIDADO_POR_CARGA', { indicatorId: t.i.id, periodKey: t.period, data: { numerator, denominator } });
+    }
+    await this.event(p.id, u, 'CARGA_EXCEL', { data: { rows: rows.length, estado } });
     await this.audit.record({ actorId: u.id, action: 'planning.cdc.report.import', entity: 'MonitoringPlan', entityId: p.id, diff: summary as unknown as Prisma.InputJsonValue });
     return { ...result, applied: true };
   }
 
+  // ---------- Parámetros, bloqueo de edición y resolución (administra Planificación) ----------
+  private async planAdmin(u: AuthUser, planId: string) {
+    const c = await this.load(u, planId);
+    const mine = c.visible.filter((i) => c.ab(i.code).review);
+    if (!mine.length) throw new ForbiddenException('Solo Planificación administra los parámetros del convenio');
+    return { ...c, mine };
+  }
+  private async saveCdcMeta(planId: string, patch: (cdc: Record<string, unknown>) => Record<string, unknown>) {
+    const p = await this.prisma.monitoringPlan.findUniqueOrThrow({ where: { id: planId }, select: { meta: true } });
+    const meta = asRecord(p.meta);
+    await this.prisma.monitoringPlan.update({ where: { id: planId }, data: { meta: { ...meta, cdc: patch(asRecord(meta.cdc)) } as Prisma.InputJsonValue } });
+  }
+  async settings(u: AuthUser, planId: string) {
+    const { p } = await this.load(u, planId);
+    return settingsOf(p);
+  }
+  async saveSettings(u: AuthUser, planId: string, raw: unknown) {
+    const b = parse(z.object({ reportDeadlineDay: z.number().int().min(1).max(28), closingDate: z.string().refine(isDate, 'Fecha inválida (aaaa-mm-dd)'), reminderDay: z.number().int().min(1).max(28) }), raw);
+    const { p } = await this.planAdmin(u, planId);
+    const before = settingsOf(p);
+    await this.saveCdcMeta(p.id, (cdc) => ({ ...cdc, settings: b }));
+    await this.event(p.id, u, 'PARAMETROS', { data: { before, after: b } as unknown as Prisma.InputJsonValue });
+    await this.audit.record({ actorId: u.id, action: 'planning.cdc.settings', entity: 'MonitoringPlan', entityId: p.id, diff: { before, after: b } as unknown as Prisma.InputJsonValue });
+    return b;
+  }
+  /** Bloquea o habilita la edición de los antecedentes (reporte mensual y medios) de un indicador, un equipo o todo el convenio, mientras Planificación revisa. */
+  async setLock(u: AuthUser, planId: string, raw: unknown) {
+    const b = parse(z.object({
+      locked: z.boolean(), scope: z.enum(['PLAN', 'EQUIPO', 'INDICADOR']), equipo: z.string().trim().max(200).optional(), indicatorId: z.string().uuid().optional(), note: z.string().trim().max(300).optional(),
+    }), raw);
+    const { p, mine } = await this.planAdmin(u, planId);
+    const targets = mine.filter((i) => b.scope === 'PLAN' || (b.scope === 'EQUIPO' && i.group === b.equipo) || (b.scope === 'INDICADOR' && i.id === b.indicatorId));
+    if (!targets.length) throw new NotFoundException('No hay indicadores para ese alcance');
+    const now = new Date();
+    let changed = 0;
+    for (const i of targets) {
+      if (!!lockOf(i.extra) === b.locked) continue;
+      const extra = { ...asRecord(i.extra) };
+      if (b.locked) extra.lock = { at: now.toISOString(), by: u.fullName, note: b.note ?? null }; else delete extra.lock;
+      await this.prisma.monitoringIndicator.update({ where: { id: i.id }, data: { extra: extra as Prisma.InputJsonValue } });
+      await this.event(p.id, u, b.locked ? 'EDICION_BLOQUEADA' : 'EDICION_HABILITADA', { indicatorId: i.id, note: b.note });
+      if (!b.locked) {
+        this.notify.toUsers((await this.reportersOf(i.code)).filter((x) => x !== u.id), 'cdc_edicion_habilitada', () => ({
+          subject: `${p.code}: ${i.code} habilitado para corregir`, title: 'Planificación habilitó la edición de un indicador del CDC',
+          intro: [`Planificación terminó su revisión de ${i.code} de ${p.title} y habilitó nuevamente la edición.`, ...(b.note ? [`Nota: ${b.note}`] : [])],
+          items: [i.shortName ?? i.name], steps: ['Ingresa a SLEP Digital y abre Planificación y Control de Gestión → CDC.', 'Revisa las observaciones y corrige lo que corresponda.'],
+          button: { label: 'Abrir el indicador', to: `/planificacion/cdc?plan=${p.id}&ind=${i.id}&vista=reporte` },
+        }));
+      }
+      changed++;
+    }
+    if (changed) await this.audit.record({ actorId: u.id, action: b.locked ? 'planning.cdc.lock' : 'planning.cdc.unlock', entity: 'MonitoringPlan', entityId: p.id, diff: { scope: b.scope, equipo: b.equipo ?? null, indicators: changed } });
+    return { changed };
+  }
+
+  async resolutions(u: AuthUser, planId: string) {
+    const { p } = await this.load(u, planId);
+    const list = asRecord(asRecord(p.meta).cdc).resolutions;
+    return (Array.isArray(list) ? list : []).map((r) => { const { evidenceId: _e, ...rest } = asRecord(r); return rest; });
+  }
+  /** Adjunta la resolución del año (o una modificación) y deja el registro de lo que cambió. */
+  async addResolution(u: AuthUser, planId: string, b: { kind?: string; number?: string; date?: string; note?: string }, file: Express.Multer.File | undefined) {
+    const { p } = await this.planAdmin(u, planId);
+    const f = parse(z.object({ kind: z.enum(['RESOLUCION', 'MODIFICACION']), number: z.string().trim().max(40).optional(), date: z.string().refine((d) => !d || isDate(d), 'Fecha inválida').optional(), note: z.string().trim().max(500).optional() }), b);
+    if (!file?.buffer?.length) throw new BadRequestException('Adjunte el archivo de la resolución (PDF)');
+    if (file.size > MAX_CDC_FILE) throw new BadRequestException(`El archivo supera ${MAX_CDC_FILE / 1024 / 1024} MB`);
+    const type = sniffEvidence(file.buffer);
+    if (!type) throw new BadRequestException('Formato no permitido. Use PDF, Word, Excel, PowerPoint, PNG o JPG');
+    const name = safeName(file.originalname ?? 'resolucion');
+    const key = `planificacion/${p.code}/resoluciones/${randomUUID()}-${name.replace(/ /g, '_')}`;
+    await this.storage.put(key, file.buffer, type);
+    const ev = await this.prisma.evidenceFile.create({ data: { key, filename: name, contentType: type, size: file.size, sha256: sha256(file.buffer), uploadedById: u.id } });
+    const entry = { id: randomUUID(), evidenceId: ev.id, name, kind: f.kind, number: f.number ?? null, date: f.date || null, note: f.note ?? null, by: u.fullName, at: new Date().toISOString() };
+    await this.saveCdcMeta(p.id, (cdc) => ({ ...cdc, resolutions: [...(Array.isArray(cdc.resolutions) ? cdc.resolutions : []), entry] }));
+    await this.event(p.id, u, 'RESOLUCION_ADJUNTA', { note: f.note, data: { kind: f.kind, number: f.number ?? null, name } });
+    await this.audit.record({ actorId: u.id, action: 'planning.cdc.resolution', entity: 'MonitoringPlan', entityId: p.id, diff: { kind: f.kind, number: f.number ?? null } });
+    const { evidenceId: _e, ...rest } = entry;
+    return rest;
+  }
+  async resolutionFile(u: AuthUser, planId: string, rid: string) {
+    const { p } = await this.load(u, planId);
+    const list = asRecord(asRecord(p.meta).cdc).resolutions;
+    const r = (Array.isArray(list) ? list : []).map(asRecord).find((x) => x.id === rid);
+    if (!r || typeof r.evidenceId !== 'string') throw new NotFoundException();
+    const ev = await this.prisma.evidenceFile.findUnique({ where: { id: r.evidenceId } });
+    if (!ev) throw new NotFoundException();
+    return { file: ev, name: String(r.name ?? 'resolucion'), data: await this.storage.get(ev.key) };
+  }
+
+  // ---------- Resultados y cumplimiento ----------
+  /**
+   * Resultado oficial: el último validado por Planificación (los meses reportados o devueltos no cuentan).
+   * Acumulado anual: «ULTIMO» (por defecto) toma el último mes validado, porque el numerador de cada reporte ya acumula lo cumplido en el año; «SUMA» (extra.acumulado en el catálogo)
+   * suma los meses validados. Cumplimiento = resultado / meta (tope 100 %); ponderado = cumplimiento × ponderación; el del equipo es la suma de sus indicadores.
+   * Es una referencia para el monitoreo: la evaluación final de cumplimiento corresponde a Auditoría.
+   */
+  private async computeResults(visible: { id: string; code: string; name: string; shortName: string | null; group: string | null; position: number; kind: string; unit: string | null; goal: string | null; goalValue: Prisma.Decimal | null; weight: Prisma.Decimal | null; extra: unknown }[], periods: Period[], today: string) {
+    const rows = await this.prisma.cdcReport.findMany({ where: { indicatorId: { in: visible.map((i) => i.id) }, status: 'VALIDADO' }, orderBy: { version: 'desc' } });
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const due = periods.filter((x) => reportable(x.key, today)).length;
+    const indicators = visible.map((i) => {
+      const byMonth = this.latestByPeriod(rows.filter((r) => r.indicatorId === i.id));
+      const months = periods.filter((x) => byMonth.has(x.key)).map((x) => { const r = byMonth.get(x.key)!; return { key: x.key, label: x.label, numerator: n(r.numerator), denominator: n(r.denominator), result: n(r.result) }; });
+      const mode = asRecord(i.extra).acumulado === 'SUMA' ? 'SUMA' : 'ULTIMO';
+      const last = months[months.length - 1];
+      const sum = (f: 'numerator' | 'denominator') => months.reduce((a, m) => a + (m[f] ?? 0), 0);
+      const numerator = !last ? null : mode === 'SUMA' ? sum('numerator') : last.numerator;
+      const denominator = !last ? null : mode === 'SUMA' ? sum('denominator') : last.denominator;
+      const result = computeResult(i.kind, numerator, denominator);
+      const goal = n(i.goalValue); const weight = n(i.weight);
+      const compliance = result != null && goal != null && goal > 0 ? Math.min(100, r2((result / goal) * 100)) : null;
+      const weighted = compliance != null && weight != null ? r2((compliance * weight) / 100) : null;
+      return {
+        id: i.id, code: i.code, name: i.name, shortName: i.shortName, group: i.group, position: i.position, unit: i.unit, goal: i.goal, goalValue: goal, weight, mode,
+        monthsDue: due, monthsValidated: months.length, lastPeriod: last?.key ?? null, numerator, denominator, result, compliance, weighted, months,
+      };
+    });
+    const teams = [...new Set(indicators.map((i) => i.group ?? 'Sin equipo'))].sort().map((team) => {
+      const list = indicators.filter((i) => (i.group ?? 'Sin equipo') === team);
+      const weightSum = r2(list.reduce((a, i) => a + (i.weight ?? 0), 0));
+      const score = r2(list.reduce((a, i) => a + (i.weighted ?? 0), 0));
+      const withResult = list.filter((i) => i.weighted != null).length;
+      const complete = withResult === list.length;
+      return { team, indicators: list.length, withResult, weightSum, score, complete, increment: complete ? (score >= 90 ? '8 %' : score >= 75 ? '4 %' : '0 %') : null };
+    });
+    return { indicators, teams };
+  }
+  async results(u: AuthUser, planId: string, now = new Date()) {
+    const { p, visible, periods } = await this.load(u, planId);
+    const today = todayOf(now);
+    return {
+      plan: { id: p.id, code: p.code, title: p.title }, asOf: today, official: false,
+      note: 'Considera solo lo validado por Planificación. La evaluación final del cumplimiento corresponde a Auditoría.',
+      ...(await this.computeResults(visible, periods, today)),
+    };
+  }
+  /** Reporte consolidado para la DEP: numerador y denominador validados de cada indicador mes a mes, con el acumulado y el cumplimiento. */
+  async depReport(u: AuthUser, planId: string, now = new Date()) {
+    const { p, visible, periods, ab } = await this.load(u, planId);
+    const mine = visible.filter((i) => ab(i.code).review);
+    if (!mine.length) throw new ForbiddenException();
+    const today = todayOf(now);
+    const res = await this.computeResults(mine, periods, today);
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Numerador y denominador', { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }] });
+    const months = periods.filter((x) => reportable(x.key, today));
+    ws.addRow(['Código', 'Equipo', 'Indicador', 'Meta', 'Ponderación', ...months.flatMap((x) => [`${x.label} · numerador`, `${x.label} · denominador`]), 'Numerador acumulado', 'Denominador acumulado', 'Resultado', 'Cumplimiento de la meta (%)', 'Cumplimiento ponderado']).font = { bold: true };
+    for (const i of res.indicators) {
+      ws.addRow([i.code, i.group ?? '', i.name, i.goal ?? '', i.weight ?? '', ...months.flatMap((x) => { const m = i.months.find((y) => y.key === x.key); return [m?.numerator ?? '', m?.denominator ?? '']; }),
+        i.numerator ?? '', i.denominator ?? '', i.result ?? '', i.compliance ?? '', i.weighted ?? '']);
+    }
+    ws.getColumn(3).width = 50;
+    const wt = wb.addWorksheet('Cumplimiento por equipo');
+    wt.addRow(['Equipo', 'Indicadores', 'Con resultado validado', 'Suma de ponderaciones', 'Cumplimiento global (%)', 'Incremento referencial']).font = { bold: true };
+    for (const t of res.teams) wt.addRow([t.team, t.indicators, t.withResult, t.weightSum, t.score, t.increment ?? 'Incompleto']);
+    const wn = wb.addWorksheet('Notas');
+    wn.getColumn(1).width = 120;
+    ['Solo considera lo validado por Planificación al ' + today.split('-').reverse().join('-') + '.', 'Acumulado: «ULTIMO» toma el último mes validado; «SUMA» suma los meses validados (según el catálogo).',
+      'Cumplimiento de la meta = resultado / meta (tope 100 %). Cumplimiento ponderado = cumplimiento × ponderación. El del equipo suma sus indicadores.', 'La evaluación final del cumplimiento corresponde a Auditoría.'].forEach((t, k) => { wn.getCell(k + 1, 1).value = t; });
+    await this.event(p.id, u, 'REPORTE_DEP', {});
+    await this.audit.record({ actorId: u.id, action: 'planning.cdc.dep-report', entity: 'MonitoringPlan', entityId: p.id });
+    return { name: `cdc-reporte-dep-${p.code}.xlsx`, buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
+  }
+
+  // ---------- Recordatorio mensual ----------
+  /** Un correo al mes a quienes reportan cada indicador (a mes vencido). Se repite sin duplicar: queda registrado por convenio y mes. */
+  async remind(now = new Date(), opts: { dryRun?: boolean; force?: boolean; planId?: string; actor?: AuthUser | null } = {}) {
+    const today = todayOf(now);
+    const day = Number(today.slice(8, 10));
+    const period = prevMonth(today);
+    const out = { plans: 0, people: 0, sent: 0, skipped: [] as string[] };
+    const plans = await this.prisma.monitoringPlan.findMany({ where: { instrument: 'CDC', status: 'VIGENTE', ...(opts.planId ? { id: opts.planId } : {}) }, include: { indicators: { orderBy: { position: 'asc' } } } });
+    for (const p of plans) {
+      const cfg = settingsOf(p);
+      out.plans++;
+      if (today > cfg.closingDate) { out.skipped.push(`${p.code}: terminó el plazo de entrega de antecedentes`); continue; }
+      if (!opts.force && day < cfg.reminderDay) { out.skipped.push(`${p.code}: el recordatorio se envía desde el día ${cfg.reminderDay}`); continue; }
+      const already = await this.prisma.cdcEvent.findFirst({ where: { planId: p.id, type: 'RECORDATORIO_MENSUAL', periodKey: today.slice(0, 7) }, select: { id: true } });
+      if (already && !opts.force) { out.skipped.push(`${p.code}: ya se envió en ${today.slice(0, 7)}`); continue; }
+      const grants = await this.prisma.instrumentGrant.findMany({ where: { instrument: 'CDC', role: 'reporta', user: { active: true } }, select: { userId: true, resources: true } });
+      const ids = p.indicators.map((i) => i.id);
+      const [reports, deliveries] = await Promise.all([
+        this.prisma.cdcReport.findMany({ where: { indicatorId: { in: ids } }, orderBy: { version: 'desc' } }),
+        this.prisma.cdcMediaDelivery.findMany({ where: { indicatorId: { in: ids } } }),
+      ]);
+      const periods = ((p.periods as unknown as Period[]) ?? []).filter((x) => reportable(x.key, today));
+      const perUser = new Map<string, string[]>();
+      for (const g of grants) {
+        const lines: string[] = [];
+        for (const i of p.indicators.filter((x) => g.resources.includes('*') || g.resources.includes(x.code))) {
+          const latest = this.latestByPeriod(reports.filter((r) => r.indicatorId === i.id));
+          const pend = periods.filter((x) => !['ENVIADO', 'VALIDADO', 'DEVUELTO'].includes(latest.get(x.key)?.status ?? ''));
+          const back = [...latest.values()].filter((r) => r.status === 'DEVUELTO').length;
+          const lack = this.mediaRows(i, deliveries.filter((d) => d.indicatorId === i.id), today).filter((m) => m.state === 'PENDIENTE' || m.state === 'VENCIDO').length;
+          if (!pend.length && !back && !lack) continue;
+          const parts = [pend.length ? `por reportar: ${pend.map((x) => x.label).slice(-3).join(', ')}${pend.length > 3 ? ` y ${pend.length - 3} más` : ''}` : '', back ? `${back} devuelto(s) por corregir` : '', lack ? `${lack} medio(s) por cargar` : ''].filter(Boolean);
+          lines.push(`${i.code} · ${i.shortName ?? i.name}: ${parts.join('; ')}`);
+        }
+        if (lines.length) perUser.set(g.userId, [...(perUser.get(g.userId) ?? []), ...lines]);
+      }
+      out.people += perUser.size;
+      if (opts.dryRun) continue;
+      const label = ((p.periods as unknown as Period[]) ?? []).find((x) => x.key === period)?.label ?? period;
+      const deadline = monthDeadline(period, cfg.reportDeadlineDay).split('-').reverse().join('-');
+      for (const [userId, lines] of perUser) {
+        this.notify.toUser(userId, 'cdc_recordatorio_mensual', () => ({
+          subject: `${p.code}: recordatorio mensual de reportes`, title: 'Recordatorio mensual del CDC',
+          intro: [`Corresponde ingresar en la plataforma el reporte de ${label} de ${p.title}. El plazo fijado por Planificación es el ${deadline}; pasada esa fecha el reporte figura como atrasado, pero se puede seguir ingresando.`, 'Los medios de verificación se pueden cargar antes de su plazo; su falta no impide enviar el reporte del mes.'],
+          items: lines, steps: ['Ingresa a SLEP Digital y abre Planificación y Control de Gestión → CDC.', 'Completa el numerador y el denominador del mes y envíalo a revisión.', 'Carga o actualiza los medios de verificación que correspondan.'],
+          button: { label: 'Abrir el CDC', to: `/planificacion/cdc?plan=${p.id}` },
+        }));
+        out.sent++;
+      }
+      await this.event(p.id, opts.actor ?? null, 'RECORDATORIO_MENSUAL', { periodKey: today.slice(0, 7), data: { reported: period, people: perUser.size } });
+    }
+    return out;
+  }
+  async remindNow(u: AuthUser, planId: string, now = new Date()) {
+    const { p } = await this.planAdmin(u, planId);
+    return this.remind(now, { planId: p.id, force: true, actor: u });
+  }
   // ---------- Pendientes (campana y resumen diario) ----------
   async pendingFor(u: AuthUser, now = new Date()) {
     const out = { toReport: [] as { label: string; to: string }[], observed: [] as { label: string; to: string }[], toReview: [] as { label: string; to: string }[] };
@@ -639,8 +932,8 @@ export class CdcService {
     const plans = await this.prisma.monitoringPlan.findMany({ where: { instrument: 'CDC', status: 'VIGENTE' }, include: { indicators: true } });
     if (!plans.length) return out;
     const today = todayOf(now);
-    const day = Number(today.slice(8, 10));
     for (const p of plans) {
+      const cfg = settingsOf(p);
       const mine = p.indicators.filter((i) => ab(i.code).view);
       if (!mine.length) continue;
       const ids = mine.map((i) => i.id);
@@ -653,10 +946,11 @@ export class CdcService {
         const a = ab(i.code);
         const latest = this.latestByPeriod(reports.filter((r) => r.indicatorId === i.id));
         if (a.report) {
-          // Meses anteriores sin enviar; el mes en curso, desde el día 20.
-          const due = ((p.periods as unknown as Period[]) ?? []).filter((x) => x.key < today.slice(0, 7) || (x.key === today.slice(0, 7) && day >= 20));
+          // A mes vencido: se reporta desde el día 1 del mes siguiente; pasada la fecha límite figura como atrasado.
+          const due = ((p.periods as unknown as Period[]) ?? []).filter((x) => reportable(x.key, today));
           const pend = due.filter((x) => { const s = latest.get(x.key)?.status; return s !== 'ENVIADO' && s !== 'VALIDADO' && s !== 'DEVUELTO'; });
-          if (pend.length) out.toReport.push({ label: `${p.code} · ${i.code} · ${pend.length === 1 ? pend[0].label : `${pend.length} meses sin enviar`}`, to: link(i, 'reporte') });
+          const lateN = pend.filter((x) => today > monthDeadline(x.key, cfg.reportDeadlineDay)).length;
+          if (pend.length) out.toReport.push({ label: `${p.code} · ${i.code} · ${pend.length === 1 ? pend[0].label : `${pend.length} meses sin enviar`}${lateN ? ` (${lateN === pend.length ? 'atrasado' : `${lateN} atrasados`})` : ''}`, to: link(i, 'reporte') });
           for (const x of due.filter((y) => latest.get(y.key)?.status === 'DEVUELTO')) out.observed.push({ label: `${p.code} · ${i.code} · ${x.label} (devuelto)`, to: link(i, 'reporte') });
           const rows = this.mediaRows(i, deliveries.filter((d) => d.indicatorId === i.id), today);
           const lack = rows.filter((m) => m.state === 'PENDIENTE' || m.state === 'VENCIDO');
@@ -690,9 +984,28 @@ export class CdcController {
   @Get('plans/:id/report-template') async template(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response) { CdcController.xlsx(res, await this.svc.reportTemplate(u, id)); }
   @Post('plans/:id/report-import') @HttpCode(200)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 6 * 1024 * 1024 } }))
-  importReports(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() f: Express.Multer.File | undefined, @Query('dryRun') dryRun: string | undefined, @CurrentUser() u: AuthUser) {
+  importReports(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() f: Express.Multer.File | undefined, @Query('dryRun') dryRun: string | undefined, @Query('estado') estado: string | undefined, @CurrentUser() u: AuthUser) {
     if (!f?.buffer?.length) throw new BadRequestException('Adjunte el libro de Excel (.xlsx)');
-    return this.svc.importReports(u, id, f.buffer, dryRun !== 'false');
+    if (estado && estado !== 'BORRADOR' && estado !== 'VALIDADO') throw new BadRequestException('El estado de carga debe ser BORRADOR o VALIDADO');
+    return this.svc.importReports(u, id, f.buffer, dryRun !== 'false', new Date(), estado === 'VALIDADO' ? 'VALIDADO' : 'BORRADOR');
+  }
+  @Get('plans/:id/results') results(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.results(u, id); }
+  @Get('plans/:id/dep-report') async dep(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res() res: Response) { CdcController.xlsx(res, await this.svc.depReport(u, id)); }
+  @Get('plans/:id/settings') settings(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.settings(u, id); }
+  @Put('plans/:id/settings') @HttpCode(200) saveSettings(@Param('id', ParseUUIDPipe) id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.svc.saveSettings(u, id, b); }
+  @Post('plans/:id/lock') @HttpCode(200) lock(@Param('id', ParseUUIDPipe) id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.svc.setLock(u, id, b); }
+  @Post('plans/:id/reminders') @HttpCode(200) remind(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.remindNow(u, id); }
+  @Get('plans/:id/resolutions') resolutions(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.resolutions(u, id); }
+  @Post('plans/:id/resolutions') @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_CDC_FILE } }))
+  addResolution(@Param('id', ParseUUIDPipe) id: string, @Body() b: { kind?: string; number?: string; date?: string; note?: string }, @UploadedFile() f: Express.Multer.File | undefined, @CurrentUser() u: AuthUser) { return this.svc.addResolution(u, id, b, f); }
+  @Get('plans/:id/resolutions/:rid')
+  async resolutionFile(@Param('id', ParseUUIDPipe) id: string, @Param('rid', ParseUUIDPipe) rid: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
+    const { file, name, data } = await this.svc.resolutionFile(u, id, rid);
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/"/g, '')}"`);
+    res.send(data);
   }
   @Get('plans/:id/review') reviewList(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('estado') estado?: string, @Query('mes') mes?: string, @Query('equipo') equipo?: string) { return this.svc.reviewList(u, id, { estado, mes, equipo }); }
   @Post('plans/:id/review') @HttpCode(200) review(@Param('id', ParseUUIDPipe) id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.svc.review(u, id, b); }
@@ -702,7 +1015,7 @@ export class CdcController {
   @Post('plans/:id/indicators/:ind/report/send') @HttpCode(200) send(@Param('id', ParseUUIDPipe) id: string, @Param('ind', ParseUUIDPipe) ind: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.svc.sendReport(u, id, ind, b); }
   @Get('plans/:id/indicators/:ind/media') media(@Param('id', ParseUUIDPipe) id: string, @Param('ind', ParseUUIDPipe) ind: string, @CurrentUser() u: AuthUser) { return this.svc.media(u, id, ind); }
   @Post('plans/:id/indicators/:ind/media/files') @HttpCode(200)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_EVIDENCE } }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_CDC_FILE } }))
   upload(@Param('id', ParseUUIDPipe) id: string, @Param('ind', ParseUUIDPipe) ind: string, @Body() b: { mediumCode?: string; due?: string; replaceSlot?: string }, @UploadedFile() f: Express.Multer.File | undefined, @CurrentUser() u: AuthUser) {
     return this.svc.uploadFile(u, id, ind, b, f);
   }

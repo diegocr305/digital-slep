@@ -9,7 +9,7 @@ import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { NotifyService } from '../src/notifications/notify.service';
 import { buildCatalogWorkbook, templatePlan } from '../src/planning/etl/catalogo-xlsx';
-import { CdcService, mediaState } from '../src/planning/cdc.module';
+import { CdcService, mediaState, monthDeadline, reportable, settingsOf } from '../src/planning/cdc.module';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
 const CLAUDIA = run(67000001), REPORTA = run(67000002), REVISA = run(67000003), OTRO = run(67000004);
@@ -19,11 +19,13 @@ let closeSetup: () => Promise<void>;
 let svc: CdcService;
 let planId = '';
 let i1 = '', i2 = '';
+let book: Awaited<ReturnType<typeof buildCatalogWorkbook>>;
 const as = (r: string) => ({ 'x-dev-run': r, [CSRF_HEADER]: CSRF_VALUE });
 const http = () => request(app.getHttpServer());
 const authOf = async (r: string) => { const u = await prisma.user.findUniqueOrThrow({ where: { run: r } }); return { id: u.id, run: u.run, fullName: u.fullName, roles: [], authMethod: 'claveunica' as const }; };
-const MAR = new Date('2027-03-10T15:00:00Z');
-const APR = new Date('2027-04-22T15:00:00Z');
+// A mes vencido: el 10 de abril se reporta hasta marzo; el 22 de mayo, hasta abril.
+const MAR = new Date('2027-04-10T15:00:00Z');
+const APR = new Date('2027-05-22T15:00:00Z');
 const pdf = (name = 'plan.pdf', extra = '') => ({ buffer: Buffer.from(`%PDF-1.4\n1 0 obj<<>>endobj\n${extra}%%EOF`), size: 40, originalname: name }) as unknown as Express.Multer.File;
 const code = (e: unknown) => (e as { status?: number }).status;
 const fails = async (p: Promise<unknown>, status: number) => { await expect(p).rejects.toMatchObject({ status }); };
@@ -51,7 +53,7 @@ beforeEach(async () => {
   ] });
   // Catálogo por el libro de Excel (la misma vía que usará Planificación).
   const t = templatePlan();
-  const book = await buildCatalogWorkbook({
+  book = await buildCatalogWorkbook({
     ...t, code: 'CDC-2027', title: 'Convenio de Desempeño Colectivo 2027', periodFrom: '2027-01-01', periodTo: '2027-12-31', resolution: 'Res. Ex. 123/2026',
     indicators: [
       { ...t.indicators[0], code: 'CDC-2027-I01', medios: [{ code: 'MV-01', name: 'Plan de trabajo', periodicity: 'PUNTUAL', due: ['2027-03-31'], notes: null }, { code: 'MV-02', name: 'Informe', periodicity: 'SEMESTRAL', due: ['2027-06-30', '2027-12-31'], notes: null }] },
@@ -137,9 +139,9 @@ describe('reporte mensual (3A)', () => {
     // no se finaliza como validada una entrega con observaciones pendientes
     await fails(svc.review(adm, planId, { ...base, action: 'FINALIZAR', decision: 'OBSERVADO', note: 'x' }, MAR), 422);
     await fails(svc.review(adm, planId, { ...base, action: 'FINALIZAR', decision: 'VALIDADO', note: 'quedó una observación' }, MAR), 422);
-    await svc.review(adm, planId, { ...base, action: 'DEVOLVER', note: 'Falta respaldo del denominador', cureDeadline: '2027-03-20' }, MAR);
+    await svc.review(adm, planId, { ...base, action: 'DEVOLVER', note: 'Falta respaldo del denominador', cureDeadline: '2027-04-20' }, MAR);
     const m = (await svc.report(rep, planId, i1, MAR)).months.find((x) => x.key === '2027-03')!;
-    expect(m).toMatchObject({ state: 'DEVUELTO', editable: true, reviewNote: 'Falta respaldo del denominador', cureDeadline: '2027-03-20' });
+    expect(m).toMatchObject({ state: 'DEVUELTO', editable: true, reviewNote: 'Falta respaldo del denominador', cureDeadline: '2027-04-20' });
     // corregir crea la versión 2; la 1 queda intacta
     await svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-03', numerator: '8', denominator: '10', comment: 'v2' }] }, MAR);
     await svc.sendReport(rep, planId, i1, { period: '2027-03' }, MAR);
@@ -147,8 +149,15 @@ describe('reporte mensual (3A)', () => {
     expect(rows.map((r) => [r.version, r.status, Number(r.numerator)])).toEqual([[1, 'DEVUELTO', 9], [2, 'ENVIADO', 8]]);
     await svc.review(adm, planId, { ...base, action: 'FINALIZAR', decision: 'VALIDADO' }, MAR);
     expect((await svc.report(rep, planId, i1, MAR)).months.find((x) => x.key === '2027-03')).toMatchObject({ state: 'VALIDADO', editable: false, version: 2 });
-    await svc.review(adm, planId, { ...base, action: 'REABRIR' }, MAR);
-    expect((await prisma.cdcReport.findFirstOrThrow({ where: { indicatorId: i1, periodKey: '2027-03' }, orderBy: { version: 'desc' } })).status).toBe('ENVIADO');
+    // solo Planificacion reabre, con el motivo; el mes vuelve al equipo como devuelto, con plazo para subsanar
+    await fails(svc.review(rep, planId, { ...base, action: 'REABRIR', note: 'quiero cambiarlo' }, MAR), 403);
+    await fails(svc.review(adm, planId, { ...base, action: 'REABRIR' }, MAR), 400);
+    await fails(svc.review(adm, planId, { ...base, action: 'REABRIR', note: 'Cambio de criterio de la DEP', cureDeadline: '2027-04-01' }, MAR), 400);
+    await svc.review(adm, planId, { ...base, action: 'REABRIR', note: 'Cambio de criterio de la DEP', cureDeadline: '2027-04-30' }, MAR);
+    const reopened = await prisma.cdcReport.findFirstOrThrow({ where: { indicatorId: i1, periodKey: '2027-03' }, orderBy: { version: 'desc' } });
+    expect(reopened).toMatchObject({ status: 'DEVUELTO', reviewNote: 'Cambio de criterio de la DEP' });
+    expect((await svc.report(rep, planId, i1, MAR)).months.find((x) => x.key === '2027-03')).toMatchObject({ state: 'DEVUELTO', editable: true, cureDeadline: '2027-04-30' });
+    expect((await prisma.cdcEvent.findFirstOrThrow({ where: { type: 'REPORTE_REABIERTO' } })).note).toBe('Cambio de criterio de la DEP');
   });
 });
 
@@ -156,8 +165,11 @@ describe('medios de verificación (3B)', () => {
   it('solo se cargan los exigibles; varios archivos; reemplazar crea versión y conserva la anterior', async () => {
     const rep = await authOf(REPORTA);
     const m0 = await svc.media(rep, planId, i1, MAR);
-    expect(m0.medios.map((m) => m.deliveries.map((d) => d.state))).toEqual([['PENDIENTE'], ['NO_EXIGIBLE', 'NO_EXIGIBLE']]);
-    await fails(svc.uploadFile(rep, planId, i1, { mediumCode: 'MV-02', due: '2027-06-30' }, pdf(), MAR), 409);
+    expect(m0.medios.map((m) => m.deliveries.map((d) => d.state))).toEqual([['VENCIDO'], ['NO_EXIGIBLE', 'NO_EXIGIBLE']]);
+    // carga anticipada: un medio que aun no es exigible se puede subir (por ejemplo un borrador para Planificacion)
+    expect(m0.medios[1].deliveries[0].canUpload).toBe(true);
+    await svc.uploadFile(rep, planId, i1, { mediumCode: 'MV-02', due: '2027-06-30' }, pdf('borrador.pdf'), MAR);
+    expect((await svc.media(rep, planId, i1, MAR)).medios[1].deliveries[0]).toMatchObject({ state: 'CARGADO' });
     await fails(svc.uploadFile(rep, planId, i1, { mediumCode: 'MV-09', due: '2027-06-30' }, pdf(), MAR), 400);
     await fails(svc.uploadFile(rep, planId, i1, { mediumCode: 'MV-01', due: '2027-03-31' }, { buffer: Buffer.from('MZ ejecutable'), size: 13, originalname: 'a.exe' } as Express.Multer.File, MAR), 400);
     await fails(svc.uploadFile(await authOf(REVISA), planId, i1, { mediumCode: 'MV-01', due: '2027-03-31' }, pdf(), MAR), 403);
@@ -205,8 +217,9 @@ describe('medios de verificación (3B)', () => {
     d = (await svc.media(rep, planId, i1, MAR)).medios[0].deliveries[0];
     expect(d).toMatchObject({ state: 'VALIDADO', canUpload: false });
     await fails(svc.uploadFile(rep, planId, i1, { mediumCode: 'MV-01', due: '2027-03-31' }, pdf('otro.pdf', 'q'), MAR), 409);
-    await svc.review(adm, planId, { ...base, action: 'REABRIR' }, MAR);
-    expect((await svc.media(rep, planId, i1, MAR)).medios[0].deliveries[0].state).toBe('CARGADO');
+    await fails(svc.review(adm, planId, { ...base, action: 'REABRIR' }, MAR), 400); // falta el motivo
+    await svc.review(adm, planId, { ...base, action: 'REABRIR', note: 'El informe cambio de version' }, MAR);
+    expect((await svc.media(rep, planId, i1, MAR)).medios[0].deliveries[0]).toMatchObject({ state: 'OBSERVADO', reviewNote: 'El informe cambio de version', canUpload: true });
     // nadie sin revisión asignada revisa
     await fails(svc.review(rep, planId, { ...base, action: 'FINALIZAR', decision: 'VALIDADO' }, MAR), 403);
   });
@@ -298,5 +311,196 @@ describe('pendientes y Excel', () => {
     expect(ws.rowCount).toBe(3);
     expect(ws.getRow(2).getCell(1).value).toBe('CDC-2027-I01');
     expect(code(new Error())).toBeUndefined();
+  });
+});
+
+describe('calendario a mes vencido, parametros y cierre', () => {
+  it('un mes se reporta desde el dia 1 del mes siguiente; el plazo lo fija Planificacion y vencido solo marca atrasado', async () => {
+    expect(reportable('2027-03', '2027-04-01')).toBe(true);
+    expect(reportable('2027-04', '2027-04-30')).toBe(false);
+    expect(monthDeadline('2027-12', 15)).toBe('2028-01-15');
+    const rep = await authOf(REPORTA); const adm = await authOf(CLAUDIA);
+    expect((await svc.report(rep, planId, i1, new Date('2027-04-12T15:00:00Z'))).months.find((m) => m.key === '2027-03')).toMatchObject({ deadline: '2027-04-15', late: false });
+    const late = (await svc.report(rep, planId, i1, new Date('2027-04-20T15:00:00Z'))).months.find((m) => m.key === '2027-03')!;
+    expect(late).toMatchObject({ late: true, editable: true }); // atrasado, pero se puede ingresar
+    expect((await svc.cover(rep, planId, new Date('2027-04-20T15:00:00Z'))).items[0]).toMatchObject({ monthsDue: 3, monthsLate: 3 });
+    expect(await svc.settings(rep, planId)).toEqual({ reportDeadlineDay: 15, closingDate: '2028-01-15', reminderDay: 1 });
+    await fails(svc.saveSettings(rep, planId, { reportDeadlineDay: 5, closingDate: '2028-01-31', reminderDay: 2 }), 403);
+    await fails(svc.saveSettings(adm, planId, { reportDeadlineDay: 40, closingDate: '2028-01-31', reminderDay: 2 }), 400);
+    await svc.saveSettings(adm, planId, { reportDeadlineDay: 5, closingDate: '2028-01-31', reminderDay: 2 });
+    expect((await svc.report(rep, planId, i1, new Date('2027-04-12T15:00:00Z'))).months.find((m) => m.key === '2027-03')).toMatchObject({ deadline: '2027-04-05', late: true });
+    expect(await prisma.cdcEvent.count({ where: { type: 'PARAMETROS' } })).toBe(1);
+  });
+  it('hasta el 15 de enero del año siguiente se completan los antecedentes; despues solo lo devuelto con plazo vigente', async () => {
+    const rep = await authOf(REPORTA); const adm = await authOf(CLAUDIA);
+    const DEC = new Date('2027-12-10T15:00:00Z'); const FEB = new Date('2028-02-01T15:00:00Z'); const JAN10 = new Date('2028-01-10T15:00:00Z');
+    expect((await svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-11', numerator: '1', denominator: '2' }] }, DEC)).saved).toBe(1);
+    await svc.sendReport(rep, planId, i1, { period: '2027-11' }, DEC);
+    // el reporte de diciembre se ingresa en enero, a mes vencido
+    expect((await svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-12', numerator: '3', denominator: '4' }] }, JAN10)).saved).toBe(1);
+    await svc.sendReport(rep, planId, i1, { period: '2027-12' }, JAN10);
+    await svc.uploadFile(rep, planId, i1, { mediumCode: 'MV-02', due: '2027-12-31' }, pdf('Informe final.pdf'), JAN10);
+    expect((await svc.media(rep, planId, i1, FEB)).closingDate).toBe('2028-01-15');
+    await fails(svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-10', numerator: '1', denominator: '2' }] }, FEB), 409);
+    await fails(svc.uploadFile(rep, planId, i1, { mediumCode: 'MV-01', due: '2027-03-31' }, pdf('tarde.pdf', 't'), FEB), 409);
+    // Planificacion devuelve con plazo vigente: se puede corregir aunque haya pasado el cierre
+    await svc.review(adm, planId, { kind: 'REPORTE', indicatorId: i1, periodKey: '2027-12', action: 'DEVOLVER', note: 'Falta respaldo del denominador', cureDeadline: '2028-02-20' }, JAN10);
+    expect((await svc.report(rep, planId, i1, FEB)).months.find((m) => m.key === '2027-12')).toMatchObject({ state: 'DEVUELTO', editable: true });
+    expect((await svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-12', numerator: '4', denominator: '4' }] }, FEB)).saved).toBe(1);
+    await svc.sendReport(rep, planId, i1, { period: '2027-12' }, FEB);
+    // Planificacion puede ampliar el plazo
+    await svc.saveSettings(adm, planId, { reportDeadlineDay: 15, closingDate: '2028-03-01', reminderDay: 1 });
+    expect((await svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-10', numerator: '1', denominator: '2' }] }, FEB)).saved).toBe(1);
+  });
+});
+
+describe('bloqueo temporal de la edicion', () => {
+  it('Planificacion bloquea mientras revisa y habilita despues; el equipo no puede editar ni cargar y se le avisa al habilitar', async () => {
+    const rep = await authOf(REPORTA); const adm = await authOf(CLAUDIA);
+    await svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-03', numerator: '9', denominator: '10' }] }, MAR);
+    await fails(svc.setLock(rep, planId, { locked: true, scope: 'PLAN' }), 403);
+    expect(await svc.setLock(adm, planId, { locked: true, scope: 'EQUIPO', equipo: 'Apoyo Técnico-Pedagógico', note: 'En revisión de Planificación' })).toEqual({ changed: 1 });
+    const r = await svc.report(rep, planId, i1, MAR);
+    expect(r).toMatchObject({ locked: true, lockNote: 'En revisión de Planificación' });
+    expect(r.months.find((m) => m.key === '2027-03')!.editable).toBe(false);
+    expect((await svc.cover(rep, planId, MAR)).items[0]).toMatchObject({ locked: true });
+    await fails(svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-03', numerator: '1', denominator: '2' }] }, MAR), 409);
+    await fails(svc.sendReport(rep, planId, i1, { period: '2027-03' }, MAR), 409);
+    await fails(svc.uploadFile(rep, planId, i1, { mediumCode: 'MV-01', due: '2027-03-31' }, pdf(), MAR), 409);
+    expect((await svc.media(rep, planId, i1, MAR)).medios[0].deliveries[0].canUpload).toBe(false);
+    // la revision de Planificacion sigue funcionando y el bloqueo queda en el historial
+    expect((await svc.history(adm, planId, i1)).events.map((e) => e.type)).toContain('EDICION_BLOQUEADA');
+    await app.get(NotifyService).flush();
+    expect(await svc.setLock(adm, planId, { locked: true, scope: 'EQUIPO', equipo: 'Apoyo Técnico-Pedagógico' })).toEqual({ changed: 0 });
+    await svc.setLock(adm, planId, { locked: false, scope: 'INDICADOR', indicatorId: i1 });
+    await app.get(NotifyService).flush();
+    expect((await prisma.auditEvent.findMany({ where: { action: { startsWith: 'mail.' } } })).some((a) => (a.diff as { template?: string })?.template === 'cdc_edicion_habilitada')).toBe(true);
+    expect((await svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-03', numerator: '8', denominator: '10' }] }, MAR)).saved).toBe(1);
+  });
+  it('el bloqueo y los parametros se conservan al volver a cargar el catalogo', async () => {
+    const adm = await authOf(CLAUDIA);
+    await svc.setLock(adm, planId, { locked: true, scope: 'PLAN' });
+    await svc.saveSettings(adm, planId, { reportDeadlineDay: 7, closingDate: '2028-02-15', reminderDay: 3 });
+    await svc.addResolution(adm, planId, { kind: 'RESOLUCION', number: '05844/2026' }, pdf('rex.pdf'));
+    const up = await http().post('/api/v1/planning/monitoring/import?dryRun=false').set(as(CLAUDIA)).attach('file', book, 'cdc.xlsx');
+    expect(up.status).toBe(200);
+    expect(await svc.settings(adm, planId)).toMatchObject({ reportDeadlineDay: 7, reminderDay: 3 });
+    expect(await svc.resolutions(adm, planId)).toHaveLength(1);
+    expect((await svc.cover(adm, planId, MAR)).items.every((i) => i.locked)).toBe(true);
+  });
+});
+
+describe('resultados, cumplimiento y reporte para la DEP', () => {
+  const validate = async (period: string, num: string, den: string, ind = i1, now = APR) => {
+    const rep = await authOf(REPORTA); const adm = await authOf(CLAUDIA);
+    await svc.saveReport(adm, planId, ind, { rows: [{ period, numerator: num, denominator: den }] }, now);
+    await svc.sendReport(adm, planId, ind, { period }, now);
+    await svc.review(await authOf(REVISA), planId, { kind: 'REPORTE', indicatorId: ind, periodKey: period, action: 'FINALIZAR', decision: 'VALIDADO' }, now);
+    return rep;
+  };
+  it('usa solo lo validado: ultimo mes validado, cumplimiento de la meta, ponderado y global del equipo', async () => {
+    const rep = await authOf(REPORTA); const adm = await authOf(CLAUDIA);
+    await prisma.monitoringIndicator.update({ where: { id: i1 }, data: { weight: 40, goalValue: 80 } });
+    await prisma.monitoringIndicator.update({ where: { id: i2 }, data: { weight: 60, goalValue: 50, group: 'Apoyo Técnico-Pedagógico' } });
+    // reportado y sin validar: no cuenta
+    await svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-01', numerator: '1', denominator: '10' }] }, APR);
+    await svc.sendReport(rep, planId, i1, { period: '2027-01' }, APR);
+    expect((await svc.results(rep, planId, APR)).indicators[0]).toMatchObject({ monthsValidated: 0, result: null, compliance: null });
+    await validate('2027-02', '6', '10');   // 60 %
+    await validate('2027-03', '8', '10');   // 80 % acumulado a marzo
+    await validate('2027-03', '1', '1', i2); // 100 % sobre meta 50 -> tope 100
+    const r = await svc.results(adm, planId, APR);
+    expect(r.official).toBe(false);
+    const a = r.indicators.find((x) => x.id === i1)!; const b = r.indicators.find((x) => x.id === i2)!;
+    expect(a).toMatchObject({ lastPeriod: '2027-03', monthsValidated: 2, result: 80, compliance: 100, weighted: 40, mode: 'ULTIMO' });
+    expect(b).toMatchObject({ result: 100, compliance: 100, weighted: 60 });
+    expect(r.teams).toEqual([{ team: 'Apoyo Técnico-Pedagógico', indicators: 2, withResult: 2, weightSum: 100, score: 100, complete: true, increment: '8 %' }]);
+    // modo suma: acumula los meses validados (6+8)/(10+10) = 70 %
+    await prisma.monitoringIndicator.update({ where: { id: i1 }, data: { extra: { acumulado: 'SUMA', medios: [] } } });
+    expect((await svc.results(adm, planId, APR)).indicators.find((x) => x.id === i1)).toMatchObject({ mode: 'SUMA', numerator: 14, denominator: 20, result: 70, compliance: 87.5, weighted: 35 });
+    // el equipo ve solo sus indicadores; quien no tiene acceso, nada
+    expect((await svc.results(rep, planId, APR)).indicators.map((x) => x.id)).toEqual([i1]);
+    await fails(svc.results(await authOf(OTRO), planId, APR), 404);
+    // reabrir un mes validado lo saca del resultado hasta que se valide de nuevo
+    await svc.review(adm, planId, { kind: 'REPORTE', indicatorId: i1, periodKey: '2027-03', action: 'REABRIR', note: 'La DEP cambio el criterio' }, APR);
+    expect((await svc.results(adm, planId, APR)).indicators.find((x) => x.id === i1)).toMatchObject({ lastPeriod: '2027-02', monthsValidated: 1 });
+  });
+  it('el reporte consolidado para la DEP trae numerador y denominador validados, y solo lo descarga quien revisa', async () => {
+    await validate('2027-03', '8', '10');
+    const dl = (who: string) => http().get(`/api/v1/planning/cdc/plans/${planId}/dep-report`).set(as(who));
+    expect((await dl(REPORTA)).status).toBe(403);
+    expect((await dl(CLAUDIA)).status).toBe(200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await svc.depReport(await authOf(CLAUDIA), planId, APR)).buffer as unknown as ExcelJS.Buffer);
+    const ws = wb.getWorksheet('Numerador y denominador')!;
+    const head = (ws.getRow(1).values as unknown[]).slice(1) as string[];
+    const row = (ws.getRow(2).values as unknown[]).slice(1);
+    expect(row[0]).toBe('CDC-2027-I01');
+    expect(row[head.findIndex((h) => /^Marzo.* · numerador$/.test(h))]).toBe(8);
+    expect(row[head.findIndex((h) => /^Marzo.* · denominador$/.test(h))]).toBe(10);
+    expect(row[head.indexOf('Resultado')]).toBe(80);
+    expect(wb.getWorksheet('Cumplimiento por equipo')!.rowCount).toBeGreaterThan(1);
+  });
+});
+
+describe('resolucion, carga de meses ya validados y recordatorio mensual', () => {
+  it('Planificacion adjunta la resolucion y sus modificaciones; el equipo las consulta y descarga', async () => {
+    const adm = await authOf(CLAUDIA); const rep = await authOf(REPORTA);
+    await fails(svc.addResolution(rep, planId, { kind: 'RESOLUCION' }, pdf()), 403);
+    await fails(svc.addResolution(adm, planId, { kind: 'RESOLUCION' }, undefined), 400);
+    await fails(svc.addResolution(adm, planId, { kind: 'OTRO' }, pdf()), 400);
+    const a = await svc.addResolution(adm, planId, { kind: 'RESOLUCION', number: '05844/2026', date: '2026-12-23', note: 'Aprueba el convenio 2027' }, pdf('rex 05844.pdf'));
+    const m = await svc.addResolution(adm, planId, { kind: 'MODIFICACION', number: '00120/2027', note: 'Cambia la ponderacion del indicador 3' }, pdf('modificacion.pdf', 'm'));
+    const list = await svc.resolutions(rep, planId);
+    expect(list.map((x) => [x.kind, x.number])).toEqual([['RESOLUCION', '05844/2026'], ['MODIFICACION', '00120/2027']]);
+    expect(JSON.stringify(list)).not.toContain('evidenceId');
+    expect((await svc.resolutionFile(rep, planId, a.id as string)).name).toBe('rex 05844.pdf');
+    await expect(svc.resolutionFile(await authOf(OTRO), planId, m.id as string)).rejects.toMatchObject({ status: 404 });
+    expect((await svc.history(adm, planId, i1)).events).toBeDefined();
+    expect(await prisma.cdcEvent.count({ where: { type: 'RESOLUCION_ADJUNTA' } })).toBe(2);
+  });
+  it('la carga de meses ya validados exige confirmar el estado y la revision del indicador', async () => {
+    const rep = await authOf(REPORTA); const adm = await authOf(CLAUDIA);
+    const tpl = await svc.reportTemplate(adm, planId, MAR);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(tpl.buffer as unknown as ExcelJS.Buffer);
+    const ws = wb.getWorksheet('Reportes')!;
+    ws.getRow(2).getCell(4).value = 5; ws.getRow(2).getCell(5).value = 10; // enero del indicador 1
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const noPerm = await svc.importReports(rep, planId, buf, true, MAR, 'VALIDADO');
+    expect(noPerm.findings.map((f) => f.code)).toContain('SIN_PERMISO');
+    const pre = await svc.importReports(adm, planId, buf, true, MAR, 'VALIDADO');
+    expect(pre.summary).toMatchObject({ estado: 'VALIDADO', errors: 0, rows: 1 });
+    expect(await prisma.cdcReport.count()).toBe(0);
+    expect((await svc.importReports(adm, planId, buf, false, MAR, 'VALIDADO')).applied).toBe(true);
+    const row = await prisma.cdcReport.findFirstOrThrow({ where: { indicatorId: i1, periodKey: '2027-01' } });
+    expect(row).toMatchObject({ status: 'VALIDADO', source: 'excel' });
+    expect(Number(row.result)).toBe(50);
+    expect((await svc.results(adm, planId, MAR)).indicators.find((x) => x.id === i1)).toMatchObject({ lastPeriod: '2027-01', result: 50 });
+    // un mes validado no lo modifica el equipo
+    await fails(svc.saveReport(rep, planId, i1, { rows: [{ period: '2027-01', numerator: '9', denominator: '10' }] }, MAR), 409);
+    // por la ruta HTTP, el estado debe ser valido
+    const bad = await http().post(`/api/v1/planning/cdc/plans/${planId}/report-import?estado=OTRO`).set(as(CLAUDIA)).attach('file', buf, 'r.xlsx');
+    expect(bad.status).toBe(400);
+  });
+  it('un correo al mes a quienes reportan, una sola vez por convenio y mes', async () => {
+    const dry = await svc.remind(APR, { dryRun: true });
+    expect(dry).toMatchObject({ plans: 1, people: 1, sent: 0 });
+    expect(await prisma.cdcEvent.count({ where: { type: 'RECORDATORIO_MENSUAL' } })).toBe(0);
+    const first = await svc.remind(APR);
+    await app.get(NotifyService).flush();
+    expect(first).toMatchObject({ people: 1, sent: 1 });
+    const mails = await prisma.auditEvent.findMany({ where: { action: { startsWith: 'mail.' } } });
+    expect(mails.filter((m) => (m.diff as { template?: string })?.template === 'cdc_recordatorio_mensual')).toHaveLength(1);
+    const again = await svc.remind(APR);
+    expect(again.sent).toBe(0);
+    expect(again.skipped[0]).toContain('ya se envió');
+    // el mes siguiente vuelve a avisar; antes del dia fijado por Planificacion, no
+    await svc.saveSettings(await authOf(CLAUDIA), planId, { reportDeadlineDay: 15, closingDate: '2028-01-15', reminderDay: 5 });
+    expect((await svc.remind(new Date('2027-06-02T15:00:00Z'))).skipped[0]).toContain('desde el día 5');
+    expect((await svc.remind(new Date('2027-06-05T15:00:00Z'))).sent).toBe(1);
+    // quien administra puede reenviarlo a mano; el equipo no
+    await fails(svc.remindNow(await authOf(REPORTA), planId, APR), 403);
+    expect((await svc.remindNow(await authOf(CLAUDIA), planId, APR)).sent).toBe(1);
   });
 });

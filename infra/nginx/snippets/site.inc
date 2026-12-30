@@ -29,6 +29,11 @@ location ~ ^/api/v1/tickets(/|$) {
   client_max_body_size 60m;
   include /etc/nginx/snippets/proxy-api.inc;
 }
+# CDC: medios de verificación (informes de 100 a 300 páginas). La API valida tipo y tamaño: hasta 80 MB por archivo (Cloudflare corta sobre 100 MB).
+location ~ ^/api/v1/planning/cdc(/|$) {
+  client_max_body_size 90m;
+  include /etc/nginx/snippets/proxy-api.inc;
+}
 location /api/ {
   include /etc/nginx/snippets/proxy-api.inc;
 }

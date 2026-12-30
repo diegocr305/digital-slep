@@ -4,15 +4,17 @@ import { useSearchParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, EmptyState, LinkButton, PageTitle, SelectField, Tabs } from '../../../components/ui';
 import { api, errorMessage } from '../../../lib/api';
 import { usePlanningMe } from '../PlanningHome';
+import { CdcConvenio } from './CdcConvenio';
 import { CdcFicha } from './CdcFicha';
 import { CdcHistorial } from './CdcHistorial';
 import { CdcIndicators } from './CdcIndicators';
 import { CdcMedios } from './CdcMedios';
 import { CdcReporte } from './CdcReporte';
+import { CdcResultados } from './CdcResultados';
 import { CdcRevision } from './CdcRevision';
-import type { CdcCover, CdcPlanRow } from './shared';
+import { type CdcCover, type CdcPlanRow, fmtDate } from './shared';
 
-type Tab = 'antecedentes' | 'revision' | 'historial';
+type Tab = 'antecedentes' | 'revision' | 'resultados' | 'convenio' | 'historial';
 export type Go = (patch: Record<string, string | null>) => void;
 /** Borradores sin guardar del reporte mensual, por indicador: sobreviven al abrir la ficha y volver. */
 export type DraftStore = React.MutableRefObject<Record<string, Record<string, { numerator: string; denominator: string; comment: string }>>>;
@@ -40,7 +42,7 @@ export function CdcPage() {
     setParams(n);
   };
   const isPlanner = c?.profile === 'PLANIFICACION';
-  const tabs: { id: Tab; label: string }[] = [{ id: 'antecedentes', label: 'Cargar antecedentes' }, ...(isPlanner ? [{ id: 'revision' as Tab, label: 'Revisión de Planificación' }] : []), { id: 'historial', label: 'Historial' }];
+  const tabs: { id: Tab; label: string }[] = [{ id: 'antecedentes', label: 'Cargar antecedentes' }, ...(isPlanner ? [{ id: 'revision' as Tab, label: 'Revisión de Planificación' }] : []), { id: 'resultados', label: 'Resultados' }, { id: 'convenio', label: 'Convenio y parámetros' }, { id: 'historial', label: 'Historial' }];
   const current = c?.items.find((i) => i.id === ind);
   const open = (v: string) => go({ vista: v === 'lista' ? null : v });
   return (
@@ -64,6 +66,11 @@ export function CdcPage() {
               {(c?.teams ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
             </SelectField>
           </div>
+          {c?.settings && (
+            <p className="mt-2 text-sm text-[var(--color-muted)]">
+              Reporte mensual a mes vencido, con plazo el día {c.settings.reportDeadlineDay} del mes siguiente. Antecedentes (reportes y medios) hasta el {fmtDate(c.settings.closingDate)}{c.closed ? ' · plazo de entrega terminado' : ''}.
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
             <Button type="button" variant="secondary" aria-expanded={showRex} onClick={() => setShowRex((v) => !v)}>Ver resolución (REX)</Button>
           </div>
@@ -84,6 +91,8 @@ export function CdcPage() {
           {tab === 'antecedentes' && vista === 'medios' && current && <CdcMedios planId={c.id} item={current} go={go} onFicha={() => go({ vista: 'ficha', desde: 'medios' })} />}
           {tab === 'antecedentes' && vista !== 'lista' && !current && <Alert tone="warning">Elige un indicador desde el listado.</Alert>}
           {tab === 'revision' && isPlanner && <CdcRevision cover={c} team={team} go={go} initialMonth={params.get('mes') || ''} onFicha={(id) => go({ tab: 'antecedentes', vista: 'ficha', ind: id, desde: 'lista' })} />}
+          {tab === 'resultados' && <CdcResultados cover={c} team={team} />}
+          {tab === 'convenio' && <CdcConvenio cover={c} />}
           {tab === 'historial' && <CdcHistorial cover={c} team={team} indId={ind} go={go} />}
         </>
       )}

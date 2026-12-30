@@ -94,3 +94,15 @@ describe('catálogo en Excel', () => {
     expect(r.plans[0].indicators[0]).toMatchObject({ goalValue: 92.5, weight: 12.5 });
   });
 });
+
+describe('acumulado anual del indicador', () => {
+  it('la columna Acumulado anual (ULTIMO o SUMA) pasa a la ficha; vacío no cambia nada; un valor inválido avisa', async () => {
+    const plan = real();
+    plan.indicators = [{ ...plan.indicators[0], acumulado: 'suma' }, { ...plan.indicators[1], acumulado: null }];
+    const r = await load(plan);
+    expect(r.plans[0].indicators.map((i) => i.extra)).toEqual([{ acumulado: 'SUMA' }, null]);
+    const bad = await load({ ...plan, indicators: [{ ...plan.indicators[0], acumulado: 'promedio' }, plan.indicators[1]] });
+    expect(bad.findings.map((f) => f.code)).toContain('ACUMULADO');
+    expect(bad.plans[0].indicators[0].extra).toBeNull();
+  });
+});

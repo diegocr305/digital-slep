@@ -18,16 +18,18 @@ const SEVERITY: Record<Severity, string> = { error: 'Errores (impiden importar)'
  * Carga de un archivo con vista previa: primero simula (dryRun), muestra el resumen, los hallazgos por gravedad y el detalle,
  * y recién después permite importar. Sin errores no hay bloqueo; las advertencias se revisan antes de confirmar.
  */
-export function EtlUpload<R>({ endpoint, accept, label, hint, columns, rowKey, summaryText, confirmText, invalidate = [], template }: {
+export function EtlUpload<R>({ endpoint, accept, label, hint, columns, rowKey, summaryText, confirmText, invalidate = [], template, query = '' }: {
   endpoint: string; accept: string; label: string; hint: ReactNode; columns: Column<R>[]; rowKey: (r: R) => string;
   summaryText: (s: EtlResult<R>['summary']) => string; confirmText: string; invalidate?: string[][]; template?: CsvTemplate;
+  /** Parámetros adicionales de la consulta, por ejemplo «&estado=VALIDADO». */
+  query?: string;
 }) {
   const qc = useQueryClient();
   const [file, setFile] = useState<File | undefined>();
   const [result, setResult] = useState<EtlResult<R> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const run = useMutation({
-    mutationFn: (dryRun: boolean) => uploadFiles<EtlResult<R>>(endpoint, { file }, `?dryRun=${dryRun}`),
+    mutationFn: (dryRun: boolean) => uploadFiles<EtlResult<R>>(endpoint, { file }, `?dryRun=${dryRun}${query}`),
     onSuccess: (r) => { setResult(r); if (r.applied) { qc.invalidateQueries(); invalidate.forEach((k) => qc.invalidateQueries({ queryKey: k })); } },
     onError: (e) => {
       if (e instanceof ApiError && e.body.code === 'ETL_HAS_ERRORS') setResult({ ...(e.body as unknown as EtlResult<R>), dryRun: false, applied: false });
