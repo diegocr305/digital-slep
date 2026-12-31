@@ -442,7 +442,40 @@ describe('avisos al equipo y a quien solicita', () => {
       for (const [k, v] of [['SMTP_HOST', keep.h], ['SMTP_USER', keep.u], ['SMTP_PASS', keep.p]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     }
   });
-  it('el listado de la bandeja distingue abiertas, cerradas y todas, y busca por la clave externa', async () => {
+  it('consulta de casos para el informe: filtra por palabras, mide los plazos frente al total de la mesa y exporta sin nombres de solicitantes', async () => {
+    const mk = async (title: string, description: string) => (await createTicket(REQ, 'Otra consulta de TI', undefined, { title, description })).body.id as string;
+    const net = await mk('Internet muy lento en la escuela', 'Hicimos ping y la conexión se corta.');
+    const cam = await mk('Cámaras de seguridad sin imagen', 'El DVR no muestra las cámaras.');
+    await mk('Cuenta de Office no activa', 'No puede abrir Word.');
+    const done = new Date('2026-04-06T15:00:00Z');
+    for (const [id, source, ext, hoursLater] of [[net, 'JIRA', 'SOP-10', 2], [cam, 'JIRA', 'SOP-11', 400]] as const) {
+      const t = await prisma.ticket.findUniqueOrThrow({ where: { id } });
+      await prisma.ticket.update({ where: { id }, data: { createdAt: done, status: 'CERRADO', resolvedAt: new Date(done.getTime() + hoursLater * 3_600_000), closedAt: new Date(done.getTime() + hoursLater * 3_600_000), firstResponseAt: new Date(done.getTime() + 3_600_000), firstResponseDueAt: new Date(done.getTime() + 4 * 3_600_000), slaDueAt: new Date(done.getTime() + 24 * 3_600_000), source, externalId: ext, updatedAt: t.updatedAt } });
+    }
+    const get = (who: string, qs: string) => http().get(`/api/v1/tickets/report/cases${qs}`).set(as(who));
+    expect((await get(AG1, '?q=internet')).status).toBe(403);
+    expect((await get(REQ, '?q=internet')).status).toBe(403);
+    const r = (await get(SUP, `?q=${encodeURIComponent('internet, cámara')}&status=cerradas`)).body;
+    expect(r.cases.map((c: { externalId: string }) => c.externalId).sort()).toEqual(['SOP-10', 'SOP-11']);
+    expect(r.summary.filtered).toMatchObject({ n: 2, resMeasured: 2, resWithin: 1, resPct: 50, frMeasured: 2, frWithin: 2, frPct: 100 });
+    expect(r.summary.global.n).toBeGreaterThanOrEqual(3); // el total de la mesa incluye lo que no calza con las palabras
+    const only = (await get(SUP, `?q=${encodeURIComponent('internet, cámara')}&not=${encodeURIComponent('dvr')}`)).body;
+    expect(only.cases.map((c: { externalId: string }) => c.externalId)).toEqual(['SOP-10']);
+    expect((await get(SUP, '?q=office&from=2027-01-01')).body.cases).toEqual([]);
+    expect((await get(SUP, `?q=${encodeURIComponent('internet')}&from=2026-04-01&to=2026-04-30`)).body.cases).toHaveLength(1);
+    // Excel de los casos elegidos
+    const bin = http().post('/api/v1/tickets/report/cases/export').set(as(SUP)).send({ q: 'internet, cámara', ids: r.cases.map((c: { id: string }) => c.id) }).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); });
+    const x = await bin;
+    expect(x.status).toBe(200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(x.body as ExcelJS.Buffer);
+    const casos = wb.getWorksheet('Casos')!;
+    expect(casos.rowCount).toBe(3);
+    expect(JSON.stringify(casos.getSheetValues())).not.toContain('Funcionaria Solicitante');
+    expect([casos.getRow(2).getCell(2).value, casos.getRow(3).getCell(2).value].sort()).toEqual(['SOP-10', 'SOP-11']);
+    expect(wb.getWorksheet('Resumen de plazos')!.getRow(4).getCell(1).value).toBe('Tickets');
+    expect((await http().post('/api/v1/tickets/report/cases/export').set(as(AG1)).send({ ids: [net] })).status).toBe(403);
+  });  it('el listado de la bandeja distingue abiertas, cerradas y todas, y busca por la clave externa', async () => {
     const id = (await createTicket(REQ, 'Otra consulta de TI', undefined, { title: 'Importada de Jira', description: 'Ticket histórico.' })).body.id as string;
     await prisma.ticket.update({ where: { id }, data: { status: 'CERRADO', closedAt: new Date(), resolvedAt: new Date(), source: 'JIRA', externalId: 'SOP-219' } });
     const list = async (qs: string) => ((await http().get(`/api/v1/tickets/queue${qs}`).set(as(AG1))).body.data as { id: string }[]).map((t) => t.id);

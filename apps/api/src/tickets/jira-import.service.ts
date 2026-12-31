@@ -6,7 +6,8 @@ import { BadRequestException, ForbiddenException, Injectable, UnprocessableEntit
 import { AuthUser } from '../auth/auth';
 import { PrismaService } from '../prisma/prisma.service';
 import { JIRA_ORIGIN, importFreshdesk, norm } from './freshdesk-import';
-import { convertJira } from './jira-convert';
+import { AUTOMATION, convertJira } from './jira-convert';
+import { TicketSlaService } from './tickets.sla';
 
 type Severity = 'error' | 'warning' | 'info';
 export type JiraImportOptions = { cola?: string; agentes?: string; spam?: string; rut?: string };
@@ -25,7 +26,32 @@ export function parseAgentLines(text: string | undefined): Record<string, string
 
 @Injectable()
 export class JiraImportService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly sla: TicketSlaService) {}
+
+  /**
+   * Recalcula los plazos de lo importado de Jira con la política de la mesa (horario, feriados, prioridad y tipo), como si cada ticket se hubiera creado en su fecha,
+   * y toma la primera respuesta del primer mensaje del equipo. Corrige las importaciones que quedaron con el plazo igual a la fecha de creación (todo figuraba vencido).
+   */
+  async recalcSla(u: AuthUser) {
+    if (!u.roles.includes('ADMIN_PLATAFORMA')) throw new ForbiddenException('Solo la administración de la plataforma recalcula plazos');
+    const tickets = await this.prisma.ticket.findMany({
+      where: { source: JIRA_ORIGIN.source },
+      include: { category: { select: { useOwnSla: true, slaHours: true } }, requester: { select: { fullName: true } }, entries: { where: { kind: 'PUBLIC' }, orderBy: { createdAt: 'asc' }, select: { createdAt: true, authorId: true, authorLabel: true } } },
+    });
+    const cals = new Map<string, Awaited<ReturnType<TicketSlaService['calendarFor']>>>();
+    let updated = 0, within = 0, measured = 0;
+    for (const t of tickets) {
+      if (!cals.has(t.queueId)) cals.set(t.queueId, await this.sla.calendarFor(t.queueId));
+      const due = await this.sla.dueDates({ createdAt: t.createdAt, queueId: t.queueId, priority: t.priority, slaPausedMin: t.slaPausedMin }, t.category, cals.get(t.queueId));
+      const first = t.entries.find((e) => (e.authorId ? e.authorId !== t.requesterId : !!e.authorLabel && e.authorLabel !== t.requester.fullName && !AUTOMATION.has(e.authorLabel)));
+      const firstResponseAt = t.firstResponseAt ?? first?.createdAt ?? null;
+      await this.prisma.ticket.update({ where: { id: t.id }, data: { slaDueAt: due.slaDueAt, firstResponseDueAt: due.firstResponseDueAt, firstResponseAt } });
+      updated++;
+      const done = t.resolvedAt ?? t.closedAt;
+      if (done) { measured++; if (done <= due.slaDueAt) within++; }
+    }
+    return { updated, measured, within, pct: measured ? Math.round((within / measured) * 100) : null };
+  }
 
   async run(u: AuthUser, file: Express.Multer.File | undefined, o: JiraImportOptions, dryRun: boolean) {
     if (!u.roles.includes('ADMIN_PLATAFORMA')) throw new ForbiddenException('Solo la administración de la plataforma importa tickets');

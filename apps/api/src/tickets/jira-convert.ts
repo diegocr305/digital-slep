@@ -26,6 +26,8 @@ export type JiraConversion = {
   unparsed: { key: string; message: string }[];
 };
 
+/** Autores que no cuentan como primera respuesta de una persona del equipo. */
+export const AUTOMATION = new Set(['Automatización de Jira', 'Jira']);
 const SPAM_SENDER = /^(seminarios|compras|message|notifications?|no-?reply|noreply|cloud_noreply|mailer-daemon|postmaster)@/i;
 export const JIRA_FALLBACK_CATEGORY = 'Importado de Jira';
 
@@ -159,6 +161,7 @@ export function convertJira(csv: string, opts: JiraOptions = {}): JiraConversion
       solicitante: isEmail ? { nombre: prettyName(reporter), correo: reporter.toLowerCase() } : { nombre: reporter, correo: '' },
       agente: assignee ? { nombre: assignee, correo: '' } : {},
       creado: created, actualizado: parseJiraDate(cell(C.updated)), vence: parseJiraDate(cell(C.due)), resuelto: parseJiraDate(cell(C.resolved)), cerrado: parseJiraDate(cell(C.resolved)),
+      primeraRespuesta: comments.find((c) => !c.entrante && !AUTOMATION.has(c.autor.nombre) && c.creado)?.creado ?? null,
       adjuntos: attachments, conversaciones: comments,
     });
   }

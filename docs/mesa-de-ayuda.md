@@ -97,3 +97,16 @@ La administración de la plataforma también puede importar el CSV desde **Admin
 3. Sin errores, pulse **Importar**. Si cambia alguna opción, hay que volver a hacer la vista previa.
 
 Hace lo mismo que el script `importar-jira`, con las mismas reglas (código correlativo, claves ocultas, repetir no duplica). Solo lo ejecuta quien tiene el rol de administración de la plataforma. Los tickets importados están cerrados: en la Bandeja se ven con el estado «Cerradas y canceladas» o «Todas», y se buscan por el código o por la clave de Jira (por ejemplo `SOP-219`).
+
+### Plazos de lo importado
+
+Lo importado recibe los plazos de la mesa (horario de la cola, feriados, prioridad y tipo de solicitud) calculados desde su fecha de creación, y la primera respuesta es el primer mensaje del equipo. Si se importó con una versión anterior y todo figuraba «vencido» o «fuera de plazo» (el plazo había quedado igual a la fecha de creación), use **Administrar la mesa → Importar de Jira → Recalcular plazos de lo importado**.
+
+## Consulta de casos para informes
+
+**Administrar la mesa → Informe → Consulta de casos** (supervisores y administración). Sirve para respaldar un informe de actividad con los números de ticket de un tema:
+
+1. Elija palabras sugeridas (internet y red, cámaras, office y cuentas, acceso remoto) o escriba las suyas separadas por coma. Busca en el asunto, la descripción y los mensajes; no distingue mayúsculas, pero sí tildes (escriba «cámara» y «camara»). Se puede excluir por palabras, acotar por fechas, estado y cola.
+2. Marque los casos que respalda con sus medios de verificación (de entrada quedan todos marcados).
+3. Se muestra el cumplimiento de plazos de lo marcado frente al total de la mesa en el mismo período: porcentaje dentro del plazo de resolución y de primera respuesta, y tiempos medianos en horas hábiles. Los tickets abiertos o cancelados no se miden.
+4. **Copiar números** deja la lista de códigos (con la clave de Jira entre paréntesis) y **Descargar Excel** entrega una hoja de casos y una de resumen de plazos, sin nombres de solicitantes.

@@ -3,6 +3,7 @@ import { computeRunDv } from '@slep/shared';
 import { importFreshdesk, JIRA_ORIGIN } from '../src/tickets/freshdesk-import';
 import { classify, convertJira, jiraToText, parseJiraDate, redact } from '../src/tickets/jira-convert';
 import { JiraImportService, parseAgentLines } from '../src/tickets/jira-import.service';
+import { TicketSlaService } from '../src/tickets/tickets.sla';
 import type { PrismaService } from '../src/prisma/prisma.service';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
@@ -92,7 +93,7 @@ describe('importación de Jira con código correlativo', () => {
 });
 
 describe('importación desde la pantalla de administración', () => {
-  const svc = new JiraImportService(prisma as unknown as PrismaService);
+  const svc = new JiraImportService(prisma as unknown as PrismaService, new TicketSlaService(prisma as unknown as PrismaService));
   const admin = () => ({ id: actorId, run: ADMIN, fullName: 'Admin', roles: ['ADMIN_PLATAFORMA'], authMethod: 'claveunica' as const });
   const file = () => ({ buffer: Buffer.from(CSV, 'utf8'), size: CSV.length, originalname: 'jira.csv' }) as unknown as Express.Multer.File;
   beforeAll(async () => {
@@ -134,7 +135,22 @@ describe('importación desde la pantalla de administración', () => {
     expect(again.summary).toMatchObject({ tickets: 0, existing: 2 });
     expect(await prisma.ticket.count()).toBe(2);
   });
-  it('con el RUN completo y los correos automáticos incluidos, lo respeta', async () => {
+  it('lo importado trae plazos de la mesa (no la fecha de creación) y la primera respuesta del equipo; se pueden recalcular', async () => {
+    const t = await prisma.ticket.findFirstOrThrow({ where: { externalId: 'SOP-2' } });
+    expect(t.slaDueAt.getTime()).toBeGreaterThan(t.createdAt.getTime());
+    expect(t.firstResponseDueAt?.getTime()).toBeGreaterThan(t.createdAt.getTime());
+    expect(t.firstResponseAt?.toISOString()).toBe('2026-04-07T15:00:00.000Z'); // el primer comentario del agente
+    const good = { slaDueAt: t.slaDueAt, firstResponseDueAt: t.firstResponseDueAt };
+    await prisma.ticket.updateMany({ where: { source: 'JIRA' }, data: { slaDueAt: t.createdAt, firstResponseDueAt: t.createdAt, firstResponseAt: null } });
+    await expect(svc.recalcSla({ ...admin(), roles: ['FUNCIONARIO'] })).rejects.toMatchObject({ status: 403 });
+    const r = await svc.recalcSla(admin());
+    expect(r.updated).toBe(2);
+    const back = await prisma.ticket.findFirstOrThrow({ where: { externalId: 'SOP-2' } });
+    expect(back.slaDueAt).toEqual(good.slaDueAt);
+    expect(back.firstResponseDueAt).toEqual(good.firstResponseDueAt);
+    expect(back.firstResponseAt?.toISOString()).toBe('2026-04-07T15:00:00.000Z');
+    expect(r.pct).not.toBeNull();
+  });  it('con el RUN completo y los correos automáticos incluidos, lo respeta', async () => {
     const pre = await svc.run(admin(), file(), { cola: 'TIJ', spam: '1', rut: 'completo' }, true);
     expect(pre.summary.spam).toBe(0);
     expect(pre.summary.tickets).toBe(1); // el tercero (correo automático) es nuevo; los otros dos ya estaban

@@ -425,7 +425,49 @@ describe('Administrar la mesa', () => {
     expect(screen.getByText('1 h 35 min hábiles')).toBeInTheDocument();
     expect(screen.getByText('Restablecer o cambiar contraseña')).toBeInTheDocument();
   });
-  it('el panel de vencimientos muestra la carga por agente y lo vencido', async () => {
+  it('consulta de casos: busca por palabras, marca los que respaldan el informe, contrasta los plazos con la mesa y exporta lo marcado', async () => {
+    const st = (n: number, resWithin: number, resMeasured: number, frWithin: number, frMeasured: number, med: number) => ({ n, resMeasured, resWithin, resPct: Math.round((resWithin / resMeasured) * 100), frMeasured, frWithin, frPct: Math.round((frWithin / frMeasured) * 100), avgResMin: med, medResMin: med, avgFrMin: 30, medFrMin: 30 });
+    const mk = (id: string, code: string, ext: string, title: string, resWithin: boolean, resMin: number) => ({ id, code, externalId: ext, source: 'JIRA', title, category: 'Internet o red', status: 'CERRADO', priority: 'MEDIA', createdAt: '2026-04-06T15:00:00Z', firstResponseAt: '2026-04-06T15:30:00Z', resolvedAt: '2026-04-07T15:00:00Z', frMin: 30, resMin, frWithin: true, resWithin });
+    const cases = [mk('c1', 'MA-2026-0010', 'SOP-10', 'Internet lento en la escuela', true, 120), mk('c2', 'MA-2026-0011', 'SOP-11', 'Cámaras sin imagen', false, 3000)];
+    let n = 0;
+    const calls = mockApi({
+      ...routes,
+      '/api/v1/tickets/report/cases': () => { n++; return { body: { filter: { words: ['camara'], excluded: [] }, cases, truncated: false, summary: { filtered: st(2, 1, 2, 2, 2, 1560), global: st(40, 36, 40, 38, 40, 300) } } }; },
+      'POST /api/v1/tickets/report/cases/export': { ok: true },
+    });
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true });
+    URL.createObjectURL = vi.fn(() => 'blob:x'); URL.revokeObjectURL = vi.fn();
+    renderApp(<TicketAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Informe' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Consulta de casos' }));
+    expect(screen.getByRole('button', { name: 'Buscar casos' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cámaras' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar casos' }));
+    expect(await screen.findByText('Internet lento en la escuela')).toBeInTheDocument();
+    expect(n).toBe(1);
+    expect(calls.find((c) => c.url.includes('report/cases'))!.url).toContain('q=c%C3%A1mara');
+    expect(screen.getByText('50 % / 90 %')).toBeInTheDocument(); // resolución: marcados / total de la mesa
+    expect(screen.getByText('SOP-10')).toBeInTheDocument();
+    // al desmarcar el que quedó fuera de plazo, los marcados cumplen el 100 %
+    fireEvent.click(screen.getByLabelText('Marcar MA-2026-0011 (SOP-11)'));
+    expect(screen.getByText('1 de 2')).toBeInTheDocument();
+    expect(screen.getByText('100 % / 90 %')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar números' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('MA-2026-0010 (SOP-10)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar Excel' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/report/cases/export'))).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.method === 'POST')!.init!.body))).toMatchObject({ ids: ['c1'] });
+  });
+  it('recalcula los plazos de lo importado de Jira', async () => {
+    const calls = mockApi({ ...routes, 'POST /api/v1/ticket-admin/import-jira/recalc-sla': { updated: 179, measured: 179, within: 160, pct: 89 } });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp(<TicketAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Importar de Jira' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Recalcular plazos de lo importado' }));
+    expect(await screen.findByText(/179 ticket\(s\) de Jira con los plazos recalculados\. Dentro del plazo de resolución: 160 de 179 \(89 %\)/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/recalc-sla'))).toBe(true);
+  });  it('el panel de vencimientos muestra la carga por agente y lo vencido', async () => {
     const row = { id: 't5', code: 'MA-2026-0005', title: 'Sin internet en la escuela', status: 'EN_CURSO', priority: 'ALTA', queue: 'TI', requester: 'Directora', assignee: 'Agente Uno', slaDueAt: '2026-12-22T15:00:00Z', firstResponseOverdue: false };
     mockApi({
       ...routes, '/api/v1/tickets/panel': {

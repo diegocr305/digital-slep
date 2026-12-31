@@ -1,5 +1,7 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, Card, SelectField, TextAreaField } from '../../../components/ui';
+import { Alert, Button, Card, SelectField, TextAreaField } from '../../../components/ui';
+import { api, errorMessage } from '../../../lib/api';
 import { EtlUpload } from '../../planning/EtlUpload';
 import type { AdminQueue } from './adminTypes';
 
@@ -14,8 +16,23 @@ export function JiraImportTab({ q }: { q: AdminQueue }) {
   const [spam, setSpam] = useState(false);
   const [rut, setRut] = useState<'enmascarar' | 'completo'>('enmascarar');
   const query = `&cola=${encodeURIComponent(q.code)}${agentes.trim() ? `&agentes=${encodeURIComponent(agentes.trim())}` : ''}${spam ? '&spam=1' : ''}${rut === 'completo' ? '&rut=completo' : ''}`;
+  const qc = useQueryClient();
+  const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const recalc = useMutation({
+    mutationFn: () => api<{ updated: number; measured: number; within: number; pct: number | null }>('/ticket-admin/import-jira/recalc-sla', { method: 'POST' }),
+    onSuccess: (r) => { setNotice({ tone: 'success', text: `${r.updated} ticket(s) de Jira con los plazos recalculados. Dentro del plazo de resolución: ${r.within} de ${r.measured}${r.pct === null ? '' : ` (${r.pct} %)`}.` }); void qc.invalidateQueries({ queryKey: ['tickets'] }); },
+    onError: (e) => setNotice({ tone: 'danger', text: errorMessage(e) }),
+  });
   return (
     <>
+      <Card title="Plazos de lo ya importado">
+        <p className="mb-2 text-sm text-[var(--color-muted)]">
+          Los tickets importados de Jira reciben los plazos de la mesa (horario de la cola, feriados, prioridad y tipo) como si se hubieran creado en su fecha, y la primera respuesta es el primer mensaje del equipo.
+          Si importó antes de esta mejora y todo figura «vencido» o «fuera de plazo», recalcule.
+        </p>
+        {notice && <Alert tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Alert>}
+        <Button type="button" variant="secondary" disabled={recalc.isPending} onClick={() => window.confirm('Se recalculan los plazos de todos los tickets importados de Jira. ¿Continuar?') && recalc.mutate()}>Recalcular plazos de lo importado</Button>
+      </Card>
       <Card title="Importar tickets de Jira">
         <p className="mb-3 text-sm text-[var(--color-muted)]">
           Los tickets se guardan en la cola <strong>{q.name}</strong> con un código correlativo (MA-año-número), según su fecha de creación, y conservan sus fechas, comentarios y autores. Los que estaban finalizados quedan cerrados.

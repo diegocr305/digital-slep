@@ -33,6 +33,16 @@ export class TicketsController {
     res.setHeader('Cache-Control', 'no-store');
     res.send(buffer);
   }
+  /** Consulta de casos para informes: tickets que calzan con unas palabras, su cumplimiento de plazos y el contraste con toda la mesa. */
+  @Get('report/cases') cases(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) { return this.svc.cases(u, q); }
+  @Post('report/cases/export') @HttpCode(200)
+  async casesExport(@CurrentUser() u: AuthUser, @Body() b: unknown, @Res() res: Response) {
+    const buffer = await this.svc.casesExport(u, b);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'attachment; filename="casos-mesa-de-ayuda.xlsx"');
+    res.send(buffer);
+  }
   @Get('report') report(@CurrentUser() u: AuthUser, @Query() q: { queueId?: string; days?: number }) { return this.svc.report(u, q); }
   @Get('replies') replies(@CurrentUser() u: AuthUser, @Query('queueId') queueId?: string) { return this.svc.listReplies(u, queueId); }
   @Post('replies') @HttpCode(200) createReply(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.saveOwnReply(u, b); }
@@ -75,6 +85,8 @@ export class TicketsController {
 export class TicketAdminController {
   constructor(private readonly svc: TicketAdminService, private readonly jira: JiraImportService) {}
   /** Importa tickets de un CSV de Jira: vista previa (dryRun=true, por defecto) y aplicación (dryRun=false). Solo la administración de la plataforma. */
+  /** Recalcula los plazos de lo ya importado de Jira. */
+  @Post('import-jira/recalc-sla') @HttpCode(200) recalcSla(@CurrentUser() u: AuthUser) { return this.jira.recalcSla(u); }
   @Post('import-jira') @HttpCode(200)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 8 * 1024 * 1024 } }))
   importJira(@UploadedFile() f: Express.Multer.File | undefined, @Query() q: JiraImportOptions & { dryRun?: string }, @CurrentUser() u: AuthUser) { return this.jira.run(u, f, q, q.dryRun !== 'false'); }

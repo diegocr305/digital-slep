@@ -7,6 +7,8 @@
 import { createHash } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import type { PrismaService } from '../prisma/prisma.service';
+import { TicketSlaService } from './tickets.sla';
 
 const text = (max: number) => z.string().max(max).nullish().transform((v) => (v ?? '').trim());
 const id = z.union([z.string(), z.number()]).transform((v) => String(v).trim());
@@ -103,6 +105,9 @@ export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappin
   for (const u of [...users].sort((a, b) => rank(a) - rank(b))) if (u.email) byEmail.set(u.email.toLowerCase(), u.id);
   const byRun = new Map(users.map((u) => [u.run.toLowerCase(), u.id]));
   const existingIds = new Set((await prisma.ticket.findMany({ where: { source: origin.source }, select: { externalId: true } })).map((t) => t.externalId));
+  // Plazos de la mesa: horario de la cola, feriados y política por prioridad, como un ticket creado en esa fecha. Así lo importado no figura vencido solo porque no trae plazo.
+  const sla = new TicketSlaService(prisma as unknown as PrismaService);
+  const calendar = await sla.calendarFor(queue.id);
   const requesterCache = new Map<string, string>();
   let fallbackCategory: { id: string } | null = null;
   const seen = new Set<string>();
@@ -199,11 +204,13 @@ export async function importFreshdesk(prisma: PrismaClient, raw: unknown, mappin
         });
       }
       const done = t.cerrado ?? t.resuelto;
+      const cat = queue.categories.find((c) => c.id === categoryId) ?? { useOwnSla: false, slaHours: 0 };
+      const due = await sla.dueDates({ createdAt: t.creado!, queueId: queue.id, priority: p.priority, slaPausedMin: 0 }, cat, calendar);
       await prisma.$transaction(async (tx) => {
         const ticket = await tx.ticket.create({
           data: {
             code: origin.codes === 'correlative' ? await nextCode(tx, t.creado!.getFullYear()) : `FD-${t.id}`, queueId: queue.id, categoryId: categoryId!, title: (t.asunto || `Ticket ${t.id}`).slice(0, 300), description: clean(t.descripcion) || '(sin descripción)',
-            priority: p.priority, status, requesterId, assigneeId: agentId, slaDueAt: t.vence ?? t.creado!, firstResponseAt: t.primeraRespuesta, resolvedAt: status === 'RESUELTO' || status === 'CERRADO' ? t.resuelto ?? done ?? null : null,
+            priority: p.priority, status, requesterId, assigneeId: agentId, slaDueAt: t.vence ?? due.slaDueAt, firstResponseDueAt: due.firstResponseDueAt, firstResponseAt: t.primeraRespuesta, resolvedAt: status === 'RESUELTO' || status === 'CERRADO' ? t.resuelto ?? done ?? null : null,
             closedAt: status === 'CERRADO' ? (closeNow ? new Date() : t.cerrado ?? lastActivity) : null, createdAt: t.creado!, updatedAt: closeNow ? new Date() : lastActivity, source: origin.source, externalId: t.id,
             externalRequester: { name: t.solicitante.nombre ?? null, email: t.solicitante.correo ?? null, phone: t.solicitante.telefono ?? null },
           },

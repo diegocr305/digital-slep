@@ -13,6 +13,7 @@ import { Notice, NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_STORAGE, DocumentStorage, sha256 } from '../storage/storage';
 import { businessMinutesBetween } from './business-time';
+import { CaseRow, caseRow, casesWorkbook, slaStats } from './ticket-cases';
 import { DEFAULT_SIGNATURE, SIGNATURE_SEPARATOR, SecretData, countSecretTokens, generatePassword, protectSecrets, purgeExpired, renderVariables, revealSecrets } from './reply-text';
 import { FieldDef, answerVars, fieldsSchema, validateAnswers } from './ticket-fields';
 import { DEFAULT_SLA } from './tickets.defaults';
@@ -29,6 +30,10 @@ const createBody = z.object({
   categoryId: z.string().uuid(), title: z.string().trim().max(150).optional().default(''), description: z.string().trim().max(5000).optional().default(''),
   assetId: z.string().uuid().optional().or(z.literal('')), data: z.string().max(20_000).optional().default('{}'),
 });
+const optional = (re: RegExp) => z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(re).optional());
+const caseFilterBody = z.object({ q: z.string().max(500).optional(), not: z.string().max(500).optional(), from: optional(/^\d{4}-\d{2}-\d{2}$/), to: optional(/^\d{4}-\d{2}-\d{2}$/), status: z.enum(['todas', 'abiertas', 'cerradas']).default('todas'), queueId: z.preprocess((v) => (v === '' ? undefined : v), z.string().uuid().optional()) });
+/** Palabras separadas por coma, punto y coma o salto de línea (mínimo 2 letras, hasta 15). */
+const splitWords = (s?: string) => [...new Set((s ?? '').split(/[,;\n]+/).map((w) => w.trim()).filter((w) => w.length >= 2))].slice(0, 15);
 const commentBody = z.object({ body: z.string().trim().min(1).max(5000), internal: z.enum(['true', 'false']).optional() });
 const replyBody = z.object({
   body: z.string().trim().min(1, 'Escriba el mensaje').max(5000), replyId: z.string().uuid().optional().or(z.literal('')), secrets: z.string().max(2000).optional().default('[]'),
@@ -647,6 +652,46 @@ export class TicketsService {
   }
 
   // ---------- panel de supervisión y reporte mensual ----------
+  // ---------- consulta de casos para informes ----------
+  private async caseFilter(u: AuthUser, raw: unknown) {
+    const f = parse(caseFilterBody, raw);
+    const c = await this.ctx(u);
+    const supervisorOf = c.all ? null : [...c.queues].filter(([, v]) => v.role === 'SUPERVISOR').map(([k]) => k);
+    if (supervisorOf && !supervisorOf.length) throw new ForbiddenException();
+    const words = splitWords(f.q);
+    const excluded = splitWords(f.not);
+    const scope: Prisma.TicketWhereInput[] = [{ source: { not: 'FRESHDESK' }, mergedIntoId: null }];
+    if (f.queueId && (!supervisorOf || supervisorOf.includes(f.queueId))) scope.push({ queueId: f.queueId }); else if (supervisorOf) scope.push({ queueId: { in: supervisorOf } });
+    if (f.from) scope.push({ createdAt: { gte: new Date(`${f.from}T00:00:00Z`) } });
+    if (f.to) scope.push({ createdAt: { lt: new Date(new Date(`${f.to}T00:00:00Z`).getTime() + 86_400_000) } });
+    const mentions = (ws: string[]): Prisma.TicketWhereInput => ({ OR: ws.flatMap((w): Prisma.TicketWhereInput[] => [{ title: { contains: w, mode: 'insensitive' } }, { description: { contains: w, mode: 'insensitive' } }, { entries: { some: { kind: { not: 'EVENT' }, body: { contains: w, mode: 'insensitive' } } } }]) });
+    const status: Prisma.TicketWhereInput = f.status === 'abiertas' ? { status: { in: [...WORKING] } } : f.status === 'cerradas' ? { status: { in: ['CERRADO', 'CANCELADO', 'RESUELTO'] } } : {};
+    const matching: Prisma.TicketWhereInput = { AND: [...scope, status, ...(words.length ? [mentions(words)] : []), ...(excluded.length ? [{ NOT: mentions(excluded) }] : [])] };
+    return { f, words, excluded, matching, all: { AND: scope } as Prisma.TicketWhereInput };
+  }
+  private async caseRows(where: Prisma.TicketWhereInput, take: number) {
+    const rows = await this.prisma.ticket.findMany({ where, take, orderBy: { createdAt: 'asc' }, include: { category: { select: { name: true } }, queue: { select: { name: true } }, assignee: { select: { fullName: true } } } });
+    const cals = new Map<string, Awaited<ReturnType<TicketSlaService['calendarFor']>>>();
+    const out: CaseRow[] = [];
+    for (const t of rows) { if (!cals.has(t.queueId)) cals.set(t.queueId, await this.sla.calendarFor(t.queueId)); out.push(caseRow(t, cals.get(t.queueId)!)); }
+    return out;
+  }
+  /** Tickets que mencionan alguna de las palabras (en el asunto, la descripción o los mensajes), con su cumplimiento de plazos y el contraste con toda la mesa. */
+  async cases(u: AuthUser, raw: unknown) {
+    const { f, words, excluded, matching, all } = await this.caseFilter(u, raw);
+    const [rows, globalRows] = await Promise.all([this.caseRows(matching, 1500), this.caseRows(all, 20_000)]);
+    return { filter: { words, excluded, from: f.from ?? null, to: f.to ?? null, status: f.status }, cases: rows, truncated: rows.length >= 1500, summary: { filtered: slaStats(rows), global: slaStats(globalRows) } };
+  }
+  /** Excel con los casos elegidos y el contraste de plazos. Sin nombres de solicitantes. */
+  async casesExport(u: AuthUser, raw: unknown) {
+    const { f, words, excluded, all } = await this.caseFilter(u, raw);
+    const ids = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(1500) }), raw).ids;
+    const [rows, globalRows] = await Promise.all([this.caseRows({ AND: [all, { id: { in: ids } }] }, 1500), this.caseRows(all, 20_000)]);
+    if (!rows.length) throw new NotFoundException('Ninguno de los tickets elegidos está a tu alcance');
+    const queue = f.queueId ? (await this.prisma.ticketQueue.findUnique({ where: { id: f.queueId }, select: { name: true } }))?.name : undefined;
+    await this.audit.record({ actorId: u.id, action: 'ticket.cases.export', entity: 'Ticket', diff: { tickets: rows.length, words } });
+    return casesWorkbook({ rows, global: slaStats(globalRows), filter: { words, excluded, from: f.from, to: f.to, queue, status: f.status }, generatedAt: new Date() });
+  }
   private async supervisorScope(u: AuthUser, queueId?: string): Promise<Prisma.TicketWhereInput> {
     const c = await this.ctx(u);
     const supervisorOf = c.all ? null : [...c.queues].filter(([, v]) => v.role === 'SUPERVISOR').map(([k]) => k);

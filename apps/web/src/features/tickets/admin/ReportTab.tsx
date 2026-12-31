@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, Card, DataTable, EmptyState, SelectField, StatCard, Tabs } from '../../../components/ui';
 import { api, errorMessage } from '../../../lib/api';
 import { humanMinutes } from '../ticketTypes';
+import { CasesTab } from './CasesTab';
 import { MonthlyTab } from './MonthlyTab';
 import { PanelTab } from './PanelTab';
 import { Report } from './adminTypes';
@@ -13,16 +14,17 @@ const pct = (n: number | null) => (n === null ? 'sin datos' : `${n} %`);
 export function ReportTab({ queues }: { queues: { id: string; name: string }[] }) {
   const [days, setDays] = useState('30');
   const [queueId, setQueueId] = useState('');
-  const [tab, setTab] = useState<'panel' | 'cumplimiento' | 'mensual'>('panel');
+  const [tab, setTab] = useState<'panel' | 'cumplimiento' | 'mensual' | 'casos'>('panel');
   const q = useQuery({ queryKey: ['tickets', 'report', days, queueId], queryFn: () => api<Report>(`/tickets/report?days=${days}${queueId ? `&queueId=${queueId}` : ''}`), retry: false });
   const r = q.data;
   const filter = queues.length > 1 && <div className="mb-3 max-w-xs"><SelectField label="Cola" value={queueId} onChange={(e) => setQueueId(e.target.value)}><option value="">Todas</option>{queues.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</SelectField></div>;
   return (
     <>
-    <Tabs label="Informe de la mesa" value={tab} onChange={setTab} tabs={[{ id: 'panel', label: 'Panel de vencimientos' }, { id: 'cumplimiento', label: 'Cumplimiento' }, { id: 'mensual', label: 'Reporte mensual' }]} />
+    <Tabs label="Informe de la mesa" value={tab} onChange={setTab} tabs={[{ id: 'panel', label: 'Panel de vencimientos' }, { id: 'cumplimiento', label: 'Cumplimiento' }, { id: 'mensual', label: 'Reporte mensual' }, { id: 'casos', label: 'Consulta de casos' }]} />
     {tab !== 'cumplimiento' && <div className="mt-3">{filter}</div>}
     {tab === 'panel' && <PanelTab queueId={queueId} />}
     {tab === 'mensual' && <MonthlyTab queueId={queueId} />}
+    {tab === 'casos' && <CasesTab queueId={queueId} />}
     {tab === 'cumplimiento' && (
     <Card title="Informe de la mesa">
       <div className="mb-3 grid gap-3 md:grid-cols-3">
