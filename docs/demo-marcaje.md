@@ -39,7 +39,7 @@ Cambiar en **Administrar marcaje > Sede y geocerca** el punto central de la sede
 |---|---|---|
 | Qué es | Un equipo inscrito por Gestión de Personas (por ejemplo «Recepción»), fijo en la entrada, que solo muestra la pantalla de marcaje | El teléfono de cada persona. **No se inscribe**: la identifica su sesión |
 | Cómo se identifica | RUN + PIN de 6 dígitos (se crea una vez en «Marcar asistencia»). Cuando ClaveÚnica esté certificada, se reemplaza por ClaveÚnica | Su cuenta (ClaveÚnica; en pruebas, correo institucional), con la sesión abierta en la app |
-| Qué prueba que está presente | Que está parado frente a la tableta | El **QR de la tableta** (cambia cada 25 s, vale 90 s) y que el GPS lo ubica en Blanco 937 |
+| Qué prueba que está presente | Que está parado frente a la tableta | El **QR de la tableta** (cambia cada 25 s, vale 2 minutos por defecto) y que el GPS lo ubica en Blanco 937 |
 | Pasos | 1) Se acerca. 2) Digita RUN y PIN. 3) Toca «Marcar entrada» o «Marcar salida» | 1) Abre la app. 2) Escanea con la cámara el QR de la tableta. 3) Si no tiene sesión, inicia sesión y vuelve solo a la marca. 4) Toca «Registrar mi entrada». 5) Acepta la ubicación |
 | Para quién | Quien no tiene celular, datos o la app; respaldo si falla el GPS | Quien quiere evitar la fila |
 La app es la misma página instalada en la pantalla de inicio (PWA): se instala desde «Marcar asistencia > Tenga la app en su celular» (Android: botón «Instalar la app»; iPhone: Safari > Compartir > «Agregar a la pantalla de inicio»). No guarda copias de datos en el equipo: todo se consulta al servidor y sin conexión solo muestra un aviso.
@@ -51,7 +51,7 @@ La app es la misma página instalada en la pantalla de inicio (PWA): se instala 
 3. **Un PIN equivocado (1 min).** Digita mal el PIN varias veces: tras 5 intentos fallidos se bloquea 10 minutos. Explica que el PIN se crea una sola vez con identidad fuerte (ClaveÚnica; hoy el correo institucional en las pruebas).
 4. **El celular con QR (3 min).** Descongestiona la entrada: escanear el QR, iniciar sesión, aceptar la ubicación y marcar. Mostrar el resultado.
 5. **«¿Y si marco desde Viña?» (2 min).** Truco para demostrarlo sin salir: en «Sede y geocerca», cambiar la latitud y longitud a un punto de Viña del Mar, volver a marcar con el celular: **rechaza con un mensaje claro**. Devolver las coordenadas originales (-33.040410790736296, -71.62572358824164) y repetir: acepta. Aclarar que la plataforma **no guarda las coordenadas**, solo la distancia y la precisión aproximadas.
-6. **El QR no se reutiliza (1 min).** Una foto del QR sirve solo 90 segundos: sacar la foto, esperar y mostrar que se rechaza.
+6. **El QR no se reutiliza (2 min).** Una foto del QR sirve solo 2 minutos (`MARCAJE_QR_TTL_SECONDS`, por defecto 120): sacar la foto, esperar y mostrar que se rechaza.
 7. **Lo que ve cada uno (2 min).** «Mis marcas» de la persona. Como Gestión de Personas: «Marcas del día» con resumen y avisos, y «Exportar» (CSV con columnas configurables, adaptable al sistema que se licite).
 8. **Contingencia y trazabilidad (1 min).** La marca de contingencia que ingresa Gestión de Personas con motivo, y que **ninguna marca se edita ni se borra**: cada una guarda un hash encadenado con la anterior. Auditoría de cada acción.
 9. **Qué falta y qué se necesita (2 min).** Ver la sección 4.

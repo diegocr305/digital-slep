@@ -72,6 +72,8 @@ const schema = z.object({
   MAIL_SPACING_MIN_S: z.coerce.number().min(0).max(120).default(0),
   MAIL_SPACING_MAX_S: z.coerce.number().min(0).max(120).default(0),
   /** Tope de comprobantes de marca por correo en 24 horas (Google permite 2.000 mensajes por día y por casilla; el resto queda para los demás avisos). */
+  /** Segundos que vale un QR de la tableta desde que se muestra (por defecto 120). La tableta lo renueva cada 25 s. */
+  MARCAJE_QR_TTL_SECONDS: z.coerce.number().int().min(30).max(600).default(120),
   MARCAJE_RECEIPT_MAX_24H: z.coerce.number().int().min(0).default(1000),
   /** Dominios a los que se envían avisos (los correos institucionales). */
   MAIL_ALLOWED_DOMAINS: z.string().default('slepvalparaiso.cl').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),

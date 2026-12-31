@@ -41,6 +41,10 @@ describe('código QR firmado', () => {
   it('vence y rechaza uno del futuro', () => {
     const t = signQr(secret, 'dev-1', 1_000_000);
     expect(verifyQr(secret, t, 1_000_000 + QR_TTL_MS + 1)).toEqual({ ok: false, code: 'QR_VENCIDO' });
+    expect(QR_TTL_MS).toBe(120_000); // 2 minutos por defecto
+    expect(verifyQr(secret, t, 1_000_000 + 119_000)).toMatchObject({ ok: true });
+    expect(verifyQr(secret, t, 1_000_000 + 61_000, 60_000)).toEqual({ ok: false, code: 'QR_VENCIDO' }); // vigencia configurable
+    expect(verifyQr(secret, t, 1_000_000 + 59_000, 60_000)).toMatchObject({ ok: true });
     expect(verifyQr(secret, t, 1_000_000 - 60_000)).toEqual({ ok: false, code: 'QR_VENCIDO' });
   });
   it('rechaza uno alterado, de otra clave o mal formado', () => {

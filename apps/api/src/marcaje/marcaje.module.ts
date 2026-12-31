@@ -168,7 +168,7 @@ export class MarcajeService {
       await this.audit.record({ actorId: u.id, action: 'marcaje.rejected', entity: 'AttendanceMark', diff: { code, ...extra } });
       return fail(status, code, undefined, extra);
     };
-    const q = verifyQr(this.secret(), b.token);
+    const q = verifyQr(this.secret(), b.token, Date.now(), loadEnv().MARCAJE_QR_TTL_SECONDS * 1000);
     if (!q.ok) throw await reject(q.code);
     const device = await this.prisma.attendanceDevice.findUnique({ where: { id: q.payload.d }, include: { site: true } });
     if (!device || !device.active || !device.site.active) throw await reject('QR_INVALIDO');

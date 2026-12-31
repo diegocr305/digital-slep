@@ -36,7 +36,8 @@ export function evaluateGeofence(site: SiteGeo, p: GeoPoint): GeoResult {
 export interface QrPayload { d: string; i: number; n: string }
 const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 const key = (secret: string) => createHash('sha256').update(`marcaje|${secret}`).digest();
-export const QR_TTL_MS = 90_000;
+/** Vigencia por defecto del QR: 2 minutos. Se puede cambiar con MARCAJE_QR_TTL_SECONDS (30 a 600 segundos). */
+export const QR_TTL_MS = 120_000;
 export const QR_ROTATE_SECONDS = 25;
 /** Firma un código para una tableta. El servidor lo reconoce sin guardarlo. */
 export function signQr(secret: string, deviceId: string, now = Date.now()): string {
@@ -45,7 +46,7 @@ export function signQr(secret: string, deviceId: string, now = Date.now()): stri
   return `v1.${body}.${sig}`;
 }
 export type QrCheck = { ok: true; payload: QrPayload } | { ok: false; code: 'QR_INVALIDO' | 'QR_VENCIDO' };
-export function verifyQr(secret: string, token: string, now = Date.now()): QrCheck {
+export function verifyQr(secret: string, token: string, now = Date.now(), ttlMs = QR_TTL_MS): QrCheck {
   const parts = typeof token === 'string' ? token.split('.') : [];
   if (parts.length !== 3 || parts[0] !== 'v1') return { ok: false, code: 'QR_INVALIDO' };
   const expected = createHmac('sha256', key(secret)).update(`v1.${parts[1]}`).digest();
@@ -54,7 +55,7 @@ export function verifyQr(secret: string, token: string, now = Date.now()): QrChe
   let payload: QrPayload;
   try { payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as QrPayload; } catch { return { ok: false, code: 'QR_INVALIDO' }; }
   if (typeof payload.d !== 'string' || typeof payload.i !== 'number') return { ok: false, code: 'QR_INVALIDO' };
-  if (now - payload.i > QR_TTL_MS || payload.i - now > 5_000) return { ok: false, code: 'QR_VENCIDO' };
+  if (now - payload.i > ttlMs || payload.i - now > 5_000) return { ok: false, code: 'QR_VENCIDO' };
   return { ok: true, payload };
 }
 
