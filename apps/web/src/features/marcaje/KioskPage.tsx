@@ -75,27 +75,27 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
   };
   const unauthorized = error?.unauthorized || (qr.error as KioskError | null)?.code === 'TABLETA_NO_AUTORIZADA';
   const pinOn = qr.data?.pinEnabled !== false;
-  const OR = <p className="my-[1.2dvh] flex items-center gap-3 text-[clamp(0.7rem,1.8dvh,0.9rem)] text-[var(--color-muted)]" aria-hidden="true"><span className="h-px flex-1 bg-[var(--color-border)]" />o<span className="h-px flex-1 bg-[var(--color-border)]" /></p>;
+  const OR = <p className="my-[1dvh] flex items-center gap-3 text-[clamp(0.7rem,1.8dvh,0.9rem)] text-[var(--color-muted)]" aria-hidden="true"><span className="h-px flex-1 bg-[var(--color-border)]" />o<span className="h-px flex-1 bg-[var(--color-border)]" /></p>;
   const txt = 'text-center font-semibold text-[clamp(0.9rem,2.4dvh,1.35rem)] leading-snug';
   return (
-    <main className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--color-bg,#f4f5f8)] [&_.mb-4]:mb-[1.2dvh]">
+    <main className="flex h-[calc(100dvh-var(--env-banner-h,0px))] w-screen flex-col overflow-hidden bg-[var(--color-bg,#f4f5f8)] [&_.mb-4]:mb-[1.2dvh]">
       <header className="flex shrink-0 items-center justify-between border-b-4 border-[#e4332c] bg-[#1b2559] px-[max(1.25rem,3dvh)] py-[1.4dvh]">
         <img src="/logos/slep-valparaiso-blanco.png" alt="Servicio Local de Educación Pública Valparaíso | Juan Fernández" className="h-[6dvh] max-h-14 w-auto" />
         <p className="text-right text-[clamp(0.7rem,1.8dvh,0.9rem)] font-medium tracking-wide text-white/85">Control de asistencia</p>
       </header>
+      <h1 className="sr-only">Marcar asistencia</h1>
       <div className="flex min-h-0 flex-1 flex-col gap-[1.5dvh] p-[1.5dvh] [@media(orientation:landscape)]:flex-row">
-      <section aria-label="Reloj y código QR" className="flex min-h-0 min-w-0 flex-[5] flex-col items-center rounded-lg border border-[var(--color-border)] bg-white p-[1.5dvh] text-center shadow-sm [@media(orientation:landscape)]:flex-1">
-        <p className="text-[clamp(0.7rem,1.8dvh,0.9rem)] font-semibold text-[var(--color-muted)]">{qr.data?.siteName ?? 'Servicio Local de Educación Pública Valparaíso'}</p>
-        <p className="whitespace-nowrap font-bold tabular-nums leading-tight text-[#1b2559] text-[min(11vw,7dvh)]" aria-live="off">{now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>
-        <p className="mb-[1dvh] text-[clamp(0.8rem,2.2dvh,1.15rem)] first-letter:uppercase">{now.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-        {qr.data && <img src={qr.data.image} alt="Código QR para marcar desde el celular" className="min-h-0 w-auto max-w-full flex-1 object-contain" />}
-        <p className="mt-[1dvh] text-[clamp(0.7rem,1.8dvh,0.9rem)]">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
-      </section>
-      <section aria-label="Marcar asistencia" className="flex min-h-0 min-w-0 flex-[6] flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-white shadow-sm [@media(orientation:landscape)]:flex-1">
-        <div className="border-b border-[var(--color-border)] bg-[#eef0f7] px-4 py-[1.2dvh] text-[#1b2559]">
-          <h1 className="text-center font-bold text-[clamp(1.1rem,3.4dvh,1.9rem)]">Marcar asistencia</h1>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto p-[1.5dvh] [&_label]:text-[clamp(0.75rem,1.9dvh,0.95rem)] [&_input]:py-[0.8dvh]">
+        <section aria-label="Reloj y código QR" className="flex min-h-0 min-w-0 flex-1 flex-col items-center rounded-lg border border-[var(--color-border)] bg-white p-[1.5dvh] text-center shadow-sm">
+          <p className="text-[clamp(0.7rem,1.8dvh,0.9rem)] font-semibold text-[var(--color-muted)]">{qr.data?.siteName ?? 'Servicio Local de Educación Pública Valparaíso'}</p>
+          <p className="whitespace-nowrap font-bold tabular-nums leading-tight text-[#1b2559] text-[min(11vw,6.5dvh)]" aria-live="off">{now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>
+          <p className="text-[clamp(0.8rem,2dvh,1.1rem)] first-letter:uppercase">{now.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+          <div className="my-[1dvh] flex min-h-0 w-full flex-1 items-center justify-center">
+            {qr.data && <img src={qr.data.image} alt="Código QR para marcar desde el celular" className="h-full w-auto max-w-full object-contain" />}
+          </div>
+          <p className="font-bold text-[#1b2559] text-[clamp(1rem,2.8dvh,1.5rem)] leading-snug">Escanee el código con la cámara de su celular</p>
+          <p className="text-[clamp(0.7rem,1.8dvh,0.9rem)] text-[var(--color-muted)]">e ingrese con ClaveÚnica. El código cambia cada pocos segundos.</p>
+        </section>
+        <section aria-label="Marcar asistencia" className="flex shrink-0 flex-col justify-center overflow-y-auto rounded-lg border border-[var(--color-border)] bg-white p-[1.5dvh] shadow-sm [@media(orientation:landscape)]:w-[34%] [&_label]:text-[clamp(0.75rem,1.9dvh,0.95rem)] [&_input]:py-[0.8dvh]">
           {result ? (
             <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] p-4 text-center">
               <p className="font-bold text-[clamp(1.2rem,3.6dvh,2rem)]">{result.name}</p>
@@ -105,9 +105,8 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
             </div>
           ) : (
             <>
-              <p className={txt}>Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica.</p>
-              {OR}
-              <p className={`mb-[1dvh] ${txt}`}>Marcar con ClaveÚnica en esta tableta</p>
+              <p className={txt}>¿No tiene su celular?</p>
+              <p className="mb-[1dvh] text-center text-[clamp(0.75rem,1.9dvh,0.95rem)] text-[var(--color-muted)]">Marque aquí con su ClaveÚnica</p>
               <div className="flex justify-center"><ClaveUnicaButton returnTo="/tableta/marcar" onClick={() => localStorage.setItem(KIOSK_CU_FLAG, String(Date.now()))} /></div>
               {pinOn && (
                 <>
@@ -126,8 +125,7 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
           )}
           {unauthorized && <div className="mt-3"><Alert tone="warning">Esta tableta no está inscrita o fue desactivada.</Alert><Button type="button" variant="secondary" onClick={onReset}>Volver a inscribir</Button></div>}
           {qr.isError && !unauthorized && <Alert tone="warning">Sin conexión con el servidor. Si el problema continúa, avise a Gestión de Personas: se usa el procedimiento de contingencia.</Alert>}
-        </div>
-      </section>
+        </section>
       </div>
       <footer className="shrink-0 px-[max(1.25rem,3dvh)] pb-[1.2dvh] text-center text-[clamp(0.6rem,1.5dvh,0.75rem)] leading-snug text-[var(--color-muted)]">
         Error técnico: <span className="font-medium">tecnologia@slepvalparaiso.cl</span> · Consultas sobre sus datos y su asistencia: <span className="font-medium">relojcontrol@slepvalparaiso.cl</span>

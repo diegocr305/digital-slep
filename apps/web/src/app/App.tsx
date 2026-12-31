@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { isSchoolOnly } from '@slep/shared';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Alert, AppFooter, AppHeader, EmptyState, Sidebar } from '../components/ui';
@@ -108,9 +108,17 @@ function RequireRole({ roles, children }: { roles: string[]; children: ReactNode
 export function EnvironmentBanner() {
   const cfg = useQuery({ queryKey: ['auth-config'], queryFn: () => authApi<AuthConfig>('/config'), retry: false, staleTime: Infinity });
   const env = cfg.data?.deploymentEnv;
-  if (!env || env === 'production') return null;
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = !!env && env !== 'production';
+  // Las pantallas que ocupan todo el alto (la tableta) descuentan el aviso para no quedar con scroll.
+  useEffect(() => {
+    if (!shown) return;
+    document.documentElement.style.setProperty('--env-banner-h', `${ref.current?.offsetHeight ?? 0}px`);
+    return () => { document.documentElement.style.removeProperty('--env-banner-h'); };
+  }, [shown]);
+  if (!shown) return null;
   return (
-    <div role="note" className="bg-[var(--color-warning-bg)] px-4 py-1.5 text-center text-sm font-semibold text-[var(--color-warning)]">
+    <div ref={ref} role="note" className="bg-[var(--color-warning-bg)] px-4 py-1.5 text-center text-sm font-semibold text-[var(--color-warning)]">
       Ambiente {env === 'qa' ? 'QA' : 'de desarrollo'}: datos y documentos de prueba, sin validez.
     </div>
   );
