@@ -74,46 +74,47 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
   };
   const unauthorized = error?.unauthorized || (qr.error as KioskError | null)?.code === 'TABLETA_NO_AUTORIZADA';
   const pinOn = qr.data?.pinEnabled !== false;
-  const OR = <p className="my-4 flex items-center gap-3 text-sm text-[var(--color-muted)]" aria-hidden="true"><span className="h-px flex-1 bg-[var(--color-border)]" />o<span className="h-px flex-1 bg-[var(--color-border)]" /></p>;
+  const OR = <p className="my-[1.2dvh] flex items-center gap-3 text-[clamp(0.7rem,1.8dvh,0.9rem)] text-[var(--color-muted)]" aria-hidden="true"><span className="h-px flex-1 bg-[var(--color-border)]" />o<span className="h-px flex-1 bg-[var(--color-border)]" /></p>;
+  const txt = 'text-center font-semibold text-[clamp(0.9rem,2.4dvh,1.35rem)] leading-snug';
   return (
-    <main className="mx-auto grid max-w-5xl gap-6 p-6 md:grid-cols-2">
-      <section aria-label="Reloj y código QR" className="rounded-lg border border-[var(--color-border)] bg-white p-6 text-center shadow-sm">
-        <p className="text-sm font-semibold text-[var(--color-muted)]">{qr.data?.siteName ?? 'Servicio Local de Educación Pública Valparaíso'}</p>
-        <p className="whitespace-nowrap text-[clamp(1.75rem,9vw,4rem)] font-bold tabular-nums leading-tight text-[#1b2559]" aria-live="off">{now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>
-        <p className="mb-4 text-lg first-letter:uppercase">{now.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-        {qr.data && <img src={qr.data.image} alt="Código QR para marcar desde el celular" width={300} height={300} className="mx-auto h-auto w-full max-w-[260px] md:max-w-[300px]" />}
-        <p className="mt-2 text-sm">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
+    <main className="flex h-dvh w-screen flex-col gap-[1.5dvh] overflow-hidden bg-[var(--color-bg,#f4f5f8)] p-[1.5dvh] [@media(orientation:landscape)]:flex-row [&_.mb-4]:mb-[1.2dvh]">
+      <section aria-label="Reloj y código QR" className="flex min-h-0 min-w-0 flex-[5] flex-col items-center rounded-lg border border-[var(--color-border)] bg-white p-[1.5dvh] text-center shadow-sm [@media(orientation:landscape)]:flex-1">
+        <p className="text-[clamp(0.7rem,1.8dvh,0.9rem)] font-semibold text-[var(--color-muted)]">{qr.data?.siteName ?? 'Servicio Local de Educación Pública Valparaíso'}</p>
+        <p className="whitespace-nowrap font-bold tabular-nums leading-tight text-[#1b2559] text-[min(11vw,7dvh)]" aria-live="off">{now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>
+        <p className="mb-[1dvh] text-[clamp(0.8rem,2.2dvh,1.15rem)] first-letter:uppercase">{now.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+        {qr.data && <img src={qr.data.image} alt="Código QR para marcar desde el celular" className="min-h-0 w-auto max-w-full flex-1 object-contain" />}
+        <p className="mt-[1dvh] text-[clamp(0.7rem,1.8dvh,0.9rem)]">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
       </section>
-      <section aria-label="Marcar asistencia" className="self-start overflow-hidden rounded-lg border border-[var(--color-border)] bg-white shadow-sm">
-        <div className="border-b-4 border-[#e4332c] bg-[#1b2559] px-6 py-4 text-white">
-          <h1 className="text-center text-3xl font-bold">Marcar asistencia</h1>
+      <section aria-label="Marcar asistencia" className="flex min-h-0 min-w-0 flex-[6] flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-white shadow-sm [@media(orientation:landscape)]:flex-1">
+        <div className="border-b-4 border-[#e4332c] bg-[#1b2559] px-4 py-[1.2dvh] text-white">
+          <h1 className="text-center font-bold text-[clamp(1.1rem,3.4dvh,1.9rem)]">Marcar asistencia</h1>
         </div>
-        <div className="p-6">
+        <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto p-[1.5dvh] [&_label]:text-[clamp(0.75rem,1.9dvh,0.95rem)] [&_input]:py-[0.8dvh]">
           {result ? (
-            <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] p-6 text-center">
-              <p className="text-2xl font-bold">{result.name}</p>
-              <p className="text-xl">{result.message}</p>
+            <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] p-4 text-center">
+              <p className="font-bold text-[clamp(1.2rem,3.6dvh,2rem)]">{result.name}</p>
+              <p className="text-[clamp(1rem,3dvh,1.5rem)]">{result.message}</p>
               {result.notice && <p className="mt-3 rounded bg-[var(--color-warning-bg)] p-2 text-base font-semibold text-[var(--color-warning)]">{result.notice}</p>}
             </div>
           ) : (
             <>
-              <p className="text-center text-xl font-semibold">Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica.</p>
+              <p className={txt}>Escanee el código QR con la cámara de su celular e ingrese con ClaveÚnica.</p>
               {OR}
-              <p className="mb-3 text-center text-xl font-semibold">Marcar con ClaveÚnica en esta tableta</p>
+              <p className={`mb-[1dvh] ${txt}`}>Marcar con ClaveÚnica en esta tableta</p>
               <div className="flex justify-center"><ClaveUnicaButton returnTo="/tableta/marcar" onClick={() => localStorage.setItem(KIOSK_CU_FLAG, String(Date.now()))} /></div>
               {pinOn && (
                 <>
                   {OR}
                   <form onSubmit={(e) => e.preventDefault()} aria-label="Marcar con RUN y PIN">
-                    <p className="mb-3 text-center text-xl font-semibold">Marcar con RUN y PIN</p>
+                    <p className={`mb-[0.8dvh] ${txt}`}>Marcar con RUN y PIN</p>
                     <FormField ref={runRef} label="RUN" value={run} onChange={(e) => setRun(e.target.value)} autoComplete="off" placeholder="12.345.678-5" />
                     <FormField label="PIN de 6 dígitos" type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
                     {error && <Alert tone="danger">{error.text}</Alert>}
                     <div className="mt-2 grid grid-cols-2 gap-3">
-                      <Button type="button" className="py-4 text-lg" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('ENTRADA')}>Marcar entrada</Button>
-                      <Button type="button" className="py-4 text-lg" variant="secondary" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('SALIDA')}>Marcar salida</Button>
+                      <Button type="button" className="py-[1.3dvh] text-[clamp(0.9rem,2.2dvh,1.1rem)]" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('ENTRADA')}>Marcar entrada</Button>
+                      <Button type="button" className="py-[1.3dvh] text-[clamp(0.9rem,2.2dvh,1.1rem)]" variant="secondary" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('SALIDA')}>Marcar salida</Button>
                     </div>
-                    <p className="mt-3 text-sm text-[var(--color-muted)]">¿Aún no tiene PIN? Créelo en «Marcar asistencia» desde su computador o celular.</p>
+                    <p className="mt-[1dvh] text-[clamp(0.7rem,1.7dvh,0.85rem)] text-[var(--color-muted)]">¿Aún no tiene PIN? Créelo en «Marcar asistencia» desde su computador o celular.</p>
                   </form>
                 </>
               )}
@@ -125,7 +126,8 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
       </section>
     </main>
   );
-}/** Pantalla de la tableta de la oficina (sin sesión de persona). */
+}
+/** Pantalla de la tableta de la oficina (sin sesión de persona). */
 export function KioskPage() {
   const [token, setToken] = useState(() => localStorage.getItem(KEY) ?? '');
   const reset = () => { localStorage.removeItem(KEY); setToken(''); };
