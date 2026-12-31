@@ -77,7 +77,12 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
   const OR = <p className="my-[1.2dvh] flex items-center gap-3 text-[clamp(0.7rem,1.8dvh,0.9rem)] text-[var(--color-muted)]" aria-hidden="true"><span className="h-px flex-1 bg-[var(--color-border)]" />o<span className="h-px flex-1 bg-[var(--color-border)]" /></p>;
   const txt = 'text-center font-semibold text-[clamp(0.9rem,2.4dvh,1.35rem)] leading-snug';
   return (
-    <main className="flex h-dvh w-screen flex-col gap-[1.5dvh] overflow-hidden bg-[var(--color-bg,#f4f5f8)] p-[1.5dvh] [@media(orientation:landscape)]:flex-row [&_.mb-4]:mb-[1.2dvh]">
+    <main className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--color-bg,#f4f5f8)] [&_.mb-4]:mb-[1.2dvh]">
+      <header className="flex shrink-0 items-center justify-between border-b-4 border-[#e4332c] bg-[#1b2559] px-[2dvh] py-[1dvh]">
+        <img src="/logos/slep-valparaiso-blanco.png" alt="Servicio Local de Educación Pública Valparaíso | Juan Fernández" className="h-[6dvh] max-h-14 w-auto" />
+        <p className="text-right text-[clamp(0.65rem,1.7dvh,0.85rem)] font-semibold leading-tight text-white/90">Gestión de Personas<br />Control de asistencia</p>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-[1.5dvh] p-[1.5dvh] [@media(orientation:landscape)]:flex-row">
       <section aria-label="Reloj y código QR" className="flex min-h-0 min-w-0 flex-[5] flex-col items-center rounded-lg border border-[var(--color-border)] bg-white p-[1.5dvh] text-center shadow-sm [@media(orientation:landscape)]:flex-1">
         <p className="text-[clamp(0.7rem,1.8dvh,0.9rem)] font-semibold text-[var(--color-muted)]">{qr.data?.siteName ?? 'Servicio Local de Educación Pública Valparaíso'}</p>
         <p className="whitespace-nowrap font-bold tabular-nums leading-tight text-[#1b2559] text-[min(11vw,7dvh)]" aria-live="off">{now.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>
@@ -86,7 +91,7 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
         <p className="mt-[1dvh] text-[clamp(0.7rem,1.8dvh,0.9rem)]">Para marcar desde su celular, escanee este código con la cámara. El código cambia cada pocos segundos.</p>
       </section>
       <section aria-label="Marcar asistencia" className="flex min-h-0 min-w-0 flex-[6] flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-white shadow-sm [@media(orientation:landscape)]:flex-1">
-        <div className="border-b-4 border-[#e4332c] bg-[#1b2559] px-4 py-[1.2dvh] text-white">
+        <div className="border-b border-[var(--color-border)] bg-[#eef0f7] px-4 py-[1.2dvh] text-[#1b2559]">
           <h1 className="text-center font-bold text-[clamp(1.1rem,3.4dvh,1.9rem)]">Marcar asistencia</h1>
         </div>
         <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto p-[1.5dvh] [&_label]:text-[clamp(0.75rem,1.9dvh,0.95rem)] [&_input]:py-[0.8dvh]">
@@ -124,6 +129,7 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
           {qr.isError && !unauthorized && <Alert tone="warning">Sin conexión con el servidor. Si el problema continúa, avise a Gestión de Personas: se usa el procedimiento de contingencia.</Alert>}
         </div>
       </section>
+      </div>
     </main>
   );
 }
