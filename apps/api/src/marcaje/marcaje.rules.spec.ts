@@ -1,4 +1,4 @@
-import { QR_TTL_MS, checkPin, checkSequence, clientKey, csvCell, distanceMeters, evaluateGeofence, formatDeviceCode, hashPhoneKey, hashPin, phoneDecision, markHash, newDeviceToken, nextKind, normalizeDeviceCode, pinProblem, santiagoDay, signQr, verifyQr } from './marcaje.rules';
+import { QR_TTL_MS, repeatMessage, checkPin, checkSequence, clientKey, csvCell, distanceMeters, evaluateGeofence, formatDeviceCode, hashPhoneKey, hashPin, phoneDecision, markHash, newDeviceToken, nextKind, normalizeDeviceCode, pinProblem, santiagoDay, signQr, verifyQr } from './marcaje.rules';
 
 const SITE = { lat: -33.040410790736296, lng: -71.62572358824164, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150 };
 /** Punto a `m` metros al norte del centro. */
@@ -83,22 +83,36 @@ describe('PIN', () => {
 
 describe('secuencia del día', () => {
   const t0 = new Date('2026-12-14T11:00:00Z');
+  const min = (n: number) => new Date(t0.getTime() + n * 60_000);
   const entry = [{ kind: 'ENTRADA', at: t0 }];
-  it('una entrada y una salida, en ese orden', () => {
-    expect(checkSequence('ENTRADA', [], t0, 5)).toEqual({ ok: true, kind: 'ENTRADA' });
-    expect(checkSequence('ENTRADA', entry, t0, 5)).toEqual({ ok: false, code: 'YA_TIENE_ENTRADA' });
-    expect(checkSequence('SALIDA', [], t0, 5)).toEqual({ ok: false, code: 'SALIDA_SIN_ENTRADA' });
-    expect(checkSequence('SALIDA', entry, new Date(t0.getTime() + 8 * 3_600_000), 5)).toEqual({ ok: true, kind: 'SALIDA' });
-    expect(checkSequence('SALIDA', [...entry, { kind: 'SALIDA', at: t0 }], t0, 5)).toEqual({ ok: false, code: 'YA_TIENE_SALIDA' });
+  it('la persona elige la marca: entrada, salida y de nuevo entrada, sin rechazo por el orden', () => {
+    expect(checkSequence('ENTRADA', [], t0, 5)).toEqual({ ok: true, kind: 'ENTRADA', repeat: null });
+    expect(checkSequence('SALIDA', entry, min(480), 5)).toEqual({ ok: true, kind: 'SALIDA', repeat: null });
+    expect(checkSequence('ENTRADA', [...entry, { kind: 'SALIDA', at: min(240) }], min(300), 5)).toEqual({ ok: true, kind: 'ENTRADA', repeat: null });
+  });
+  it('una marca igual a la anterior se registra, pero con aviso', () => {
+    expect(checkSequence('ENTRADA', entry, min(30), 5)).toEqual({ ok: true, kind: 'ENTRADA', repeat: { type: 'IGUAL', prevAt: t0 } });
+    const exits = [...entry, { kind: 'SALIDA', at: min(60) }];
+    expect(checkSequence('SALIDA', exits, min(120), 5)).toEqual({ ok: true, kind: 'SALIDA', repeat: { type: 'IGUAL', prevAt: min(60) } });
+  });
+  it('una salida sin ninguna marca antes se registra, con aviso', () => {
+    expect(checkSequence('SALIDA', [], t0, 5)).toEqual({ ok: true, kind: 'SALIDA', repeat: { type: 'SIN_ENTRADA' } });
+  });
+  it('rechaza el doble toque (misma marca en menos de un minuto)', () => {
+    expect(checkSequence('ENTRADA', entry, new Date(t0.getTime() + 20_000), 5)).toEqual({ ok: false, code: 'INTERVALO_MINIMO', minutesLeft: 1 });
   });
   it('respeta el intervalo mínimo entre la entrada y la salida', () => {
-    expect(checkSequence('SALIDA', entry, new Date(t0.getTime() + 2 * 60_000), 5)).toEqual({ ok: false, code: 'INTERVALO_MINIMO', minutesLeft: 3 });
-    expect(checkSequence('SALIDA', entry, new Date(t0.getTime() + 2 * 60_000), 0)).toEqual({ ok: true, kind: 'SALIDA' });
+    expect(checkSequence('SALIDA', entry, min(2), 5)).toEqual({ ok: false, code: 'INTERVALO_MINIMO', minutesLeft: 3 });
+    expect(checkSequence('SALIDA', entry, min(2), 0)).toEqual({ ok: true, kind: 'SALIDA', repeat: null });
   });
-  it('dice qué marca toca', () => {
+  it('redacta el aviso de la marca repetida', () => {
+    expect(repeatMessage('ENTRADA', { type: 'IGUAL', prevAt: t0 })).toMatch(/Ya tenía una entrada registrada hoy a las \d\d:\d\d y esta se registró igualmente/);
+    expect(repeatMessage('SALIDA', { type: 'SIN_ENTRADA' })).toMatch(/salida sin tener una entrada/);
+  });
+  it('sugiere la marca contraria a la última', () => {
     expect(nextKind([])).toBe('ENTRADA');
     expect(nextKind(entry)).toBe('SALIDA');
-    expect(nextKind([...entry, { kind: 'SALIDA', at: t0 }])).toBeNull();
+    expect(nextKind([...entry, { kind: 'SALIDA', at: min(60) }])).toBe('ENTRADA');
   });
 });
 

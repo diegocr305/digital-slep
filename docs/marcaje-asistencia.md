@@ -1,6 +1,6 @@
 # Marcaje de asistencia: diseño, normativa y lista para que no quede nada al aire
 
-Estado: versión 1 construida y probada para QA (ver sección 9). Decisiones del 11-12-2026. Alcance de la versión 1: personal de la administración central (programa P01), con una entrada y una salida por día, sin colación.
+Estado: versión 1 construida y probada para QA (ver sección 9). Decisiones del 11-12-2026. Alcance de la versión 1: personal de la administración central (programa P01), donde la persona elige si marca entrada o salida (puede marcar varias veces al día), sin colación.
 
 ## 1. Objetivo
 
@@ -21,7 +21,7 @@ Reemplazar el libro de asistencia y su archivo importado por un registro de entr
 | Tema | Decisión |
 |---|---|
 | Personas incluidas | Administración central, programa P01 |
-| Marcas por día | Una entrada y una salida. Sin colación en la versión 1 |
+| Marcas por día | Las que la persona haga: elige con el botón verde «Marcar entrada» o el rojo «Marcar salida». Sin colación en la versión 1 |
 | Identidad en producción | ClaveÚnica, cuando esté certificada |
 | Identidad en las pruebas | Correo institucional (Google) |
 | Vías de marcaje | Tabletas con teclado en la oficina y celular por QR dinámico |
@@ -42,7 +42,9 @@ Reemplazar el libro de asistencia y su archivo importado por un registro de entr
 
 ### 4.2 Reglas de la marca
 
-- Cada persona tiene como máximo una entrada y una salida por día. La salida exige una entrada previa. Entre una marca y la siguiente debe pasar un intervalo mínimo (propuesto: 5 minutos) para evitar dobles marcas.
+- **La persona elige** si marca entrada o salida (Gestión de Personas decidió no automatizarlo) y puede marcar varias veces al día. El sistema no rechaza por el orden: si repite la misma marca o marca una salida sin entrada, la registra igual y avisa a la persona por correo (aviso informativo: puede ser intencional) y en pantalla. Si fue un error, lo rectifica en la justificación de asistencia.
+- Se rechaza solo el doble toque (la misma marca en menos de un minuto) y una salida antes del intervalo mínimo desde una entrada (propuesto: 5 minutos).
+- El día se calcula con la **primera entrada** y la **última salida**; las marcas repetidas aparecen como alerta en el resumen de Gestión de Personas.
 - La hora la pone siempre el servidor, nunca el equipo de la persona ni la tableta.
 - Una marca no se edita ni se borra. Lo que falte o esté mal se corrige con la rectificación de asistencia y la justificación de horas que ya existen, que conservan el original y dejan responsable, fecha y motivo.
 - Cada marca guarda: persona, tipo (entrada o salida), hora del servidor, vía (tableta o celular), equipo, método de autenticación, resultado de la geocerca, distancia y precisión aproximadas, estado y un hash encadenado con la marca anterior para detectar alteraciones.
@@ -163,7 +165,7 @@ Cada punto necesita un responsable y una evidencia antes de la puesta en marcha.
 - Marcar entrada y salida en la tableta con RUN y PIN; bloqueo tras intentos fallidos.
 - Marcar con QR dentro del área: acepta. Fuera: rechaza con mensaje claro. Con GPS impreciso: acepta si cae dentro de la tolerancia y se deriva a la tableta si no.
 - QR vencido o reutilizado: rechaza.
-- Una segunda entrada el mismo día o una salida sin entrada: rechaza.
+- Una segunda entrada el mismo día o una salida sin entrada: se registra y avisa por correo (la persona elige); solo se rechaza el doble toque.
 - Cortar la conexión de la tableta: no guarda marcas sin conexión (decisión de la versión 1, ver 4.5); muestra el aviso y Gestión de Personas ingresa después la marca de contingencia, con su motivo.
 - Intentar editar o borrar una marca: no hay forma; la corrección pasa por la rectificación y deja el original.
 - Cada persona ve solo sus marcas; una jefatura ve solo las de su equipo; todo acceso queda en la auditoría.

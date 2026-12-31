@@ -4,6 +4,7 @@ import { Alert, Button, FormField } from '../../components/ui';
 import { CSRF_HEADERS } from '../../lib/api';
 import { ClaveUnicaButton } from '../auth/auth';
 import { KIOSK_CU_FLAG, KIOSK_KEY, clearKioskCu } from './kioskCu';
+import { MarkButtons } from './MarkButtons';
 import { KioskQr, MarkResult } from './types';
 
 const KEY = KIOSK_KEY;
@@ -99,6 +100,7 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
             <div role="status" className="rounded border-2 border-[var(--color-success,#1f7a3d)] p-4 text-center">
               <p className="font-bold text-[clamp(1.2rem,3.6dvh,2rem)]">{result.name}</p>
               <p className="text-[clamp(1rem,3dvh,1.5rem)]">{result.message}</p>
+              {result.repeatNotice && <p className="mt-3 rounded bg-[var(--color-warning-bg)] p-2 text-base font-semibold text-[var(--color-warning)]">Aviso: {result.repeatNotice} Se le avisó por correo; si fue un error, rectifíquelo en la justificación de asistencia.</p>}
               {result.notice && <p className="mt-3 rounded bg-[var(--color-warning-bg)] p-2 text-base font-semibold text-[var(--color-warning)]">{result.notice}</p>}
             </div>
           ) : (
@@ -111,14 +113,11 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
                 <>
                   {OR}
                   <form onSubmit={(e) => e.preventDefault()} aria-label="Marcar con RUN y PIN">
-                    <p className={`mb-[0.8dvh] ${txt}`}>Marcar con RUN y PIN</p>
+                    <p className={`mb-[0.8dvh] ${txt}`}>Marcar con RUN y PIN: elija entrada o salida</p>
                     <FormField ref={runRef} label="RUN" value={run} onChange={(e) => setRun(e.target.value)} autoComplete="off" placeholder="12.345.678-5" />
                     <FormField label="PIN de 6 dígitos" type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
                     {error && <Alert tone="danger">{error.text}</Alert>}
-                    <div className="mt-2 grid grid-cols-2 gap-3">
-                      <Button type="button" className="py-[1.3dvh] text-[clamp(0.9rem,2.2dvh,1.1rem)]" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('ENTRADA')}>Marcar entrada</Button>
-                      <Button type="button" className="py-[1.3dvh] text-[clamp(0.9rem,2.2dvh,1.1rem)]" variant="secondary" disabled={busy || run.trim().length < 3 || pin.length !== 6} onClick={() => mark('SALIDA')}>Marcar salida</Button>
-                    </div>
+                    <MarkButtons className="mt-2" disabled={busy || run.trim().length < 3 || pin.length !== 6} onMark={mark} />
                     <p className="mt-[1dvh] text-[clamp(0.7rem,1.7dvh,0.85rem)] text-[var(--color-muted)]">¿Aún no tiene PIN? Créelo en «Marcar asistencia» desde su computador o celular.</p>
                   </form>
                 </>

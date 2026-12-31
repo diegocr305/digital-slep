@@ -1793,7 +1793,7 @@ model AttendanceMark {
   site         AttendanceSite?        @relation(fields: [siteId], references: [id])
   device       AttendanceDevice?      @relation(fields: [deviceId], references: [id])
 
-  @@unique([userId, day, kind])
+  @@index([userId, day])
   @@index([day])
   @@index([userId, at])
   @@index([clientKey, day])

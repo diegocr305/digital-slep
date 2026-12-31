@@ -95,7 +95,7 @@ Menú **Administrar marcaje** (perfil Gestión de Personas o administración):
 | 9 | Funcionario | Negar el permiso de ubicación | Mensaje que explica cómo activarlo |
 | 10 | Funcionario | Salida sin haber marcado entrada | «Primero debe registrar su entrada» |
 | 10b | Funcionario | Salida a los pocos minutos de la entrada | «Es muy pronto para registrar la salida: faltan N minuto(s)» (el mínimo lo fija la sede) |
-| 11 | Funcionario | Revisar **Mis marcas** | Aparecen entrada y salida con hora y por dónde |
+| 11 | Funcionario | Revisar **Mis marcas** | Aparecen todas sus marcas del día (entrada y salida) con hora y por dónde |
 | 12 | Funcionario | Instalar la app (2.4) | Ícono en la pantalla de inicio; abre sin barra del navegador |
 | 13 | Gestión de Personas | **Marcas del día** | Aparece lo marcado; los avisos se entienden |
 | 14 | Gestión de Personas | **Exportar** a CSV | Descarga con las columnas elegidas, sin fórmulas |

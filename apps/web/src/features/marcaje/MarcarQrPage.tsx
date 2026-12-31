@@ -4,9 +4,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Breadcrumb, Button, Card, PageTitle } from '../../components/ui';
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { useMe } from '../auth/auth';
+import { MarkButtons } from './MarkButtons';
 import { phoneKey } from './phoneKey';
 import { QrScanner } from './QrScanner';
-import { KIND_LABEL, MarkResult, Today } from './types';
+import { KIND_LABEL, Kind, MarkResult, Today } from './types';
 
 /** Obtiene la ubicación del celular en el momento de marcar. No hay seguimiento. */
 function locate(): Promise<{ lat: number; lng: number; accuracy: number }> {
@@ -71,9 +72,9 @@ export function MarcarQrPage() {
   const [switchLogin, setSwitchLogin] = useState(false);
   const [done, setDone] = useState<MarkResult | null>(null);
   const mark = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (kind: Kind) => {
       const pos = await locate();
-      return api<MarkResult>('/marcaje/mark/qr', { method: 'POST', json: { token, kind: today.data?.next ?? undefined, ...pos, phoneKey: phoneKey() || undefined } });
+      return api<MarkResult>('/marcaje/mark/qr', { method: 'POST', json: { token, kind, ...pos, phoneKey: phoneKey() || undefined } });
     },
     onSuccess: (r) => { setError(null); setDone(r); qc.invalidateQueries({ queryKey: ['marcaje'] }); },
     onError: (e) => { recheck();
@@ -84,7 +85,6 @@ export function MarcarQrPage() {
         : e instanceof ApiError && e.body.code === 'FUERA_DEL_AREA' && typeof e.body.distanceM === 'number' ? `${errorMessage(e)} (a unos ${e.body.distanceM.toLocaleString('es-CL')} metros de la sede)` : errorMessage(e),
     ); },
   });
-  const next = today.data?.next;
   return (
     <>
       <Breadcrumb items={[{ label: 'Inicio', to: '/inicio' }, { label: 'Marcar asistencia', to: '/marcaje' }, { label: 'Registrar marca' }]} />
@@ -97,21 +97,19 @@ export function MarcarQrPage() {
       )}
       {scanning && <QrScanner onClose={() => setScanning(false)} onToken={(t) => { setScanning(false); nav(`/marcar?t=${encodeURIComponent(t)}`, { replace: true }); }} />}
       {done && <Alert tone="success" title="Marca registrada">{done.message} <Link className="underline" to="/marcaje">Ver mis marcas</Link></Alert>}
+      {done?.repeatNotice && <Alert tone="warning" title="Marca repetida">{done.repeatNotice} Es solo un aviso, que también le llegó por correo: si fue intencional, no tiene que hacer nada; si fue un error, rectifíquelo en la justificación de asistencia.</Alert>}
       {done?.observation && <Alert tone="warning" title="Marca observada">{done.observation}</Alert>}
       {done?.phoneRegistered && <Alert tone="info" title="Este celular quedó registrado">Desde ahora es su celular para marcar. Puede cambiarle el nombre o quitarlo en <Link className="underline" to="/marcaje">Marcar asistencia</Link>.</Alert>}
       {error && <Alert tone="danger">{error}{switchLogin && <div className="mt-2"><Button type="button" onClick={() => logout()}>Cerrar sesión e ingresar con ClaveÚnica</Button></div>}</Alert>}
       {!done && !!token && (
         <Card>
           {today.isError && <Alert tone="danger">{errorMessage(today.error)}</Alert>}
-          {today.data && !next && <Alert tone="info">Hoy ya registró su entrada y su salida.</Alert>}
-          {next && (
-            <>
-              <p className="mb-3 text-lg">Va a registrar su <strong>{KIND_LABEL[next].toLowerCase()}</strong>.</p>
-              {me && <p className="mb-3 text-sm">Sesión de <strong>{me.fullName}</strong>. ¿No es usted? <button type="button" className="underline" onClick={() => logout()}>Cambiar de persona</button> (cierra esta sesión y la de ClaveÚnica; luego escanee el QR otra vez).</p>}
-              <LocationNotice state={permission} onRecheck={recheck} />
-              <Button type="button" disabled={mark.isPending || permission === 'denied'} onClick={() => { setError(null); mark.mutate(); }}>{mark.isPending ? 'Obteniendo su ubicación y registrando…' : `Registrar mi ${KIND_LABEL[next].toLowerCase()}`}</Button>
-            </>
-          )}
+          {!!today.data?.marks.length && <p className="mb-3 text-sm">Marcas de hoy: {today.data.marks.map((m) => `${KIND_LABEL[m.kind].toLowerCase()} ${m.time}`).join(', ')}.</p>}
+          <p className="mb-3 text-lg">Elija qué va a registrar: <strong>entrada</strong> si llega o vuelve, <strong>salida</strong> si se retira.</p>
+          {me && <p className="mb-3 text-sm">Sesión de <strong>{me.fullName}</strong>. ¿No es usted? <button type="button" className="underline" onClick={() => logout()}>Cambiar de persona</button> (cierra esta sesión y la de ClaveÚnica; luego escanee el QR otra vez).</p>}
+          <LocationNotice state={permission} onRecheck={recheck} />
+          <MarkButtons disabled={mark.isPending || permission === 'denied'} pending={mark.isPending ? mark.variables : null} onMark={(k) => { setError(null); mark.mutate(k); }} />
+          {mark.isPending && <p className="mt-2 text-sm">Obteniendo su ubicación y registrando…</p>}
         </Card>
       )}
     </>

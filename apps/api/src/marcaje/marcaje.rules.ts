@@ -102,25 +102,42 @@ export const formatDeviceCode = (code: string) => code.match(/.{1,4}/g)?.join('-
 // ---------- Secuencia del día ----------
 export type Kind = 'ENTRADA' | 'SALIDA';
 export interface DayMark { kind: string; at: Date }
-export type Sequence = { ok: true; kind: Kind } | { ok: false; code: 'YA_TIENE_ENTRADA' | 'YA_TIENE_SALIDA' | 'SALIDA_SIN_ENTRADA' | 'INTERVALO_MINIMO'; minutesLeft?: number };
-/** Qué marca corresponde registrar hoy según lo ya registrado: una entrada y una salida por día, en ese orden. */
+/** Una marca igual a la anterior (dos entradas seguidas) o una salida sin entrada previa: se registra igual, pero se avisa a la persona. */
+export interface Repeat { type: 'IGUAL' | 'SIN_ENTRADA'; prevAt?: Date }
+export type Sequence = { ok: true; kind: Kind; repeat: Repeat | null } | { ok: false; code: 'INTERVALO_MINIMO'; minutesLeft?: number };
+/** Dos marcas iguales con menos de este tiempo entre sí se toman como un doble toque del botón y se rechazan. */
+export const DOUBLE_TAP_MS = 60_000;
+/**
+ * La persona elige si marca entrada o salida y puede hacerlo varias veces al día. No se rechaza por el orden: si repite la misma marca
+ * (o marca una salida sin entrada) queda registrada igual y se devuelve `repeat` para avisarle. Solo se rechaza el doble toque
+ * y una salida antes del intervalo mínimo desde una entrada.
+ */
 export function checkSequence(requested: Kind, marks: DayMark[], now: Date, minIntervalMin: number): Sequence {
-  const entry = marks.find((m) => m.kind === 'ENTRADA');
-  const exit = marks.find((m) => m.kind === 'SALIDA');
-  if (requested === 'ENTRADA') return entry ? { ok: false, code: 'YA_TIENE_ENTRADA' } : { ok: true, kind: 'ENTRADA' };
-  if (exit) return { ok: false, code: 'YA_TIENE_SALIDA' };
-  if (!entry) return { ok: false, code: 'SALIDA_SIN_ENTRADA' };
-  const left = Math.ceil(minIntervalMin - (now.getTime() - entry.at.getTime()) / 60_000);
-  if (left > 0) return { ok: false, code: 'INTERVALO_MINIMO', minutesLeft: left };
-  return { ok: true, kind: 'SALIDA' };
+  const prev = marks.filter((m) => m.at.getTime() <= now.getTime()).sort((a, b) => a.at.getTime() - b.at.getTime()).pop();
+  if (prev && prev.kind === requested) {
+    const left = Math.ceil((DOUBLE_TAP_MS - (now.getTime() - prev.at.getTime())) / 60_000);
+    if (left > 0) return { ok: false, code: 'INTERVALO_MINIMO', minutesLeft: left };
+    return { ok: true, kind: requested, repeat: { type: 'IGUAL', prevAt: prev.at } };
+  }
+  if (requested === 'SALIDA' && !prev) return { ok: true, kind: 'SALIDA', repeat: { type: 'SIN_ENTRADA' } };
+  if (requested === 'SALIDA' && prev) {
+    const left = Math.ceil(minIntervalMin - (now.getTime() - prev.at.getTime()) / 60_000);
+    if (left > 0) return { ok: false, code: 'INTERVALO_MINIMO', minutesLeft: left };
+  }
+  return { ok: true, kind: requested, repeat: null };
 }
-/** Marca que le toca a la persona hoy, o null si ya tiene entrada y salida. */
-export function nextKind(marks: DayMark[]): Kind | null {
-  if (!marks.some((m) => m.kind === 'ENTRADA')) return 'ENTRADA';
-  if (!marks.some((m) => m.kind === 'SALIDA')) return 'SALIDA';
-  return null;
+/** Texto del aviso por una marca repetida (es solo una alerta: puede ser intencional). */
+export function repeatMessage(kind: Kind, r: Repeat): string {
+  const what = kind === 'ENTRADA' ? 'entrada' : 'salida';
+  return r.type === 'IGUAL'
+    ? `Ya tenía una ${what} registrada hoy a las ${santiagoTime(r.prevAt!)} y esta se registró igualmente.`
+    : 'Registró una salida sin tener una entrada registrada antes hoy.';
 }
-
+/** Marca que se sugiere según la última del día: la contraria; sin marcas, la entrada. Es solo una ayuda: la persona elige. */
+export function nextKind(marks: DayMark[]): Kind {
+  const last = [...marks].sort((a, b) => a.at.getTime() - b.at.getTime()).pop();
+  return last?.kind === 'ENTRADA' ? 'SALIDA' : 'ENTRADA';
+}
 // ---------- Huella encadenada ----------
 export interface HashInput { prevHash: string | null; userId: string; kind: string; at: Date; channel: string; deviceId: string | null; siteId: string | null; authMethod: string; status: string }
 export const markHash = (i: HashInput) => createHash('sha256').update([i.prevHash ?? '', i.userId, i.kind, i.at.toISOString(), i.channel, i.deviceId ?? '', i.siteId ?? '', i.authMethod, i.status].join('|')).digest('hex');

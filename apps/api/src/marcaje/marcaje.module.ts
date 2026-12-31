@@ -1,5 +1,5 @@
 /**
- * Marcaje de asistencia de la administración central: una entrada y una salida por día, desde las tabletas de la oficina
+ * Marcaje de asistencia de la administración central: entradas y salidas que elige la persona (varias al día), desde las tabletas de la oficina
  * (RUN y PIN) o desde el celular (QR dinámico de la tableta, sesión iniciada y geocerca de la sede).
  * Las marcas no se editan ni se borran; se encadenan con una huella. Ver docs/marcaje-asistencia.md.
  */
@@ -7,7 +7,6 @@ import {
   BadRequestException, Body, Controller, Get, Headers, HttpCode, HttpException, Injectable, Logger, Module, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, Res, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Prisma } from '@prisma/client';
 import { isSchoolOnly, isValidRun, normalizeRun } from '@slep/shared';
 import type { Request, Response } from 'express';
 import QRCode from 'qrcode';
@@ -24,7 +23,7 @@ import { phoneCode } from './marcaje.rules';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseCsv } from '../users/csv';
 import {
-  Kind, PIN_LOCK_MINUTES, bulkPinProblem, initialPinFromRun, pinAuthMethod, runPinAllowed, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, formatDeviceCode, hashDeviceToken, hashPhoneKey, hashPin, MAX_PHONES, markHash, newDeviceToken, normalizeDeviceCode, phoneDecision, PHONE_KEY_RE, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
+  Kind, repeatMessage, PIN_LOCK_MINUTES, bulkPinProblem, initialPinFromRun, pinAuthMethod, runPinAllowed, PIN_MAX_FAILS, QR_ROTATE_SECONDS, checkPin, checkSequence, clientKey, csvCell, evaluateGeofence, formatDeviceCode, hashDeviceToken, hashPhoneKey, hashPin, MAX_PHONES, markHash, newDeviceToken, normalizeDeviceCode, phoneDecision, PHONE_KEY_RE, nextKind, pinProblem, santiagoDay, santiagoTime, santiagoToDate, signQr, verifyQr,
 } from './marcaje.rules';
 
 /** Sede inicial: Blanco 937, Valparaíso. La administración puede ajustar el punto central y los radios. */
@@ -33,14 +32,14 @@ const dateOnly = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const kindEnum = z.enum(['ENTRADA', 'SALIDA']);
 const MESSAGES: Record<string, string> = {
   YA_TIENE_ENTRADA: 'Ya registró su entrada de hoy.', YA_TIENE_SALIDA: 'Ya registró su entrada y su salida de hoy.', SALIDA_SIN_ENTRADA: 'Primero debe registrar su entrada.',
-  INTERVALO_MINIMO: 'Es muy pronto para registrar la salida.', QR_INVALIDO: 'El código QR no es válido. Escanee el que muestra la tableta.', QR_VENCIDO: 'El código QR venció. Escanee de nuevo el que muestra la tableta.',
+  INTERVALO_MINIMO: 'Es muy pronto para registrar esta marca.', QR_INVALIDO: 'El código QR no es válido. Escanee el que muestra la tableta.', QR_VENCIDO: 'El código QR venció. Escanee de nuevo el que muestra la tableta.',
   FUERA_DEL_AREA: 'Está fuera del área del Servicio: no se puede registrar la marca desde el celular.', PRECISION_INSUFICIENTE: 'El celular no logra ubicarlo con suficiente precisión. Intente de nuevo, salga a un lugar abierto o use la tableta.',
 };
 const fail = (status: number, code: string, message?: string, extra: object = {}) => new HttpException({ code, message: message ?? MESSAGES[code] ?? code, ...extra }, status);
 
 const pinBody = z.object({ pin: z.string() });
 const kioskMark = z.object({ run: z.string().trim().min(3).max(14), pin: z.string().regex(/^\d{6}$/, 'El PIN son 6 dígitos'), kind: kindEnum });
-const qrMark = z.object({ token: z.string().min(10).max(600), kind: kindEnum.optional(), lat: z.number(), lng: z.number(), accuracy: z.number().nullable().optional(), phoneKey: z.string().max(80).optional() });
+const qrMark = z.object({ token: z.string().min(10).max(600), kind: kindEnum, lat: z.number(), lng: z.number(), accuracy: z.number().nullable().optional(), phoneKey: z.string().max(80).optional() });
 const phoneBody = z.object({ key: z.string().regex(PHONE_KEY_RE, 'Clave de celular no válida'), name: z.string().trim().min(2, 'Escriba un nombre para este celular').max(40) });
 const phoneDay = (d: Date) => d.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
 const siteBody = z.object({ receiptEmail: z.boolean().optional(),
@@ -71,36 +70,34 @@ export class MarcajeService {
     const day = santiagoDay(at);
     const marks = await this.prisma.attendanceMark.findMany({ where: { userId: p.userId, day: dateOnly(day) }, select: { kind: true, at: true } });
     const seq = checkSequence(p.kind, marks, at, p.minIntervalMin);
-    if (!seq.ok) throw fail(409, seq.code, seq.code === 'INTERVALO_MINIMO' ? `Es muy pronto para registrar la salida: faltan ${seq.minutesLeft} minuto(s) desde su entrada.` : undefined);
+    if (!seq.ok) throw fail(409, seq.code, seq.code === 'INTERVALO_MINIMO' ? `Es muy pronto para registrar esta marca: espere ${seq.minutesLeft} minuto(s) desde la anterior.` : undefined);
+    const repeatText = seq.repeat ? repeatMessage(p.kind, seq.repeat) : null;
+    const note = [p.note, repeatText ? `Repetida: ${repeatText}` : null].filter(Boolean).join(' · ') || undefined;
     const last = await this.prisma.attendanceMark.findFirst({ where: { userId: p.userId }, orderBy: { at: 'desc' }, select: { hash: true } });
     const status = p.status ?? 'VALIDA';
     const hash = markHash({ prevHash: last?.hash ?? null, userId: p.userId, kind: p.kind, at, channel: p.channel, deviceId: p.deviceId ?? null, siteId: p.siteId ?? null, authMethod: p.authMethod, status });
-    try {
-      const created = await this.prisma.attendanceMark.create({
-        data: { userId: p.userId, kind: p.kind, at, day: dateOnly(day), channel: p.channel, deviceId: p.deviceId, siteId: p.siteId, authMethod: p.authMethod, status, geo: p.geo, distanceM: p.distanceM ?? null, accuracyM: p.accuracyM ?? null, clientKey: p.clientKey, phoneKeyHash: p.phoneKeyHash ?? null, note: p.note, prevHash: last?.hash ?? null, hash },
-      });
-      void this.sendReceipt(created).catch((e) => new Logger('Marcaje').warn(`comprobante: ${(e as Error).message}`)); // el comprobante nunca frena ni hace fallar la marca
-      return created;
-    } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw fail(409, p.kind === 'ENTRADA' ? 'YA_TIENE_ENTRADA' : 'YA_TIENE_SALIDA');
-      throw e;
-    }
+    const created = await this.prisma.attendanceMark.create({
+      data: { userId: p.userId, kind: p.kind, at, day: dateOnly(day), channel: p.channel, deviceId: p.deviceId, siteId: p.siteId, authMethod: p.authMethod, status, geo: p.geo, distanceM: p.distanceM ?? null, accuracyM: p.accuracyM ?? null, clientKey: p.clientKey, phoneKeyHash: p.phoneKeyHash ?? null, note, prevHash: last?.hash ?? null, hash },
+    });
+    void this.sendReceipt(created, repeatText).catch((e) => new Logger('Marcaje').warn(`comprobante: ${(e as Error).message}`)); // el comprobante nunca frena ni hace fallar la marca
+    return { ...created, repeatText };
+
   }
   /**
    * Comprobante por correo de una marca automática (celular o tableta; no las de contingencia). Lo activa o apaga Gestión de Personas en la sede.
    * Tiene un tope en 24 horas: la casilla de Google permite 2.000 correos por día y los comprobantes no deben dejar sin cupo a los demás avisos.
    */
-  private async sendReceipt(m: { userId: string; kind: string; at: Date; hash: string; channel: string; status: string; siteId: string | null; authMethod: string; note: string | null }) {
+  private async sendReceipt(m: { userId: string; kind: string; at: Date; hash: string; channel: string; status: string; siteId: string | null; authMethod: string; note: string | null }, repeatText: string | null = null) {
     if (m.channel === 'MANUAL' || !m.siteId) return;
     const site = await this.prisma.attendanceSite.findUnique({ where: { id: m.siteId }, select: { name: true, receiptEmail: true } });
-    if (!site?.receiptEmail) return;
+    if (!site || (!site.receiptEmail && !repeatText)) return; // una marca repetida se avisa siempre, aunque la sede no envíe comprobantes
     const cap = loadEnv().MARCAJE_RECEIPT_MAX_24H;
     const sent = await this.prisma.auditEvent.count({ where: { action: 'mail.sent', at: { gte: new Date(Date.now() - 24 * 3_600_000) }, diff: { path: ['template'], equals: 'marca_comprobante' } } });
     if (sent >= cap) {
       await this.prisma.auditEvent.create({ data: { action: 'mail.skipped', entity: 'User', entityId: m.userId, diff: { template: 'marca_comprobante', reason: 'tope_diario' } } });
       return;
     }
-    this.notify.toUser(m.userId, 'marca_comprobante', () => receiptNotice(m, site.name), { spaced: false });
+    this.notify.toUser(m.userId, 'marca_comprobante', () => receiptNotice(m, site.name, repeatText), { spaced: false });
   }
   /** geo: DENTRO (celular dentro de la geocerca) | NA (tableta, punto fijo). distanceM y accuracyM son aproximados; nunca hay coordenadas. */
   private markView(m: { kind: string; at: Date; channel: string; status: string; geo?: string | null; distanceM?: number | null; accuracyM?: number | null }) {
@@ -156,7 +153,7 @@ export class MarcajeService {
     }
     if (pin!.failedCount || pin!.lockedUntil) await this.prisma.attendancePin.update({ where: { id: pin!.id }, data: { failedCount: 0, lockedUntil: null } });
     const m = await this.register({ userId: user.id, kind: b.kind, channel: 'TABLETA', deviceId: d.id, siteId: d.siteId, authMethod: pinAuthMethod(pin!.initial), geo: 'NA', minIntervalMin: d.site.minIntervalMin });
-    return { name: user.fullName, kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.`, notice: pin!.initial ? 'Su PIN es inicial. Cree el suyo en «Marcar asistencia», desde su computador o celular.' : null };
+    return { name: user.fullName, kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.`, repeatNotice: m.repeatText, notice: pin!.initial ? 'Su PIN es inicial. Cree el suyo en «Marcar asistencia», desde su computador o celular.' : null };
   }
 
   // ---------- Celular ----------
@@ -175,9 +172,7 @@ export class MarcajeService {
     const geo = evaluateGeofence(device.site, { lat: b.lat, lng: b.lng, accuracy: b.accuracy ?? null });
     if (geo.result === 'SIN_PRECISION') throw await reject('PRECISION_INSUFICIENTE', { accuracyM: geo.accuracyM });
     if (geo.result === 'FUERA') throw await reject('FUERA_DEL_AREA', { distanceM: geo.distanceM, accuracyM: geo.accuracyM });
-    const today = await this.prisma.attendanceMark.findMany({ where: { userId: u.id, day: dateOnly(santiagoDay(new Date())) }, select: { kind: true, at: true } });
-    const kind = b.kind ?? nextKind(today);
-    if (!kind) throw fail(409, 'YA_TIENE_SALIDA');
+    const kind = b.kind;
     // Celular de confianza: no bloquea; si no coincide, la marca queda observada y se le avisa a la persona.
     const key = b.phoneKey && PHONE_KEY_RE.test(b.phoneKey) ? b.phoneKey : null;
     const keyHash = key ? hashPhoneKey(key) : null;
@@ -199,7 +194,7 @@ export class MarcajeService {
     }
     const label = `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.`;
     return {
-      kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: label, phoneRegistered: registered,
+      kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: label, repeatNotice: m.repeatText, phoneRegistered: registered,
       observation: phone.observed ? `Su marca quedó observada: ${phone.observed}. Gestión de Personas la revisará. Si cambió de celular, regístrelo en «Marcar asistencia».` : null,
     };
   }
@@ -208,14 +203,11 @@ export class MarcajeService {
    * el código secreto del equipo reemplaza a la ubicación (la tableta está dentro de la sede). La pantalla cierra la sesión apenas termina.
    */
   async markFromTablet(u: AuthUser, token: string | undefined, raw: unknown) {
-    const b = parse(z.object({ kind: kindEnum.optional() }), raw);
+    const b = parse(z.object({ kind: kindEnum }), raw);
     if (u.authMethod !== 'dev' && !loadEnv().MARCAJE_ALLOWED_METHODS.includes(u.authMethod)) throw fail(403, 'METODO_NO_PERMITIDO', 'Para marcar use su ClaveÚnica. Cierre esta sesión e ingrese con ClaveÚnica.');
     const d = await this.deviceOf(token).catch(() => { throw fail(403, 'TABLETA_NO_AUTORIZADA', 'Esta tableta no está inscrita o fue desactivada.'); });
-    const today = await this.prisma.attendanceMark.findMany({ where: { userId: u.id, day: dateOnly(santiagoDay(new Date())) }, select: { kind: true, at: true } });
-    const kind = b.kind ?? nextKind(today);
-    if (!kind) throw fail(409, 'YA_TIENE_SALIDA');
-    const m = await this.register({ userId: u.id, kind, channel: 'TABLETA', deviceId: d.id, siteId: d.siteId, authMethod: this.authLabel(u), geo: 'NA', minIntervalMin: d.site.minIntervalMin });
-    return { name: u.fullName, kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.` };
+    const m = await this.register({ userId: u.id, kind: b.kind, channel: 'TABLETA', deviceId: d.id, siteId: d.siteId, authMethod: this.authLabel(u), geo: 'NA', minIntervalMin: d.site.minIntervalMin });
+    return { name: u.fullName, kind: m.kind, at: m.at.toISOString(), time: santiagoTime(m.at), message: `${m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada a las ${santiagoTime(m.at)}.`, repeatNotice: m.repeatText };
   }
   // ---------- Celulares de confianza ----------
   private phoneView(p: { id: string; name: string; createdAt: Date; lastUsedAt: Date | null; keyHash: string }, currentHash: string | null) {
@@ -274,7 +266,7 @@ export class MarcajeService {
     for (const r of rows) {
       const k = r.day.toISOString().slice(0, 10);
       const e = days.get(k) ?? { day: k };
-      if (r.kind === 'ENTRADA') e.entry = this.markView(r); else e.exit = this.markView(r);
+      if (r.kind === 'ENTRADA') { e.entry ??= this.markView(r); } else e.exit = this.markView(r); // el día vale por la primera entrada y la última salida
       days.set(k, e);
     }
     return { month: ym, days: [...days.values()] };
@@ -458,11 +450,12 @@ export class MarcajeService {
     const rows = new Map<string, { userId: string; name: string; run: string; entry?: AdminMarkView; exit?: AdminMarkView; minutes: number | null; flags: string[] }>();
     for (const m of marks) {
       const r = rows.get(m.userId) ?? { userId: m.userId, name: m.user.fullName, run: maskRun(m.user.run), minutes: null, flags: [] };
-      if (m.kind === 'ENTRADA') r.entry = adminView(m); else r.exit = adminView(m);
+      if (m.kind === 'ENTRADA') r.entry ??= adminView(m); else r.exit = adminView(m); // primera entrada y última salida del día
+      if (m.note?.includes('Repetida:')) r.flags.push(`Marca repetida (${m.kind === 'ENTRADA' ? 'entrada' : 'salida'} ${santiagoTime(m.at)}): ${m.note.slice(m.note.indexOf('Repetida:') + 10)}`);
       const rv = lastReview.get(m.id);
       if (m.status === 'CONTINGENCIA') r.flags.push('Marca de contingencia');
       if (m.authMethod === 'pin-inicial') r.flags.push('PIN inicial sin cambiar');
-      if (m.status === 'OBSERVADA') r.flags.push(rv ? `Observada, revisada por ${rv.reviewer.fullName}: ${rv.result === 'CONFORME' ? 'conforme' : 'objetada'} (${rv.reason})` : m.note ? `Marca observada (${m.note.replace(/^Observada: /, '')})` : 'Marca observada');
+      if (m.status === 'OBSERVADA') r.flags.push(rv ? `Observada, revisada por ${rv.reviewer.fullName}: ${rv.result === 'CONFORME' ? 'conforme' : 'objetada'} (${rv.reason})` : m.note ? `Marca observada (${m.note.replace(/^Observada: /, '').split(' · ')[0]})` : 'Marca observada');
       const sh = sharing(m);
       if (sh.text) r.flags.push(sh.text);
       if (sh.alert) r.flags.push(sh.alert);
@@ -540,7 +533,7 @@ export class MarcajeService {
     for (const m of marks) {
       const day = m.day.toISOString().slice(0, 10);
       const r = rows.get(`${m.userId}|${day}`) ?? { run: m.user.run, nombre: m.user.fullName, fecha: day };
-      if (m.kind === 'ENTRADA') r.entry = m; else r.exit = m;
+      if (m.kind === 'ENTRADA') r.entry ??= m; else r.exit = m;
       rows.set(`${m.userId}|${day}`, r);
     }
     const estado = (r: { entry?: { status: string }; exit?: { status: string } }) => (!r.entry ? 'Sin entrada' : !r.exit ? 'Sin salida' : [r.entry.status, r.exit.status].includes('CONTINGENCIA') ? 'Con contingencia' : 'Completa');

@@ -29,7 +29,9 @@ const north = (m: number) => ({ lat: CENTER.lat + m / 111_320, lng: CENTER.lng }
 const qrToken = async () => new URL((await kioskGet(token, '/qr')).body.url).searchParams.get('t')!;
 /** Cada persona marca desde su propio celular (clave aleatoria de la app); se puede indicar otra clave o ninguna. */
 const keyOf = (who: string, n = 1) => `celular-de-prueba-${who}-${n}`;
-const phone = (who: string, body: object) => post(who, '/marcaje/mark/qr', { phoneKey: keyOf(who), ...body });
+// La persona elige la marca. Para no repetirlo en cada prueba, si no se indica se marca la contraria a la última de hoy.
+const autoKind = async (who: string) => { const last = await prisma.attendanceMark.findFirst({ where: { userId: ID[who], day: new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })}T00:00:00Z`) }, orderBy: { at: 'desc' } }); return last?.kind === 'ENTRADA' ? 'SALIDA' : 'ENTRADA'; };
+const phone = async (who: string, body: object) => post(who, '/marcaje/mark/qr', { phoneKey: keyOf(who), kind: (body as { kind?: string }).kind ?? (await autoKind(who)), ...body });
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 const yesterday = () => new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 const PIN = { [EMP1]: '483920', [EMP2]: '571038', [EMP3]: '694205', [EMP4]: '735190' } as Record<string, string>;
@@ -128,20 +130,42 @@ describe('PIN y marcaje en la tableta', () => {
     expect(row.pinHash).not.toContain('483920');
   });
 
-  it('una entrada y una salida por día, en orden, con la huella encadenada', async () => {
+  it('repetir la misma marca (o salir sin entrada) se registra igual, avisa y no cambia la entrada ni la salida del día', async () => {
+    await setPin(EMP1);
+    const mark = (kind: string) => kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind });
+    const early = async () => { await prisma.attendanceMark.updateMany({ where: { userId: ID[EMP1] }, data: { at: new Date(Date.now() - 30 * 60_000) } }); };
+    const sinEntrada = await mark('SALIDA');
+    expect(sinEntrada.status).toBe(200);
+    expect(sinEntrada.body.repeatNotice).toMatch(/salida sin tener una entrada/);
+    await early();
+    const first = await mark('ENTRADA');
+    expect(first.status).toBe(200);
+    expect(first.body.repeatNotice).toBeNull();
+    await prisma.attendanceMark.updateMany({ where: { userId: ID[EMP1], kind: 'ENTRADA' }, data: { at: new Date(Date.now() - 20 * 60_000) } });
+    const again = await mark('ENTRADA');
+    expect(again.status).toBe(200);
+    expect(again.body.repeatNotice).toMatch(/Ya tenía una entrada registrada hoy a las \d{2}:\d{2}/);
+    const rows = await prisma.attendanceMark.findMany({ where: { userId: ID[EMP1], kind: 'ENTRADA' }, orderBy: { at: 'asc' } });
+    expect(rows).toHaveLength(2);
+    expect(rows[0].note).toBeNull();
+    expect(rows[1].note).toMatch(/^Repetida: /);
+    const me = (await get(EMP1, '/marcaje/me/today')).body;
+    expect(me.marks).toHaveLength(3);
+  });
+
+  it('la persona elige entrada o salida, con la huella encadenada', async () => {
     await setPin(EMP1);
     expect((await kioskPost(token, '/mark', { run: EMP1, pin: '000001', kind: 'ENTRADA' })).status).toBe(401);
-    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'SALIDA' })).body.code).toBe('SALIDA_SIN_ENTRADA');
     const in1 = await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' });
     expect(in1.status).toBe(200);
     expect(in1.body).toMatchObject({ name: 'Funcionaria Uno', kind: 'ENTRADA' });
     expect(in1.body.message).toMatch(/^Entrada registrada a las \d{2}:\d{2}\.$/);
-    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' })).body.code).toBe('YA_TIENE_ENTRADA');
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'ENTRADA' })).body.code).toBe('INTERVALO_MINIMO'); // doble toque
     expect((await kioskPost(token, '/mark', { run: EMP1.replace('-', ''), pin: PIN[EMP1], kind: 'SALIDA' })).status).toBe(200); // el RUN se acepta sin guion
-    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'SALIDA' })).body.code).toBe('YA_TIENE_SALIDA');
+    expect((await kioskPost(token, '/mark', { run: EMP1, pin: PIN[EMP1], kind: 'SALIDA' })).body.code).toBe('INTERVALO_MINIMO'); // doble toque
     const t = (await get(EMP1, '/marcaje/me/today')).body;
     expect(t.marks.map((m: { kind: string; channel: string }) => [m.kind, m.channel])).toEqual([['ENTRADA', 'TABLETA'], ['SALIDA', 'TABLETA']]);
-    expect(t.next).toBeNull();
+    expect(t.next).toBe('ENTRADA'); // solo sugiere la contraria a la última
     const marks = await prisma.attendanceMark.findMany({ where: { userId: ID[EMP1] }, orderBy: { at: 'asc' } });
     expect(marks[0].prevHash).toBeNull();
     expect(marks[1].prevHash).toBe(marks[0].hash);
@@ -183,15 +207,15 @@ describe('PIN y marcaje en la tableta', () => {
     expect(await prisma.attendanceDevice.count({ where: { id: deviceId } })).toBe(1);
   });
   it('con ClaveÚnica en la tableta marca entrada y salida usando el código del equipo, sin ubicación', async () => {
-    const tab = (who: string, t: string | undefined, body: object = {}) => { const r = post(who, '/marcaje/mark/tablet', body); return t ? r.set('x-device-token', t) : r; };
+    const tab = (who: string, t: string | undefined, body: object = { kind: 'ENTRADA' }) => { const r = post(who, '/marcaje/mark/tablet', body); return t ? r.set('x-device-token', t) : r; };
     expect((await tab(EMP1, undefined)).status).toBe(403); // sin el código de la tableta no se puede
     expect((await tab(EMP1, 'codigo-falso-de-una-tableta-que-no-existe')).body.code).toBe('TABLETA_NO_AUTORIZADA');
     expect((await tab(ESC, token)).status).toBe(403); // el personal de establecimientos no accede al marcaje
     const e = await tab(EMP1, token);
     expect(e.status).toBe(200);
     expect(e.body).toMatchObject({ name: 'Funcionaria Uno', kind: 'ENTRADA' });
-    expect((await tab(EMP1, token)).body).toMatchObject({ kind: 'SALIDA' });
-    expect((await tab(EMP1, token)).body.code).toBe('YA_TIENE_SALIDA');
+    expect((await tab(EMP1, token, { kind: 'SALIDA' })).body).toMatchObject({ kind: 'SALIDA' });
+    expect((await tab(EMP1, token, { kind: 'SALIDA' })).body.code).toBe('INTERVALO_MINIMO'); // doble toque
     const marks = await prisma.attendanceMark.findMany({ where: { userId: ID[EMP1] }, orderBy: { at: 'asc' } });
     expect(marks.map((m) => [m.kind, m.channel, m.status, m.geo])).toEqual([['ENTRADA', 'TABLETA', 'VALIDA', 'NA'], ['SALIDA', 'TABLETA', 'VALIDA', 'NA']]);
     expect(marks[0].deviceId).toBe(deviceId);
@@ -233,7 +257,7 @@ describe('Marcaje por QR desde el celular', () => {
     expect(r.body.kind).toBe('ENTRADA');
     const out = await phone(EMP2, { token: await qrToken(), ...north(30), accuracy: 15 });
     expect(out.body.kind).toBe('SALIDA');
-    expect((await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 20 })).body.code).toBe('YA_TIENE_SALIDA');
+    expect((await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 20, kind: 'SALIDA' })).body.code).toBe('INTERVALO_MINIMO'); // doble toque
     const m = await prisma.attendanceMark.findFirstOrThrow({ where: { userId: ID[EMP2], kind: 'ENTRADA' } });
     expect(m).toMatchObject({ channel: 'QR', geo: 'DENTRO', authMethod: 'dev-simulado', deviceId, siteId });
     expect(m.distanceM).toBe(0);
@@ -374,9 +398,8 @@ describe('Seguimiento, exportación y contingencia', () => {
     expect((await post(GDP, '/marcaje/admin/manual', { ...base, date: '2999-01-01' })).status).toBe(400);
     expect((await post(GDP, '/marcaje/admin/manual', { ...base, date: '2020-01-01' })).status).toBe(400);
     expect((await post(GDP, '/marcaje/admin/manual', { ...base, time: '25:99' })).status).toBe(400);
-    expect((await post(GDP, '/marcaje/admin/manual', { ...base, kind: 'SALIDA' })).body.code).toBe('SALIDA_SIN_ENTRADA');
     expect((await post(GDP, '/marcaje/admin/manual', base)).status).toBe(200);
-    expect((await post(GDP, '/marcaje/admin/manual', base)).body.code).toBe('YA_TIENE_ENTRADA');
+    expect((await post(GDP, '/marcaje/admin/manual', base)).body.code).toBe('INTERVALO_MINIMO');
     expect((await post(GDP, '/marcaje/admin/manual', { ...base, kind: 'SALIDA', time: '17:45' })).status).toBe(200);
     const m = await prisma.attendanceMark.findFirstOrThrow({ where: { userId: ID[EMP4], kind: 'ENTRADA' } });
     expect(m).toMatchObject({ channel: 'MANUAL', status: 'CONTINGENCIA', authMethod: `gdp:${ID[GDP]}`, note: base.reason });
@@ -423,7 +446,7 @@ describe('Celular de confianza', () => {
     expect(borrowed.body.observation).toMatch(/celular registrado por otra persona/);
     expect(borrowed.body.phoneRegistered).toBe(false);
     expect(await prisma.attendancePhone.count({ where: { userId: ID[EMP2] } })).toBe(0); // no se apropia del celular ajeno
-    const none = await post(EMP3, '/marcaje/mark/qr', { token: await qrToken(), ...CENTER, accuracy: 10 });
+    const none = await post(EMP3, '/marcaje/mark/qr', { kind: 'ENTRADA', token: await qrToken(), ...CENTER, accuracy: 10 });
     expect(none.body.observation).toMatch(/celular sin identificar/);
   });
   it('Gestión de Personas ve con quién se comparte el celular y la alerta si marcan por dos personas seguidas; la persona observada no ve el nombre del otro', async () => {

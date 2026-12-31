@@ -79,18 +79,13 @@ export function MarcajePage() {
         <Card title={`Hoy, ${t ? fmtDay(t.day) : ''}`}>
           {t && (
             <>
-              <dl className="grid grid-cols-2 gap-3">
-                {(['ENTRADA', 'SALIDA'] as const).map((k) => {
-                  const m = t.marks.find((x) => x.kind === k);
-                  return <div key={k}><dt className="font-semibold">{KIND_LABEL[k]}</dt><dd className="text-2xl">{m ? m.time : '—'}</dd>{m && <dd className="text-sm text-[var(--color-muted)]">{CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block">{geoDetail(m)}</span></dd>}</div>;
-                })}
-              </dl>
-              <p className="mt-3">
-                {t.next
-                  ? <>Para registrar su <strong>{KIND_LABEL[t.next].toLowerCase()}</strong>, escanee el QR de la tableta con el botón de abajo (o con la cámara del celular), o use la tableta con su RUN y su PIN.</>
-                  : 'Hoy ya registró su entrada y su salida.'}
-              </p>
-              {t.next && <div className="mt-3"><Button type="button" onClick={() => setScanning(true)}>Escanear el QR de la tableta</Button></div>}
+              {t.marks.length === 0 ? <p>Todavía no tiene marcas hoy.</p> : (
+                <ul className="space-y-2">
+                  {t.marks.map((m, i) => <li key={i}><span className="font-semibold">{KIND_LABEL[m.kind]}</span> <span className="text-2xl">{m.time}</span><span className="block text-sm text-[var(--color-muted)]">{CHANNEL_LABEL[m.channel] ?? m.channel}<span className="block">{geoDetail(m)}</span></span></li>)}
+                </ul>
+              )}
+              <p className="mt-3">Usted elige si registra una <strong>entrada</strong> o una <strong>salida</strong>, y puede marcar más de una vez al día. Escanee el QR de la tableta con el botón de abajo (o con la cámara del celular), o use la tableta con su ClaveÚnica o su RUN y su PIN.</p>
+              <div className="mt-3"><Button type="button" onClick={() => setScanning(true)}>Escanear el QR de la tableta</Button></div>
               <p className="mt-2 text-sm text-[var(--color-muted)]">Desde el celular solo se puede marcar dentro de las dependencias del Servicio. La ubicación se consulta únicamente en el momento de marcar y no se hace seguimiento.</p>
             </>
           )}

@@ -29,7 +29,7 @@ describe('Marcar asistencia (celular y computador)', () => {
     });
     renderApp(<MarcajePage />);
     expect(await screen.findByText('08:30')).toBeInTheDocument();
-    expect(screen.getByText(/Para registrar su/)).toHaveTextContent('salida');
+    expect(screen.getByText(/Usted elige si registra una/)).toHaveTextContent('puede marcar más de una vez al día');
     expect(screen.getByText(/Todavía no tiene PIN/)).toBeInTheDocument();
     const save = screen.getByRole('button', { name: 'Guardar PIN' });
     fireEvent.change(screen.getByLabelText('Nuevo PIN de 6 dígitos'), { target: { value: '48392' } });
@@ -66,7 +66,7 @@ describe('Marcar con ClaveÚnica en la tableta', () => {
     vi.stubGlobal('location', { ...window.location, assign });
     const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/tablet': () => ({ body: { name: 'Funcionaria Uno', kind: 'ENTRADA', at: '', time: '08:31', message: 'Entrada registrada a las 08:31.' } }), 'POST /auth/logout': () => ({ body: { redirect: '/login' } }) });
     renderApp(<KioskClaveUnicaPage />, { path: '/tableta/marcar', route: '/tableta/marcar' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar entrada' }));
     expect(await screen.findByText(/Entrada registrada a las 08:31/)).toBeInTheDocument();
     const post = calls.find((c) => c.method === 'POST' && c.url.includes('mark/tablet'))!;
     expect(header(post, 'x-device-token')).toBe(TOKEN);
@@ -93,7 +93,7 @@ describe('Marca por QR', () => {
     geo((ok) => ok({ coords: { latitude: -33.0404, longitude: -71.6257, accuracy: 18 } } as GeolocationPosition));
     const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ body: { kind: 'ENTRADA', at: '', time: '08:31', message: 'Entrada registrada a las 08:31.' } }) });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar entrada' }));
     expect(await screen.findByText(/Entrada registrada a las 08:31/)).toBeInTheDocument();
     const sent = body(calls.find((c) => c.method === 'POST')!);
     expect(sent).toMatchObject({ token: 'v1.abc.def', kind: 'ENTRADA', lat: -33.0404, lng: -71.6257, accuracy: 18 });
@@ -122,7 +122,7 @@ describe('Marca por QR', () => {
       'POST /auth/logout': () => ({ body: { redirect: '/login' } }),
     });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar entrada' }));
     expect(await screen.findByText(/Para marcar use su ClaveÚnica/)).toBeInTheDocument();
     expect(screen.queryByText(/No tiene permisos/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión e ingresar con ClaveÚnica' }));
@@ -134,15 +134,15 @@ describe('Marca por QR', () => {
     geo((ok) => ok({ coords: { latitude: -33.02, longitude: -71.55, accuracy: 20 } } as GeolocationPosition));
     mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ status: 422, body: { code: 'FUERA_DEL_AREA', message: 'Está fuera del área del Servicio: no se puede registrar la marca desde el celular.', distanceM: 8123 } }) });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar entrada' }));
     expect(await screen.findByText(/Está fuera del área del Servicio.*8\.123 metros/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Registrar mi entrada' })).toBeInTheDocument(); // puede reintentar
+    expect(screen.getByRole('button', { name: 'Marcar entrada' })).toBeInTheDocument(); // puede reintentar
   });
   it('si no da permiso de ubicación, explica qué hacer y no llama al servidor', async () => {
     geo((_ok, err) => err({ code: 1, message: 'denied' } as GeolocationPositionError));
     const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today() });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar entrada' }));
     expect(await screen.findByText(/no dio permiso/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
@@ -157,16 +157,30 @@ describe('Marca por QR', () => {
       perm('granted');
       const b = open();
       expect(await screen.findByText('Permiso de ubicación activo')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Registrar mi entrada' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Marcar entrada' })).toBeEnabled();
       b.unmount();
       perm('denied');
       open();
       expect(await screen.findByText('La ubicación está bloqueada para este sitio')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Registrar mi entrada' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Marcar entrada' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Ya lo activé, comprobar de nuevo' })).toBeInTheDocument();
     } finally { delete (navigator as { permissions?: unknown }).permissions; }
   });
-  it('sin código QR avisa que hay que escanear el de la tableta; con la jornada completa no ofrece marcar', async () => {
+  it('ofrece los dos botones: entrada en verde y salida en rojo, y marca lo que la persona elige', async () => {
+    const calls = mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today({ marks: [{ kind: 'ENTRADA', at: '', time: '08:30', channel: 'QR', status: 'VALIDA' }], next: 'SALIDA' }), 'POST /api/v1/marcaje/mark/qr': () => ({ body: { kind: 'ENTRADA', at: '', time: '08:40', message: 'Entrada registrada a las 08:40.', repeatNotice: 'Ya tenía una entrada registrada hoy a las 08:30 y esta se registró igualmente.' } }) });
+    geo((ok) => ok({ coords: { latitude: -33.0404, longitude: -71.6257, accuracy: 18 } } as GeolocationPosition));
+    open('/marcar?t=v1.abc.def');
+    const entrada = await screen.findByRole('button', { name: 'Marcar entrada' });
+    expect(screen.getByRole('button', { name: 'Marcar salida' })).toBeInTheDocument();
+    expect(entrada.className).toMatch(/15803d/);
+    expect(screen.getByRole('button', { name: 'Marcar salida' }).className).toMatch(/b91c1c/);
+    fireEvent.click(entrada); // aunque lo sugerido sea la salida, manda la persona
+    expect(await screen.findByText(/Entrada registrada a las 08:40/)).toBeInTheDocument();
+    expect(screen.getByText(/Ya tenía una entrada registrada hoy a las 08:30/)).toBeInTheDocument();
+    expect(screen.getByText(/rectifíquelo en la justificación/)).toBeInTheDocument();
+    expect(body(calls.find((c) => c.url.endsWith('/mark/qr'))!)).toMatchObject({ kind: 'ENTRADA' });
+  });
+  it('sin código QR avisa que hay que escanear el de la tableta; no depende de lo que ya marcó', async () => {
     mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today({ next: null }) });
     open('/marcar');
     expect(await screen.findByText(/Escanee el código QR que muestra la tableta/)).toBeInTheDocument();
@@ -410,7 +424,7 @@ describe('Celular de confianza y escáner', () => {
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok: PositionCallback) => ok({ coords: { latitude: -33.0404, longitude: -71.6257, accuracy: 10 } } as GeolocationPosition) } });
     mockApi({ '/api/v1/me': ME, '/api/v1/marcaje/me/today': today(), 'POST /api/v1/marcaje/mark/qr': () => ({ body: { kind: 'ENTRADA', at: '', time: '08:31', message: 'Entrada registrada a las 08:31.', phoneRegistered: false, observation: 'Su marca quedó observada: celular distinto al registrado. Gestión de Personas la revisará.' } }) });
     renderApp(<MarcarQrPage />, { path: '/marcar', route: '/marcar?t=v1.abc.def' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Registrar mi entrada' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar entrada' }));
     expect(await screen.findByText('Marca observada')).toBeInTheDocument();
     expect(screen.getByText(/celular distinto al registrado/)).toBeInTheDocument();
   });

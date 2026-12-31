@@ -4,7 +4,8 @@ import { Alert, Button } from '../../components/ui';
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { useMe } from '../auth/auth';
 import { KIOSK_CU_FLAG, KIOSK_KEY } from './kioskCu';
-import { KIND_LABEL, MarkResult, Today } from './types';
+import { MarkButtons } from './MarkButtons';
+import { Kind, MarkResult, Today } from './types';
 const IDLE_SECONDS = 45;
 const DONE_SECONDS = 5;
 /**
@@ -23,7 +24,7 @@ export function KioskClaveUnicaPage() {
   const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState(IDLE_SECONDS);
   const mark = useMutation({
-    mutationFn: () => api<MarkResult>('/marcaje/mark/tablet', { method: 'POST', headers: { 'x-device-token': token }, json: {} }),
+    mutationFn: (kind: Kind) => api<MarkResult>('/marcaje/mark/tablet', { method: 'POST', headers: { 'x-device-token': token }, json: { kind } }),
     onSuccess: (r) => { setError(null); setDone(r); },
     onError: (e) => setError(e instanceof ApiError ? errorMessage(e) : 'No se pudo registrar la marca.'),
   });
@@ -34,7 +35,6 @@ export function KioskClaveUnicaPage() {
   }, []);
   useEffect(() => { if (done) setLeft(DONE_SECONDS); }, [done]);
   useEffect(() => { if (left <= 0) leave(); });
-  const next = today.data?.next;
   return (
     <main className="mx-auto mt-10 max-w-lg rounded border border-[var(--color-border)] bg-white p-6 text-center">
       {!token && <Alert tone="danger">Esta pantalla solo funciona en la tableta inscrita de la oficina.</Alert>}
@@ -43,17 +43,18 @@ export function KioskClaveUnicaPage() {
       {done ? (
         <div role="status">
           <p className="text-xl font-semibold">{done.message}</p>
+          {done.repeatNotice && <p className="mt-2 rounded bg-[var(--color-warning-bg)] p-2 text-sm font-semibold text-[var(--color-warning)]">Aviso: {done.repeatNotice} Se le avisó por correo; si fue un error, rectifíquelo en la justificación de asistencia.</p>}
           <p className="mt-2 text-sm">Cerrando su sesión en {Math.max(left, 0)} s…</p>
         </div>
       ) : (
         <>
           {today.isError && <Alert tone="danger">{errorMessage(today.error)}</Alert>}
-          {today.data && !next && <Alert tone="info">Hoy ya registró su entrada y su salida.</Alert>}
           {error && <Alert tone="danger">{error}</Alert>}
-          {next && token && (
-            <Button type="button" className="w-full py-4 text-lg" disabled={mark.isPending} onClick={() => { setError(null); mark.mutate(); }}>
-              {mark.isPending ? 'Registrando…' : `Registrar mi ${KIND_LABEL[next].toLowerCase()}`}
-            </Button>
+          {token && (
+            <>
+              <p className="mb-3 text-lg font-semibold">¿Qué va a registrar?</p>
+              <MarkButtons className="py-1" disabled={mark.isPending} pending={mark.isPending ? mark.variables : null} onMark={(k) => { setError(null); mark.mutate(k); }} />
+            </>
           )}
           <p className="mt-3 text-sm text-[var(--color-muted)]">Por seguridad, la sesión se cierra sola en {Math.max(left, 0)} s.</p>
         </>
