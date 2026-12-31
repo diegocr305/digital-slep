@@ -79,9 +79,9 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
   const txt = 'text-center font-semibold text-[clamp(0.9rem,2.4dvh,1.35rem)] leading-snug';
   return (
     <main className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--color-bg,#f4f5f8)] [&_.mb-4]:mb-[1.2dvh]">
-      <header className="flex shrink-0 items-center justify-between border-b-4 border-[#e4332c] bg-[#1b2559] px-[2dvh] py-[1dvh]">
+      <header className="flex shrink-0 items-center justify-between border-b-4 border-[#e4332c] bg-[#1b2559] px-[max(1.25rem,3dvh)] py-[1.4dvh]">
         <img src="/logos/slep-valparaiso-blanco.png" alt="Servicio Local de Educación Pública Valparaíso | Juan Fernández" className="h-[6dvh] max-h-14 w-auto" />
-        <p className="text-right text-[clamp(0.65rem,1.7dvh,0.85rem)] font-semibold leading-tight text-white/90">Gestión de Personas<br />Control de asistencia</p>
+        <p className="text-right text-[clamp(0.7rem,1.8dvh,0.9rem)] font-medium tracking-wide text-white/85">Control de asistencia</p>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-[1.5dvh] p-[1.5dvh] [@media(orientation:landscape)]:flex-row">
       <section aria-label="Reloj y código QR" className="flex min-h-0 min-w-0 flex-[5] flex-col items-center rounded-lg border border-[var(--color-border)] bg-white p-[1.5dvh] text-center shadow-sm [@media(orientation:landscape)]:flex-1">
@@ -129,6 +129,9 @@ function Terminal({ token, onReset }: { token: string; onReset: () => void }) {
         </div>
       </section>
       </div>
+      <footer className="shrink-0 px-[max(1.25rem,3dvh)] pb-[1.2dvh] text-center text-[clamp(0.6rem,1.5dvh,0.75rem)] leading-snug text-[var(--color-muted)]">
+        Error técnico: <span className="font-medium">tecnologia@slepvalparaiso.cl</span> · Consultas sobre sus datos y su asistencia: <span className="font-medium">relojcontrol@slepvalparaiso.cl</span>
+      </footer>
     </main>
   );
 }
