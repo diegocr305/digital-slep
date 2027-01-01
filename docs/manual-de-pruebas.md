@@ -40,8 +40,23 @@ Para quienes prueban la plataforma en el ambiente de pruebas (QA). Cada guion di
 7. Como revisor: pestaña «Revisión de Planificación». Observe un indicador, «Devolver para corregir» y verifique que el directivo vea la observación y pueda corregir y reenviar. Después «Finalizar la revisión».
 8. **«Propuesta de calificación» y «Vista preliminar de la calificación» (versión de prueba, solo en QA).** Las ve activas quien administra o revisa Planificación. Calculan **sin guardar nada** lo que el directivo informó, con una regla **provisoria** (proporcional a la meta, tope 100 %, ponderada). Revise que: (a) el cumplimiento y el resultado final calzan con lo cargado; (b) un indicador sin antecedentes deja el resultado **parcial** y lo nombra; (c) en el hito de seis meses avisa que el cálculo es solo referencial (la calificación se prepara en el hito anual); (d) cada pestaña termina con el recuadro «Qué falta de Planificación para ajustar esta etapa». No incluyen evaluación de la jefatura, aceptación de supuestos ni firma. En producción siguen desactivadas.
 
+**CDC (Planificación → CDC; ver `docs/cdc-antecedentes.md`)**
+1. Como Planificación, en «Convenio y parámetros» fije el día límite mensual (por ejemplo 15) y la fecha de cierre. Confirme que se guardan y que el listado muestra el mes vencido como «atrasado» pasado el plazo.
+2. Como responsable de reporte: el mes en curso **no** se puede guardar ni enviar; el mes anterior sí (se habilita el día 1 del mes siguiente). Guarde un borrador con numerador y denominador y compruebe que el resultado se calcula solo; luego envíelo a revisión.
+3. Cargue medios de verificación: uno o varios archivos por medio, reemplace uno y verifique que la versión anterior sigue en el historial. Pruebe un PDF grande (por ejemplo 50 MB): debe aceptarse (tope 80 MB); un video debe rechazarse.
+4. Envíe el mes con un medio exigible sin cargar: debe avisar qué falta, pero **no** bloquear el envío.
+5. Como Planificación, devuelva un medio con observación y plazo de subsanación. El equipo debe ver la observación, corregir con una versión nueva y reenviar. Valide el mes.
+6. **Reabrir un mes validado:** pida el motivo (mínimo 5 caracteres) y un plazo; el mes vuelve al equipo como devuelto y se le avisa por correo. El equipo no puede modificar un mes validado.
+7. **Bloqueo temporal:** bloquee un indicador (o un equipo). El equipo no debe poder guardar, enviar ni cargar archivos; Planificación sí revisa. Al habilitar, llega el aviso. Queda en el historial.
+8. **Resultados:** solo cuentan los meses validados; compruebe el acumulado anual, el % de la meta (tope 100 %), el cumplimiento ponderado y el global del equipo, y que dice que es referencial (evaluación final: Auditoría). Un indicador sin resultado validado deja el global como parcial.
+9. Descargue el **reporte consolidado para la DEP** (Excel) y compruebe que los numeradores y denominadores calzan con lo validado, con una hoja por equipo.
+10. **Carga de reportes desde Excel:** descargue la plantilla, cargue con errores para ver la vista previa y luego correcta, eligiendo «borrador». Verifique que elegir «validados» pide confirmación.
+11. **Resolución y modificaciones:** adjunte el PDF de la resolución del año y una modificación (número, fecha, qué cambia).
+12. **Año nuevo:** cargue el catálogo con otro código (por ejemplo `CDC-2028`) y verifique que el año anterior queda intacto y el selector los separa.
+13. **Recordatorio mensual:** en QA, ejecute el script con `--prueba`; debe listar a quién enviaría sin enviar nada.
+
 **Otros instrumentos**
-- **FH, PAL, PEL y CDC:** abra el instrumento, elija el corte, registre un monitoreo con respaldo y revíselo con otra persona (validar u observar).
+- **FH, PAL y PEL:** abra el instrumento, elija el corte, registre un monitoreo con respaldo y revíselo con otra persona (validar u observar).
 - **ADP EE:** cargue un convenio de prueba, corrija una meta con respaldo y descargue la ficha.
 - **Accesos:** asigne a una persona «reporta» o «revisa» sobre un indicador y confirme que solo ve lo suyo.
 - **Cargar convenios y catálogos:** use «Vista previa» antes de importar y revise los avisos.

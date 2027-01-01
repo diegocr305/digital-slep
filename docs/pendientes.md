@@ -24,7 +24,7 @@ Estado al 9 de diciembre de 2026. Cada punto indica quién lo resuelve: **SLEP**
 - **ADP II, respuestas de Planificación (14-12-2026):** respondió medios, versión del convenio (rige el firmado, REX 04510/2026; la corrección queda identificada), responsables (solo el directivo titular reporta; Planificación revisa; la jefatura evaluadora evalúa) y que no hay indicadores cualitativos. Entregó la matriz de monitoreo (un convenio, 5 indicadores, 21 medios). **Hecho:** carga de la matriz desde la plataforma (subir el Excel, revisar y aplicar), aviso de la corrección en la ficha, carga restringida al titular y núcleo de cálculo parametrizable. **Por ejecutar:** subir el Excel en QA (Planificación > ADP II > Documentos y medios; `docs/adp-ii-matriz.md`, sección 3) y asignar «Reporta» al directivo titular. **Pendiente con Planificación para la etapa D:** confirmar la regla de cumplimiento (hoy provisoria: proporcional con tope de 100 %, ponderada), quién es la jefatura evaluadora, cómo evalúa las condiciones adicionales de las notas técnicas, fechas oficiales de los hitos y las matrices de los demás convenios.
 - **Matriz de PMG** (Programa de Mejoramiento de la Gestión, anual). Hoy el instrumento aparece como «En construcción». Hace falta el Excel con: objetivos o etapas, indicadores, fórmulas, metas, ponderaciones, cortes, medios de verificación, quién reporta y quién revisa.
 - **Matriz de CGE** (Convenio de Gestión Educacional, convenios directivos). Misma estructura. Aclarar si reemplaza o convive con ADP EE y a qué establecimientos aplica.
-- **Matriz de CDC 2027** en Excel. Hoy solo existe en el código del prototipo anterior (9 indicadores, meta 98 %).
+- **CDC: Planificación respondió (correo de Claudia Oyarzún, diciembre de 2026) y está construido** (reporte a mes vencido, parámetros, bloqueo, reapertura con motivo, resultados validados, reporte consolidado para la DEP, resolución, recordatorio mensual, archivos de 80 MB). Detalle y nueve definiciones que siguen abiertas en `docs/cdc-antecedentes.md` («Qué falta definir con Planificación»). **Por ejecutar:** desplegar a QA y probar con el manual (sección 3 de `docs/manual-de-pruebas.md`), programar el cron de `cdc-recordatorio.js` y pedir la **matriz de CDC 2027** en Excel (hoy solo existe en el código del prototipo anterior: 9 indicadores, meta 98 %). **Sin construir:** visación previa de las jefaturas, a la espera de Claudia.
 - **Asignar quién reporta y quién revisa cada indicador** (Planificación > Accesos por instrumento). Sin esto solo la administración ve y registra.
 - **Aclaraciones del catálogo:** PAL2027-04 (universo de establecimientos) y PAL2027-05 (meta «Diagnóstico inicial» frente a 100 %). Formalizar la corrección del convenio ADP II remitida el 01-12-2026.
 - **ADP EE:** 22 indicadores sin metas y 6 convenios con ponderaciones que no suman 100 %. Se corrigen en la ficha del convenio con respaldo.
@@ -81,9 +81,30 @@ Diseño, lista de verificación y estado en `docs/marcaje-asistencia.md`. La ver
 - **TI:** coordenadas de Blanco 937, medición del GPS y de la cobertura de Wi-Fi, modelo y ubicación de las dos tabletas.
 - **Contraloría:** confirmar si el Servicio informó por SIAD sus sistemas de control de asistencia y su cronograma.
 
+### 2.6.1 Marcaje: escala a P02 (66 establecimientos)
+- **Correo de los comprobantes.** Construido: cada sede envía desde su casilla de Google con clave de aplicación (`docs/marcaje-asistencia.md`, «Casilla de envío por sede»). **Por ejecutar:** crear los buzones (uno por establecimiento), activar la verificación en dos pasos, confirmar que el administrador de Google permite claves de aplicación y cargar correo y clave en cada sede. Alternativa si no se puede: Amazon SES (subdominio `avisos.slepvalparaiso.cl`, DKIM, un solo SPF con Google y Amazon, salir del modo de pruebas, credenciales SMTP; ~0,10 USD por 1.000 correos).
+- **Carga de sedes y tabletas** de los 66 establecimientos (coordenadas y radio de cada uno).
+- **Dimensionamiento ofrecido** (3.700 marcas en 30 minutos, 12.000 al día, balanceo de carga y procesamiento asíncrono): hoy cada ambiente corre en una sola instancia. Falta una prueba de carga que lo respalde y decidir si se justifica un servidor mayor.
+- **Respaldos de la base de datos:** confirmar que hay un respaldo diario fuera del servidor.
+- **Usuarios, roles y contratos:** ver 2.8.
+
 ### 2.7 Subrogancias
 
 Sin decisiones pendientes. El viernes cierra a las 18:00 y el respaldo es opcional.
+
+### 2.8 Usuarios, roles y contratos (personal de los 66 establecimientos)
+La consulta al mercado ofreció un perfil único por RUT vinculado a uno o varios contratos y establecimientos (P02: 3.712 personas, 5.934 contratos vigentes, 1.387 con dos o más contratos), con reglas configurables para asociar cada marca al vínculo correspondiente y el control de asistencia desacoplado del cálculo de remuneraciones.
+
+**Hoy el modelo no lo cubre:** `User.run` es único (bien), pero la ficha laboral son columnas sueltas en `User` (un solo contrato), `SchoolStaff` fuerza a una persona a un solo establecimiento, `UserRole` no tiene alcance por establecimiento ni contrato, y la marca no registra a qué vínculo corresponde.
+
+**Propuesta de construcción:** (1) tabla de contratos (persona, establecimiento o unidad, tipo, jornada, fechas, cargo, identificador externo), migrando la ficha actual como primer contrato; (2) roles con alcance por establecimiento o unidad; (3) la marca busca los contratos de la persona en la sede: uno, lo asocia; varios, aplica la regla configurada o pide elegir.
+
+**Por pedir (bloquean el diseño):**
+1. **Origen de la nómina con contratos** (RRHH, Excel u otro sistema) y el **identificador del contrato**.
+2. **Regla cuando hay dos o más contratos en el mismo establecimiento:** ¿la decide el sistema (por jornada, por horario) o la persona?
+3. **Roles del personal de los establecimientos** además de director/a y encargado/a de informática, y quién los asigna.
+4. **Documento de la consulta al mercado**, para que el modelo cumpla lo que se ofreció.
+5. **Prioridad:** modelo de contratos primero, o primero cargar la nómina de los establecimientos (pendiente desde antes).
 
 ## 3. Por desarrollar
 
