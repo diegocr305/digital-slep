@@ -388,6 +388,15 @@ describe('bloqueo temporal de la edicion', () => {
     expect(await svc.resolutions(adm, planId)).toHaveLength(1);
     expect((await svc.cover(adm, planId, MAR)).items.every((i) => i.locked)).toBe(true);
   });
+  it('Planificacion quita una resolucion adjuntada por error y quien reporta no puede', async () => {
+    const adm = await authOf(CLAUDIA); const rep = await authOf(REPORTA);
+    const before = await svc.resolutions(adm, planId);
+    const extra = await svc.addResolution(adm, planId, { kind: 'RESOLUCION', number: 'duplicada' }, pdf('otra.pdf'));
+    await expect(svc.removeResolution(rep, planId, String(extra.id))).rejects.toThrow();
+    await svc.removeResolution(adm, planId, String(extra.id));
+    expect(await svc.resolutions(adm, planId)).toHaveLength(before.length);
+    await expect(svc.removeResolution(adm, planId, String(extra.id))).rejects.toThrow();
+  });
 });
 
 describe('resultados, cumplimiento y reporte para la DEP', () => {

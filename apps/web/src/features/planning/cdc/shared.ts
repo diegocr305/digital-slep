@@ -51,7 +51,7 @@ export const EVENT_LABEL: Record<string, string> = {
   REPORTE_ENVIADO: 'Reporte enviado a revisión', REPORTE_DEVUELTO: 'Reporte devuelto con observaciones', REPORTE_VALIDADO: 'Reporte validado', REPORTE_REABIERTO: 'Reporte reabierto',
   MEDIO_CARGADO: 'Archivo cargado', MEDIO_REEMPLAZADO: 'Archivo reemplazado (versión nueva)', MEDIO_DEVUELTO: 'Medio devuelto con observaciones', MEDIO_VALIDADO: 'Medio validado', MEDIO_REABIERTO: 'Medio reabierto',
   MONITOREO_GUARDADO: 'Monitoreo de Planificación guardado', CARGA_EXCEL: 'Reportes cargados desde Excel', REPORTE_VALIDADO_POR_CARGA: 'Mes cargado ya validado (Excel)',
-  PARAMETROS: 'Parámetros del convenio modificados', EDICION_BLOQUEADA: 'Edición bloqueada por Planificación', EDICION_HABILITADA: 'Edición habilitada nuevamente', RESOLUCION_ADJUNTA: 'Resolución adjuntada',
+  PARAMETROS: 'Parámetros del convenio modificados', EDICION_BLOQUEADA: 'Edición bloqueada por Planificación', EDICION_HABILITADA: 'Edición habilitada nuevamente', RESOLUCION_RETIRADA: 'Resolución retirada', RESOLUCION_ADJUNTA: 'Resolución adjuntada',
   RECORDATORIO_MENSUAL: 'Recordatorio mensual enviado', REPORTE_DEP: 'Reporte consolidado para la DEP descargado',
 };
 export const fmtSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);

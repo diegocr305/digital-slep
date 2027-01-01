@@ -144,7 +144,24 @@ async function downloadFrom(url: string, filename: string) {
   a.remove();
   URL.revokeObjectURL(blobUrl);
 }
-/** Descarga un archivo que el servidor arma a partir de un envío JSON (POST), por ejemplo un Excel con los casos elegidos. */
+/** Abre un archivo en otra pestaña para verlo sin descargarlo (PDF e imágenes); cualquier otro formato se descarga. */
+export async function openFile(url: string, filename = 'archivo') {
+  const win = window.open('', '_blank');
+  try {
+    const res = await fetch(url, { headers: headersFor({}), credentials: 'same-origin' });
+    if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+    const blob = await res.blob();
+    const viewable = blob.type === 'application/pdf' || /^image\/(png|jpe?g)$/.test(blob.type);
+    const blobUrl = URL.createObjectURL(blob);
+    if (!viewable) {
+      win?.close();
+      const a = document.createElement('a');
+      a.href = blobUrl; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    } else if (win) win.location.href = blobUrl;
+    else window.open(blobUrl, '_blank');
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
+  } catch (e) { win?.close(); throw e; }
+}/** Descarga un archivo que el servidor arma a partir de un envío JSON (POST), por ejemplo un Excel con los casos elegidos. */
 export async function downloadPost(url: string, json: unknown, filename: string) {
   const res = await fetch(url, { method: 'POST', headers: headersFor({ json }), body: JSON.stringify(json), credentials: 'same-origin' });
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));

@@ -298,22 +298,46 @@ describe('CDC: calendario a mes vencido, parámetros, bloqueo, resolución y res
     expect(screen.getByText(/Los parámetros los fija Planificación/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Guardar parámetros' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Bloquear edición' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Adjuntar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Adjuntar resolución' })).not.toBeInTheDocument();
   });
   it('Planificación adjunta la resolución de un año', async () => {
     const calls = mockApi({ ...planner, '/api/v1/planning/cdc/plans/p1/resolutions': [], 'POST /api/v1/planning/cdc/plans/p1/resolutions': { id: 'r2' } });
     renderApp(<CdcPage />, { route: '/?plan=p1&tab=convenio' });
     const form = await screen.findByRole('form', { name: 'Adjuntar resolución' });
-    expect(within(form).getByRole('button', { name: 'Adjuntar' })).toBeDisabled();
+    expect(within(form).getByRole('button', { name: 'Adjuntar resolución' })).toBeDisabled();
     fireEvent.change(within(form).getByLabelText('Archivo de la resolución (PDF)'), { target: { files: [new File(['%PDF'], 'rex.pdf', { type: 'application/pdf' })] } });
     fireEvent.change(within(form).getByLabelText('Número (opcional)'), { target: { value: '05844/2026' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Adjuntar' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Adjuntar resolución' }));
     expect(await screen.findByText('Resolución adjuntada.')).toBeInTheDocument();
     const sent = calls.find((c) => c.method === 'POST')!.init!.body as FormData;
     expect(sent.get('number')).toBe('05844/2026');
     expect(sent.get('kind')).toBe('RESOLUCION');
   });
-  it('los resultados muestran el cumplimiento por indicador y el global del equipo, y Planificación descarga el reporte de la DEP', async () => {
+  it('«Ver resolución (REX)» lista los archivos adjuntos con Abrir y Descargar y no avisa que falta', async () => {
+    mockApi({
+      ...planner,
+      '/api/v1/planning/cdc/plans/p1/resolutions': [{ id: 'r1', name: 'rex 05844.pdf', kind: 'RESOLUCION', number: '05844/2026', date: '2026-12-23', note: null, by: 'Diego', at: '2027-01-01T10:00:00Z' }],
+    });
+    renderApp(<CdcPage />, { route: '/?plan=p1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver resolución (REX)' }));
+    expect(await screen.findByText('rex 05844.pdf')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Abrir rex 05844.pdf' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Descargar rex 05844.pdf' })).toBeInTheDocument();
+    expect(screen.queryByText(/Aún no hay una resolución adjunta/)).not.toBeInTheDocument();
+  });
+  it('Planificación quita una resolución adjuntada por error, con confirmación', async () => {
+    const calls = mockApi({
+      ...planner,
+      '/api/v1/planning/cdc/plans/p1/resolutions': [{ id: 'r1', name: 'rex 05844.pdf', kind: 'RESOLUCION', number: '05844/2026', date: null, note: null, by: 'Diego', at: '2027-01-01T10:00:00Z' }],
+      'DELETE /api/v1/planning/cdc/plans/p1/resolutions/r1': { ok: true },
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp(<CdcPage />, { route: '/?plan=p1&tab=convenio' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Quitar rex 05844.pdf' }));
+    expect(confirm).toHaveBeenCalled();
+    expect(await screen.findByText(/Resolución quitada/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(true);
+  });  it('los resultados muestran el cumplimiento por indicador y el global del equipo, y Planificación descarga el reporte de la DEP', async () => {
     const results = {
       plan: { id: 'p1', code: 'CDC-2027', title: 'CDC 2027' }, asOf: '2027-05-22', official: false, note: 'Considera solo lo validado por Planificación. La evaluación final del cumplimiento corresponde a Auditoría.',
       indicators: [

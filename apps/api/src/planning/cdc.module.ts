@@ -8,7 +8,7 @@
  * - Quién puede qué: administración de Planificación (todo), «reporta» y «revisa» por indicador (InstrumentGrant). El servidor decide siempre.
  */
 import {
-  BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Res,
+  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Res,
   UnprocessableEntityException, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -783,7 +783,17 @@ export class CdcService {
     const { evidenceId: _e, ...rest } = entry;
     return rest;
   }
-  async resolutionFile(u: AuthUser, planId: string, rid: string) {
+  /** Quita una resolución adjuntada por error. El archivo se conserva en el almacenamiento y el retiro queda en el historial y en la auditoría. */
+  async removeResolution(u: AuthUser, planId: string, rid: string) {
+    const { p } = await this.planAdmin(u, planId);
+    const list = asRecord(asRecord(p.meta).cdc).resolutions;
+    const found = (Array.isArray(list) ? list : []).map(asRecord).find((x) => x.id === rid);
+    if (!found) throw new NotFoundException();
+    await this.saveCdcMeta(p.id, (cdc) => ({ ...cdc, resolutions: (Array.isArray(cdc.resolutions) ? cdc.resolutions : []).filter((x) => asRecord(x).id !== rid) }));
+    await this.event(p.id, u, 'RESOLUCION_RETIRADA', { data: { kind: found.kind ?? null, number: found.number ?? null, name: found.name ?? null } });
+    await this.audit.record({ actorId: u.id, action: 'planning.cdc.resolution.remove', entity: 'MonitoringPlan', entityId: p.id, diff: { kind: found.kind ?? null, number: found.number ?? null } });
+    return { ok: true };
+  }  async resolutionFile(u: AuthUser, planId: string, rid: string) {
     const { p } = await this.load(u, planId);
     const list = asRecord(asRecord(p.meta).cdc).resolutions;
     const r = (Array.isArray(list) ? list : []).map(asRecord).find((x) => x.id === rid);
@@ -1007,6 +1017,7 @@ export class CdcController {
     res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/"/g, '')}"`);
     res.send(data);
   }
+  @Delete('plans/:id/resolutions/:rid') removeResolution(@Param('id', ParseUUIDPipe) id: string, @Param('rid', ParseUUIDPipe) rid: string, @CurrentUser() u: AuthUser) { return this.svc.removeResolution(u, id, rid); }
   @Get('plans/:id/review') reviewList(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Query('estado') estado?: string, @Query('mes') mes?: string, @Query('equipo') equipo?: string) { return this.svc.reviewList(u, id, { estado, mes, equipo }); }
   @Post('plans/:id/review') @HttpCode(200) review(@Param('id', ParseUUIDPipe) id: string, @Body() b: unknown, @CurrentUser() u: AuthUser) { return this.svc.review(u, id, b); }
   @Get('plans/:id/indicators/:ind') ficha(@Param('id', ParseUUIDPipe) id: string, @Param('ind', ParseUUIDPipe) ind: string, @CurrentUser() u: AuthUser) { return this.svc.ficha(u, id, ind); }

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert, Button, Card, FormField, SelectField } from '../../../components/ui';
-import { api, downloadFile, errorMessage, postForm } from '../../../lib/api';
+import { api, downloadFile, errorMessage, openFile, postForm } from '../../../lib/api';
 import { type CdcCover, type CdcResolution, type CdcSettings, fmtDate } from './shared';
 
 type Notice = { tone: 'success' | 'danger'; text: string } | null;
@@ -103,46 +103,75 @@ function Lock({ cover }: { cover: CdcCover }) {
 
 function Resolutions({ cover, admin }: { cover: CdcCover; admin: boolean }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['planning', 'cdc', cover.id, 'resolutions'], queryFn: () => api<CdcResolution[]>(`/planning/cdc/plans/${cover.id}/resolutions`) });
+  const key = ['planning', 'cdc', cover.id, 'resolutions'];
+  const q = useQuery({ queryKey: key, queryFn: () => api<CdcResolution[]>(`/planning/cdc/plans/${cover.id}/resolutions`) });
   const [kind, setKind] = useState('RESOLUCION');
   const [number, setNumber] = useState('');
   const [date, setDate] = useState('');
   const [note, setNote] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [fileKey, setFileKey] = useState(0);
   const [notice, setNotice] = useState<Notice>(null);
   const add = useMutation({
     mutationFn: () => postForm(`/planning/cdc/plans/${cover.id}/resolutions`, { kind, number, date, note }, file ?? undefined),
-    onSuccess: () => { setNumber(''); setDate(''); setNote(''); setFile(null); setNotice({ tone: 'success', text: 'Resolución adjuntada.' }); void qc.invalidateQueries({ queryKey: ['planning', 'cdc', cover.id, 'resolutions'] }); },
+    onSuccess: () => { setNumber(''); setDate(''); setNote(''); setFile(null); setFileKey((k) => k + 1); setNotice({ tone: 'success', text: 'Resolución adjuntada.' }); void qc.invalidateQueries({ queryKey: key }); },
+    onError: (e) => setNotice({ tone: 'danger', text: errorMessage(e) }),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/planning/cdc/plans/${cover.id}/resolutions/${id}`, { method: 'DELETE' }),
+    onSuccess: () => { setNotice({ tone: 'success', text: 'Resolución quitada. Queda registrada en el historial.' }); void qc.invalidateQueries({ queryKey: key }); },
     onError: (e) => setNotice({ tone: 'danger', text: errorMessage(e) }),
   });
   const list = q.data ?? [];
+  const url = (r: CdcResolution) => `/api/v1/planning/cdc/plans/${cover.id}/resolutions/${r.id}`;
+  const fail = (e: unknown) => setNotice({ tone: 'danger', text: errorMessage(e) });
+  const submit = () => {
+    const dup = list.find((r) => r.name === file?.name && (r.number ?? '') === number.trim());
+    if (dup) { setNotice({ tone: 'danger', text: 'Ese archivo ya está adjunto con el mismo número. Quite el anterior si desea reemplazarlo.' }); return; }
+    add.mutate();
+  };
   return (
     <Card title="Resolución del convenio y sus modificaciones">
       {cover.resolution && <p className="mb-2 text-sm">Resolución registrada en el catálogo: <strong>{cover.resolution}</strong></p>}
       {q.isError && <Alert tone="danger">{errorMessage(q.error)}</Alert>}
       {q.data && !list.length && <p className="mb-2 text-sm text-[var(--color-muted)]">Aún no se adjunta el archivo de la resolución de este año.</p>}
-      <ul className="mb-3 divide-y divide-[var(--color-card-border)]">
+      <ul className="mb-4 divide-y divide-[var(--color-card-border)]">
         {list.map((r) => (
-          <li key={r.id} className="py-2 text-sm">
-            <strong>{KIND[r.kind] ?? r.kind}{r.number ? ` N.º ${r.number}` : ''}</strong>{r.date ? ` · ${fmtDate(r.date)}` : ''} · {r.name}{' '}
-            <button type="button" className="text-[var(--color-primary)] underline" onClick={() => downloadFile(`/api/v1/planning/cdc/plans/${cover.id}/resolutions/${r.id}`, r.name)}>Ver archivo</button>
-            {r.note && <p className="text-[var(--color-muted)]">{r.note}</p>}
-            <p className="text-xs text-[var(--color-muted)]">Registrada por {r.by} el {fmtDate(r.at)}</p>
+          <li key={r.id} className="py-3 text-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <strong>{KIND[r.kind] ?? r.kind}{r.number ? ` N.º ${r.number}` : ''}</strong>{r.date ? ` · ${fmtDate(r.date)}` : ''}
+                <p className="text-[var(--color-muted)]">{r.name}</p>
+                {r.note && <p>{r.note}</p>}
+                <p className="text-xs text-[var(--color-muted)]">Registrada por {r.by} el {fmtDate(r.at)}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" icon="visibility" aria-label={`Abrir ${r.name}`} onClick={() => openFile(url(r), r.name).catch(fail)}>Abrir</Button>
+                <Button type="button" variant="tertiary" icon={null} aria-label={`Descargar ${r.name}`} onClick={() => downloadFile(url(r), r.name).catch(fail)}>Descargar</Button>
+                {admin && <Button type="button" variant="danger" icon="delete" aria-label={`Quitar ${r.name}`} disabled={remove.isPending} onClick={() => { if (window.confirm(`¿Quitar «${r.name}»? Se retira de la lista y queda registrado en el historial.`)) remove.mutate(r.id); }}>Quitar</Button>}
+              </div>
+            </div>
           </li>
         ))}
       </ul>
       {admin && (
-        <form className="grid gap-3 md:grid-cols-2" onSubmit={(e) => { e.preventDefault(); add.mutate(); }} aria-label="Adjuntar resolución">
+        <form className="grid gap-3 border-t border-[var(--color-card-border)] pt-4 md:grid-cols-2" onSubmit={(e) => { e.preventDefault(); submit(); }} aria-label="Adjuntar resolución">
+          <h3 className="text-base font-semibold md:col-span-2">Adjuntar una resolución</h3>
           <SelectField label="Tipo" value={kind} onChange={(e) => setKind(e.target.value)}><option value="RESOLUCION">Resolución del año</option><option value="MODIFICACION">Modificación</option></SelectField>
-          <FormField label="Número (opcional)" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} />
+          <FormField label="Número (opcional)" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} hint="Por ejemplo 05844/2026" />
           <FormField label="Fecha (opcional)" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           <FormField label="Qué cambia o a qué corresponde (opcional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           <div className="md:col-span-2">
             <label htmlFor="cdc-res-file" className="mb-1 block text-sm font-semibold">Archivo de la resolución (PDF)</label>
-            <input id="cdc-res-file" type="file" accept=".pdf,.doc,.docx" className="w-full text-sm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <div className="flex flex-wrap items-center gap-3">
+              <input key={fileKey} id="cdc-res-file" type="file" accept=".pdf,.doc,.docx" className="peer sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              <label htmlFor="cdc-res-file" className="btn btn-secondary cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2">Elegir archivo</label>
+              <span className="text-sm">{file ? file.name : 'Ningún archivo elegido'}</span>
+              {file && <button type="button" className="text-sm text-[var(--color-primary)] underline" onClick={() => { setFile(null); setFileKey((k) => k + 1); }}>Quitar selección</button>}
+            </div>
           </div>
           {notice && <div className="md:col-span-2"><Alert tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Alert></div>}
-          <div className="md:col-span-2"><Button type="submit" disabled={add.isPending || !file}>Adjuntar</Button></div>
+          <div className="md:col-span-2"><Button type="submit" icon="upload" disabled={add.isPending || !file}>Adjuntar resolución</Button></div>
         </form>
       )}
       {!admin && notice && <Alert tone={notice.tone}>{notice.text}</Alert>}

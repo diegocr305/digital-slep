@@ -9,6 +9,7 @@ import { CdcFicha } from './CdcFicha';
 import { CdcHistorial } from './CdcHistorial';
 import { CdcIndicators } from './CdcIndicators';
 import { CdcMedios } from './CdcMedios';
+import { CdcRex } from './CdcRex';
 import { CdcReporte } from './CdcReporte';
 import { CdcResultados } from './CdcResultados';
 import { CdcRevision } from './CdcRevision';
@@ -72,13 +73,9 @@ export function CdcPage() {
             </p>
           )}
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button type="button" variant="secondary" aria-expanded={showRex} onClick={() => setShowRex((v) => !v)}>Ver resolución (REX)</Button>
+            <Button type="button" variant="secondary" icon="visibility" aria-expanded={showRex} onClick={() => setShowRex((v) => !v)}>{showRex ? 'Ocultar resolución (REX)' : 'Ver resolución (REX)'}</Button>
           </div>
-          {showRex && (
-            <div className="mt-2" role="region" aria-label="Resolución del convenio">
-              {c?.resolution ? <Alert tone="info" title="Resolución que fija el convenio">{c.resolution}</Alert> : <Alert tone="warning">Aún no se registró el número de la resolución. Planificación adjunta el PDF en la pestaña «Convenio y parámetros» (tarjeta «Resolución del convenio y sus modificaciones»).</Alert>}
-            </div>
-          )}
+          {showRex && c && <CdcRex planId={c.id} text={c.resolution ?? null} admin={!!me.data?.admin} onManage={() => go({ tab: 'convenio', vista: null, ind: null })} />}
         </Card>
       )}
       {cover.isError && <Alert tone="danger">{errorMessage(cover.error)}</Alert>}
