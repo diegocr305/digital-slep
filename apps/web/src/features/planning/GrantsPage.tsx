@@ -45,6 +45,7 @@ function ScopePicker({ instrument, value, onChange }: { instrument: string; valu
   const groups = new Map<string, Option[]>();
   for (const o of opts.data ?? []) groups.set(o.group ?? '', [...(groups.get(o.group ?? '') ?? []), o]);
   const toggle = (id: string, on: boolean) => onChange(on ? [...value.filter((x) => x !== '*'), id] : value.filter((x) => x !== id));
+  const toggleGroup = (ids: string[], on: boolean) => onChange(on ? [...new Set([...value.filter((x) => x !== '*'), ...ids])] : value.filter((x) => !ids.includes(x)));
   return (
     <fieldset className="md:col-span-2 rounded border p-3">
       <legend className="px-1 font-semibold">Alcance</legend>
@@ -53,7 +54,7 @@ function ScopePicker({ instrument, value, onChange }: { instrument: string; valu
         <div className="mt-2 max-h-80 overflow-y-auto">
           {[...groups.entries()].map(([g, list]) => (
             <div key={g || '-'} className="mb-2">
-              {g && <p className="font-semibold">{g}</p>}
+              {g && <label className="flex items-center gap-2 font-semibold"><input type="checkbox" aria-label={`Todo el equipo ${g}`} checked={list.every((o) => value.includes(o.id))} onChange={(e) => toggleGroup(list.map((o) => o.id), e.target.checked)} /> {g} <span className="font-normal text-[var(--color-muted)]">(todo el equipo)</span></label>}
               {list.map((o) => (
                 <label key={o.id} className="flex items-center gap-2"><input type="checkbox" checked={value.includes(o.id)} onChange={(e) => toggle(o.id, e.target.checked)} /> {o.label}</label>
               ))}

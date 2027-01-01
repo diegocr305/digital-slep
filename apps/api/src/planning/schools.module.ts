@@ -259,10 +259,10 @@ export class PlanningController {
     }
     const ind = await this.prisma.monitoringIndicator.findMany({
       where: { plan: { instrument: instrument ?? '' } }, orderBy: [{ plan: { code: 'asc' } }, { position: 'asc' }],
-      select: { code: true, name: true, shortName: true, responsibleUnit: true, plan: { select: { code: true } } },
+      select: { code: true, name: true, shortName: true, group: true, responsibleUnit: true, plan: { select: { code: true } } },
     });
     const seen = new Set<string>();
-    return ind.filter((i) => (seen.has(i.code) ? false : (seen.add(i.code), true))).map((i) => ({ id: i.code, label: `${i.code} · ${i.shortName ?? i.name}`, group: i.responsibleUnit ?? i.plan.code }));
+    return ind.filter((i) => (seen.has(i.code) ? false : (seen.add(i.code), true))).map((i) => ({ id: i.code, label: `${i.code} · ${i.shortName ?? i.name}`, group: (instrument === 'CDC' ? i.group : null) ?? i.responsibleUnit ?? i.plan.code }));
   }
 
   @Get('grants') listGrants(@CurrentUser() u: AuthUser) { return this.grants.list(u); }
