@@ -76,7 +76,7 @@ export function CdcPage() {
           </div>
           {showRex && (
             <div className="mt-2" role="region" aria-label="Resolución del convenio">
-              {c?.resolution ? <Alert tone="info" title="Resolución que fija el convenio">{c.resolution}</Alert> : <Alert tone="warning">Aún no se registró la resolución de este convenio. Planificación la agrega en la hoja «Plan» del libro del catálogo.</Alert>}
+              {c?.resolution ? <Alert tone="info" title="Resolución que fija el convenio">{c.resolution}</Alert> : <Alert tone="warning">Aún no se registró el número de la resolución. Planificación adjunta el PDF en la pestaña «Convenio y parámetros» (tarjeta «Resolución del convenio y sus modificaciones»).</Alert>}
             </div>
           )}
         </Card>
