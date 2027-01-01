@@ -22,6 +22,7 @@ import { OrgModule } from './org/hierarchy';
 import { OrgChartModule } from './org/org-chart.module';
 import { PermitsModule } from './permits/permits.module';
 import { AdpEeModule } from './planning/adp-ee.module';
+import { CalendarModule } from './planning/calendar.module';
 import { CdcModule } from './planning/cdc.module';
 import { MonitoringModule } from './planning/monitoring.module';
 import { PlanningAccessModule } from './planning/planning-access';
@@ -71,7 +72,7 @@ export class CoreController {
 }
 
 @Module({
-  imports: [PrismaModule, AuditModule, MailModule, AuthModule, CatalogModule, OrgModule, OrgChartModule, SubrogationModule, ProceduresModule, SolicitudesModule, AdpIiModule, MarcajeModule, OirsModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, MonitoringModule, CdcModule, CdpModule, TicketsModule, LegalModule, AttendanceModule, NotificationsModule, DashboardModule, VerificationModule],
+  imports: [PrismaModule, AuditModule, MailModule, AuthModule, CatalogModule, OrgModule, OrgChartModule, SubrogationModule, ProceduresModule, SolicitudesModule, AdpIiModule, MarcajeModule, OirsModule, OrgEtlModule, StorageModule, SignatureModule, AssetsModule, InventarioModule, RecoveryModule, MovementsModule, InspectionsModule, UsersModule, PermitsModule, PlanningAccessModule, SchoolsModule, AdpEeModule, MonitoringModule, CdcModule, CalendarModule, CdpModule, TicketsModule, LegalModule, AttendanceModule, NotificationsModule, DashboardModule, VerificationModule],
   controllers: [CoreController],
   providers: [{ provide: APP_GUARD, useExisting: AuthGuard }],
 })

@@ -136,3 +136,8 @@ Análisis y propuesta en `docs/cpat-digitalizacion.md`. La tabla procedimiento p
 Oleadas aprobadas. El catálogo de procedimientos y el motor de solicitudes con aprobación ya están en la plataforma. El catálogo hay que cargarlo en QA con el archivo que genera 	ools/etl/cpat-catalogo.cjs. El primer caso es salidas pedagógicas; el permiso sin goce espera los datos de Gestión de Personas.
 
 Pendiente de confirmar con Gobierno Digital: el significado de la escala «Nivel de digitalización» 0 a 5 (el archivo no la define).
+
+## Calendario de actividades de Planificación (idea de Claudia Oyarzún)
+- **Hecho (etapa 1):** calendario en Planificación → Calendario de actividades (solo administración). Actividades propias con fechas, hora, instrumento, tipo, estado y responsable; vistas Mes y Agenda; filtros; plazos del CDC y de otros instrumentos calculados solos; feriados.
+- **Pendiente, a definir con Claudia (Desarrollo/SLEP):** si el calendario es de todo el equipo o cada persona ve lo suyo (hoy lo ve toda la administración de Planificación); recordatorios por correo antes de un plazo y con cuántos días; vista Año; plazos de los medios de verificación en el calendario; calendario escolar como referencia.
+- **Etapa siguiente:** enlace «Agregar a Google Calendar» por actividad y calendario suscrito (enlace .ics privado por persona, sin datos sensibles). Los recordatorios los envía la plataforma, no Google. Sincronización de ida y vuelta con Google: no se hace por ahora.

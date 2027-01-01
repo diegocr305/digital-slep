@@ -59,6 +59,7 @@ Para quienes prueban la plataforma en el ambiente de pruebas (QA). Cada guion di
 **Otros instrumentos**
 - **FH, PAL y PEL:** abra el instrumento, elija el corte, registre un monitoreo con respaldo y revíselo con otra persona (validar u observar).
 - **ADP EE:** cargue un convenio de prueba, corrija una meta con respaldo y descargue la ficha.
+- **Calendario de actividades** (Planificación → Calendario de actividades, solo administración): cree una actividad con «Nueva actividad» (nombre, fechas, hora, instrumento, tipo, estado, responsable), edítela, márquela completada y elimínela. Compruebe que los plazos mensuales del CDC, el cierre de antecedentes y los cortes con plazo de otros instrumentos aparecen solos (con enlace «Abrir en la plataforma»), que los feriados salen marcados, y que la vista «Agenda» y los filtros por instrumento, estado y texto funcionan.
 - **Accesos:** asigne a una persona «reporta» o «revisa» sobre un indicador y confirme que solo ve lo suyo.
 - **Cargar convenios y catálogos:** use «Vista previa» antes de importar y revise los avisos.
 - Los instrumentos PMG y CGE muestran «En construcción»: faltan las matrices de Planificación.

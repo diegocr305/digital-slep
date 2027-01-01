@@ -43,6 +43,7 @@ export function PlanningHome() {
             <LinkButton to="/planificacion/establecimientos" variant="secondary">Establecimientos y directores</LinkButton>
             <LinkButton to="/planificacion/cargar-convenios" variant="secondary">Cargar convenios ADP EE</LinkButton>
             <LinkButton to="/planificacion/cargar-catalogos" variant="secondary">Cargar catálogos FH, PAL, PEL, CDC y ADP II</LinkButton>
+            <LinkButton to="/planificacion/calendario" variant="secondary" icon="event">Calendario de actividades</LinkButton>
             <LinkButton to="/planificacion/accesos" variant="secondary">Accesos por instrumento</LinkButton>
           </div>
         </Card>

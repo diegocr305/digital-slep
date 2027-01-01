@@ -2069,3 +2069,28 @@ model CdcEvent {
 
   @@index([planId, indicatorId, createdAt])
 }
+
+/// Calendario del equipo de Planificación: reuniones, compromisos y plazos propios. Los plazos de los instrumentos (CDC, PAL, etc.) se calculan aparte, no se guardan aquí.
+model PlanningActivity {
+  id            String   @id @default(uuid()) @db.Uuid
+  title         String
+  startDate     DateTime @db.Date
+  endDate       DateTime @db.Date
+  startTime     String?
+  endTime       String?
+  /// PMG | CDC | PAL | PEL | ADP_EE | ADP_II | FH | INTERNA | OTROS
+  category      String   @default("INTERNA")
+  /// ACTIVIDAD | REUNION | PLAZO | HITO
+  kind          String   @default("ACTIVIDAD")
+  /// PENDIENTE | EN_CURSO | COMPLETADA | CANCELADA
+  status        String   @default("PENDIENTE")
+  responsible   String?
+  place         String?
+  notes         String?
+  createdById   String?  @db.Uuid
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([startDate, endDate])
+}

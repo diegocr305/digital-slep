@@ -24,6 +24,7 @@ import { TicketsPage } from '../features/tickets/TicketsPage';
 import { AdpEePage } from '../features/planning/AdpEePage';
 import { AdpImportPage } from '../features/planning/AdpImportPage';
 import { CatalogImportPage } from '../features/planning/CatalogImportPage';
+import { CalendarPage } from '../features/planning/CalendarPage';
 import { GrantsPage } from '../features/planning/GrantsPage';
 import { InstrumentPending, PlanningHome, usePlanningMe } from '../features/planning/PlanningHome';
 import { SchoolHome, SchoolPortalPage } from '../features/tickets/SchoolPortalPage';
@@ -188,6 +189,7 @@ export function App() {
               <Route path="/planificacion/establecimientos" element={<SchoolsPage />} />
               <Route path="/planificacion/cargar-convenios" element={<AdpImportPage />} />
               <Route path="/planificacion/accesos" element={<GrantsPage />} />
+<Route path="/planificacion/calendario" element={<CalendarPage />} />
               <Route path="/planificacion/cargar-catalogos" element={<CatalogImportPage />} />
               <Route path="/planificacion/:code" element={<InstrumentPending />} />
               <Route path="/asistencia" element={<AttendancePage />} />
