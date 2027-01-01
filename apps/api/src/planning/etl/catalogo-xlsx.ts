@@ -12,6 +12,7 @@
 import ExcelJS from 'exceljs';
 import type { Finding } from '../../assets/etl/inventario-etl';
 import type { SheetGrid } from '../../assets/etl/inventario-etl';
+import { adaptarCdcOficial } from './catalogo-oficial';
 import type { CatalogPlan, PlannedIndicator, PlannedMedium, PlannedPeriod, PlannedPlan } from './catalogo-etl';
 
 const INSTRUMENTS = ['FH', 'PAL', 'PEL', 'CDC', 'ADP_II'] as const;
@@ -73,9 +74,12 @@ function table(sheet: SheetGrid | undefined, cols: Record<string, string[]>) {
   return { present: true, unknown, rows, at };
 }
 
-export function planCatalogXlsx(sheets: SheetGrid[]): CatalogPlan {
+export function planCatalogXlsx(input: SheetGrid[]): CatalogPlan {
   const findings: Finding[] = [];
   const add = (severity: Finding['severity'], code: string, message: string, ref?: string) => findings.push({ severity, code, message, ref });
+  const oficial = adaptarCdcOficial(input);
+  const sheets = oficial ? oficial.sheets : input;
+  for (const n of oficial?.notes ?? []) add('info', 'LIBRO_OFICIAL', n);
   const byName = (n: string) => sheets.find((s) => norm(s.name) === norm(n));
   const fail = () => ({ plans: [] as PlannedPlan[], findings, summary: { plans: 0, indicators: 0, history: 0, errors: findings.filter((f) => f.severity === 'error').length, warnings: 0 } });
 

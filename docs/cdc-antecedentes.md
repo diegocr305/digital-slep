@@ -63,14 +63,21 @@ Implementa la propuesta «CDC · Propuesta ajustada para Informática» (15 de d
 ## Qué falta definir con Planificación
 1. **Visación previa de las jefaturas** (queda pendiente de su confirmación): si el equipo debe pasar por la jefatura antes de enviar.
 2. **Acumulado anual de cada indicador**: confirmar si el numerador mensual ya es acumulado del año (`ULTIMO`, lo que hoy se asume para los indicadores de hitos) o si es el del mes (`SUMA`), indicador por indicador.
-3. **Meta numérica** de cada indicador (columna «Meta valor» del catálogo) y las ponderaciones, para que el cumplimiento se calcule. Sin meta numérica el cumplimiento queda vacío.
+3. ~~Meta numérica y ponderaciones~~ **Cerrada para 2027**: vienen en el Anexo 1 de la REX 05844/2026 y en el libro Indicadores_FH_PAL_CDC_2027.xlsx (hoja CDC). Las ponderaciones suman 100 % por equipo.
 4. **Estado de los reportes anteriores** que se migren (borrador o validados): hay que confirmarlo antes de cargar; la plataforma lo pide.
 5. **Día límite mensual y día del recordatorio**: se parte con 15 y 1; Planificación los ajusta.
 6. **Fecha de cierre de antecedentes** de cada convenio (se parte con el 15 de enero del año siguiente).
-7. **Equipos y responsables** por indicador, con la resolución exenta de equipos (04433/2026) y el listado por equipo (Anexo 2), para cargar los accesos.
+7. **Equipos y responsables**: la REX 05844/2026 trae la nómina por equipo (Anexo 2, con datos personales; no se guarda en el repositorio). Falta la resolución de equipos (04433/2026) para cargar los accesos.
 8. **Tramo del incremento**: hoy se muestra solo como referencia; confirmar si Planificación quiere verlo.
 9. **Qué cuenta como «cumplido» con indicadores sin meta numérica** (por ejemplo literales o de variación) y cómo se pondera cuando un equipo no suma 100 %.
 
+## Carga del libro oficial del convenio
+El importador acepta directamente el libro oficial (hojas FH, PAL, CDC y ADP II). Convierte solo la hoja CDC en un plan `CDC-<año>`, con un indicador por fila (`CDC-2027-01`…), su equipo, meta, ponderación, fórmula, notas técnicas y medios de verificación.
+- Los medios se separan por su numeración. Plazo supuesto: «avance» al 30 de junio; los demás, a la fecha de cumplimiento. Planificación lo ajusta después.
+- El libro no indica el acumulado anual de cada indicador; queda vacío (se asume `ULTIMO`) hasta que Planificación lo confirme.
+- El libro trae numerador y denominador con «-»: se reportan mes a mes en la plataforma.
+- La hoja ADP II es otro instrumento (convenio de la Jefa de Gestión de Personas) y no se carga aquí. PEL sigue «en construcción» (borrador en febrero, formalizado en agosto).
+- La carga también lee libros que Excel abre pero `exceljs` no (prefijo `x:` de Open XML).
 ## Pendiente de construir
 - Visación previa de las jefaturas (si se confirma).
 - Marcar indicadores inactivos al cambiar el decreto dentro del mismo año.
