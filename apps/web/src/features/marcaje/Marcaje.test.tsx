@@ -342,6 +342,31 @@ describe('Administrar marcaje', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
     expect(body(calls.find((c) => c.method === 'POST')!)).toMatchObject({ receiptEmail: false, kioskPinEnabled: true });
   });
+  it('la sede guarda su casilla de envío sin mostrar la clave, y se puede agregar una sede nueva', async () => {
+    const site = { id: 's1', name: 'Blanco 937, Valparaíso', lat: -33.0404, lng: -71.6257, radiusM: 100, accuracyTolM: 50, maxAccuracyM: 150, minIntervalMin: 5, kioskPinEnabled: true, receiptEmail: true, active: true, mailUser: null, mailFromName: null, mailConfigured: false };
+    const calls = mockApi({
+      '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': { date: '2026-12-14', rows: [], withoutEntry: [], rejections: [], pinFailures: [], pinStats: { withPin: 0, initial: 0 }, totals: { people: 0, marks: 0, rejected: 0 } },
+      '/api/v1/marcaje/admin/sites': [site], 'POST /api/v1/marcaje/admin/sites/s1': () => ({ body: { id: 's1' } }), 'POST /api/v1/marcaje/admin/sites': () => ({ body: { id: 's2' } }),
+    });
+    renderApp(<MarcajeAdminPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sede y geocerca' }));
+    const sede = await screen.findByRole('form', { name: 'Sede Blanco 937, Valparaíso' });
+    fireEvent.change(within(sede).getByLabelText('Correo de la casilla'), { target: { value: 'asistencia.blanco@slepvalparaiso.cl' } });
+    fireEvent.change(within(sede).getByLabelText('Clave de aplicación de Google'), { target: { value: 'abcd efgh ijkl mnop' } });
+    expect(within(sede).getByLabelText('Clave de aplicación de Google')).toHaveAttribute('type', 'password');
+    fireEvent.click(within(sede).getByRole('button', { name: 'Guardar la sede' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sites/s1'))).toBe(true));
+    expect(body(calls.find((c) => c.url.endsWith('/sites/s1'))!)).toMatchObject({ mailUser: 'asistencia.blanco@slepvalparaiso.cl', mailPass: 'abcd efgh ijkl mnop' });
+    // sede nueva: solo nombre y ubicación son obligatorios
+    const nueva = screen.getByRole('form', { name: 'Agregar una sede' });
+    expect(within(nueva).getByRole('button', { name: 'Agregar la sede' })).toBeDisabled();
+    fireEvent.change(within(nueva).getByLabelText('Nombre del establecimiento o sede'), { target: { value: 'Escuela América' } });
+    fireEvent.change(within(nueva).getByLabelText('Latitud del punto central'), { target: { value: '-33,05' } });
+    fireEvent.change(within(nueva).getByLabelText('Longitud del punto central'), { target: { value: '-71,6' } });
+    fireEvent.click(within(nueva).getByRole('button', { name: 'Agregar la sede' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/marcaje/admin/sites'))).toBe(true));
+    expect(body(calls.find((c) => c.method === 'POST' && c.url.endsWith('/marcaje/admin/sites'))!)).toEqual({ name: 'Escuela América', lat: -33.05, lng: -71.6, mailUser: null, mailFromName: null });
+  });
   it('registra una marca de contingencia con motivo y restablece un PIN', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const calls = mockApi({

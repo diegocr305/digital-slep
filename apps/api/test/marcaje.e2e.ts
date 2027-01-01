@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module';
 import { CSRF_HEADER, CSRF_VALUE, configureApp } from '../src/app.setup';
 import { loadEnv } from '../src/config/env';
 import { NotifyService } from '../src/notifications/notify.service';
+import { openSecret } from '../src/notifications/secretbox';
 import { hashDeviceToken, hashPhoneKey, phoneCode, signQr } from '../src/marcaje/marcaje.rules';
 
 const run = (n: number) => `${n}-${computeRunDv(n)}`;
@@ -262,6 +263,57 @@ describe('Marcaje por QR desde el celular', () => {
     expect(m).toMatchObject({ channel: 'QR', geo: 'DENTRO', authMethod: 'dev-simulado', deviceId, siteId });
     expect(m.distanceM).toBe(0);
     expect(m.clientKey).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('la sede con casilla propia envía desde ella, la clave no se devuelve ni se guarda en claro, y se puede quitar', async () => {
+    const s0 = (await get(GDP, '/marcaje/admin/sites')).body[0];
+    const same = { name: s0.name, lat: s0.lat, lng: s0.lng, radiusM: s0.radiusM, accuracyTolM: s0.accuracyTolM, maxAccuracyM: s0.maxAccuracyM, minIntervalMin: 0, active: true };
+    const url = `/marcaje/admin/sites/${siteId}`;
+    expect((await post(GDP, url, { ...same, mailUser: 'alguien@gmail.com', mailPass: 'abcdabcdabcdabcd' })).status).toBe(400); // no institucional
+    expect((await post(GDP, url, { ...same, mailPass: 'abcd efgh ijkl mnop' })).status).toBe(400); // clave sin casilla
+    expect((await post(GDP, url, { ...same, mailUser: 'Asistencia.Escuela@slepvalparaiso.cl', mailFromName: 'Asistencia · Escuela', mailPass: 'abcd efgh ijkl mnop' })).status).toBe(200);
+    const list = (await get(GDP, '/marcaje/admin/sites')).body;
+    expect(list[0]).toMatchObject({ mailUser: 'asistencia.escuela@slepvalparaiso.cl', mailFromName: 'Asistencia · Escuela', mailConfigured: true });
+    expect(JSON.stringify(list)).not.toMatch(/abcdefghijklmnop|mailPassEnc/);
+    const row = await prisma.attendanceSite.findUniqueOrThrow({ where: { id: siteId } });
+    expect(row.mailPassEnc).not.toContain('abcdefghijklmnop');
+    expect(openSecret(row.mailPassEnc!)).toBe('abcdefghijklmnop'); // la clave se guarda sin espacios y cifrada
+    const audit = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'marcaje.site.update', entityId: siteId }, orderBy: { at: 'desc' } });
+    expect(JSON.stringify(audit.diff)).not.toMatch(/abcd|mailPassEnc/);
+    // guardar sin clave conserva la que hay
+    expect((await post(GDP, url, { ...same, mailUser: 'asistencia.escuela@slepvalparaiso.cl' })).status).toBe(200);
+    expect((await prisma.attendanceSite.findUniqueOrThrow({ where: { id: siteId } })).mailPassEnc).toBe(row.mailPassEnc);
+    // el comprobante sale desde la casilla de la sede (aquí el servidor de correo no existe: queda el fallo con su remitente)
+    const saved = { host: process.env.SMTP_HOST, port: process.env.SMTP_PORT, domains: process.env.MAIL_ALLOWED_DOMAINS };
+    process.env.SMTP_HOST = '127.0.0.1';
+    process.env.SMTP_PORT = '1';
+    process.env.MAIL_ALLOWED_DOMAINS = 'ejemplo.invalid';
+    try {
+      const since = new Date();
+      expect((await phone(EMP2, { token: await qrToken(), ...CENTER, accuracy: 20 })).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 600));
+      await app.get(NotifyService).flush();
+      const ev = (await prisma.auditEvent.findMany({ where: { action: { startsWith: 'mail.' }, at: { gte: since } } })).filter((e) => (e.diff as { template?: string } | null)?.template === 'marca_comprobante');
+      expect(ev).toHaveLength(1);
+      expect(ev[0]).toMatchObject({ action: 'mail.failed', diff: { sender: 'asistencia.escuela@slepvalparaiso.cl' } });
+    } finally {
+      for (const [k, v] of [['SMTP_HOST', saved.host], ['SMTP_PORT', saved.port], ['MAIL_ALLOWED_DOMAINS', saved.domains]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+    // la prueba de envío exige una casilla válida y el servidor de correo
+    expect((await post(GDP, `${url}/mail-test`, {})).status).toBe(400);
+    // quitar la casilla borra también la clave
+    expect((await post(GDP, url, { ...same, mailUser: null })).status).toBe(200);
+    expect((await get(GDP, '/marcaje/admin/sites')).body[0]).toMatchObject({ mailUser: null, mailConfigured: false });
+    expect((await prisma.attendanceSite.findUniqueOrThrow({ where: { id: siteId } })).mailPassEnc).toBeNull();
+  });
+
+  it('se puede agregar una sede nueva con su casilla, solo con nombre y ubicación', async () => {
+    const r = await post(GDP, '/marcaje/admin/sites', { name: 'Escuela América', lat: -33.05, lng: -71.6, mailUser: 'asistencia.escuelaamerica@slepvalparaiso.cl', mailPass: 'wxyz wxyz wxyz wxyz' });
+    expect(r.status).toBe(200);
+    const s = (await get(GDP, '/marcaje/admin/sites')).body.find((x: { name: string }) => x.name === 'Escuela América');
+    expect(s).toMatchObject({ radiusM: 100, minIntervalMin: 5, active: true, mailConfigured: true });
+    expect((await post(GDP, '/marcaje/admin/sites', { name: 'X', lat: -33, lng: -71 })).status).toBe(400); // nombre muy corto
+    expect((await post(EMP1, '/marcaje/admin/sites', { name: 'Escuela Otra', lat: -33, lng: -71 })).status).toBe(403);
   });
 
   it('cada marca automática genera el comprobante por correo; apagado en la sede o pasado el tope diario no se envía, y la contingencia no lo genera', async () => {

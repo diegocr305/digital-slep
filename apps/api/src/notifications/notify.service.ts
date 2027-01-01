@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { loadEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { MailConfig, MailSpacing, sendMailSpaced } from './mailer';
+import { openSecret } from './secretbox';
 
 /** Contenido de un aviso. Se arma con el diseño institucional en HTML y en texto plano. */
 export interface Notice {
@@ -35,13 +36,29 @@ const firstName = (full: string) => full.trim().split(/\s+/)[0] ?? full;
 @Injectable()
 export class NotifyService {
   private readonly log = new Logger('Correo');
-  private queue: Promise<void> = Promise.resolve();
+  /** Una cola por casilla de envío: los avisos de una misma casilla salen de a uno; las sedes con casilla propia envían en paralelo. */
+  private queues = new Map<string, Promise<void>>();
   constructor(private readonly prisma: PrismaService) {}
 
   config(): MailConfig | null {
     const env = loadEnv();
     if (!env.SMTP_HOST?.trim() || !env.SMTP_USER || !env.SMTP_PASS) return null;
     return { host: env.SMTP_HOST.trim(), port: env.SMTP_PORT, user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.MAIL_FROM?.trim() || env.SMTP_USER };
+  }
+  /** Casilla propia de una sede (clave de aplicación descifrada), o null si no tiene o no se puede abrir. Usa el mismo servidor SMTP que la casilla general. */
+  async siteConfig(siteId: string): Promise<MailConfig | null> {
+    const env = loadEnv();
+    const host = env.SMTP_HOST?.trim();
+    if (!host) return null;
+    const s = await this.prisma.attendanceSite.findUnique({ where: { id: siteId }, select: { mailUser: true, mailPassEnc: true, mailFromName: true } });
+    if (!s?.mailUser || !s.mailPassEnc) return null;
+    try {
+      const from = s.mailFromName ? `${s.mailFromName} <${s.mailUser}>` : s.mailUser;
+      return { host, port: env.SMTP_PORT, user: s.mailUser, pass: openSecret(s.mailPassEnc), from };
+    } catch {
+      this.log.warn(`La clave de la casilla de la sede ${siteId} no se pudo abrir (¿cambió MAIL_SECRET_KEY?): se usa la casilla general.`);
+      return null;
+    }
   }
   /** Espera aleatoria entre avisos (MAIL_SPACING_MIN_S y MAIL_SPACING_MAX_S). */
   spacing(): MailSpacing {
@@ -103,14 +120,16 @@ Ingresa siempre con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚn
   }
 
   /** Encola un aviso a una persona. No espera el envío ni lanza errores. */
-  toUser(userId: string, template: string, build: (name: string) => Notice, opts: { spaced?: boolean } = {}) {
-    this.queue = this.queue.then(() => this.deliver(userId, template, build, opts.spaced !== false)).catch((e) => this.log.warn(`${template}: ${(e as Error).message}`));
+  toUser(userId: string, template: string, build: (name: string) => Notice, opts: { spaced?: boolean; siteId?: string } = {}) {
+    const k = opts.siteId ?? 'general';
+    const prev = this.queues.get(k) ?? Promise.resolve();
+    this.queues.set(k, prev.then(() => this.deliver(userId, template, build, opts.spaced !== false, opts.siteId)).catch((e) => this.log.warn(`${template}: ${(e as Error).message}`)));
   }
   toUsers(ids: string[], template: string, build: (name: string) => Notice) { for (const id of [...new Set(ids)]) this.toUser(id, template, build); }
   /** Espera a que se envíe lo encolado (pruebas y scripts). */
-  flush() { return this.queue; }
+  async flush() { await Promise.all([...this.queues.values()]); }
 
-  private async deliver(userId: string, template: string, build: (name: string) => Notice, spaced = true): Promise<void> {
+  private async deliver(userId: string, template: string, build: (name: string) => Notice, spaced = true, siteId?: string): Promise<void> {
     const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, email: true, active: true } });
     const record = async (action: 'mail.sent' | 'mail.skipped' | 'mail.failed', extra: Record<string, string> = {}): Promise<void> => {
       await this.prisma.auditEvent.create({ data: { action, entity: 'User', entityId: userId, diff: { template, ...extra } as Prisma.InputJsonValue } });
@@ -118,13 +137,13 @@ Ingresa siempre con tu cuenta institucional @slepvalparaiso.cl o con tu ClaveÚn
     if (!u || !u.active) return record('mail.skipped', { reason: 'inactive' });
     if (!u.email) return record('mail.skipped', { reason: 'no_email' });
     if (!this.isInstitutional(u.email)) return record('mail.skipped', { reason: 'domain' });
-    const cfg = this.config();
+    const cfg = (siteId ? await this.siteConfig(siteId) : null) ?? this.config();
     if (!cfg) return record('mail.skipped', { reason: 'smtp_not_configured' });
     try {
       await sendMailSpaced(cfg, { to: u.email, ...this.render(u.fullName, build(u.fullName)) }, spaced ? this.spacing() : { minMs: 0, maxMs: 0 });
-      await record('mail.sent');
+      await record('mail.sent', { sender: cfg.user });
     } catch (e) {
-      await record('mail.failed', { error: (e as Error).message.slice(0, 160) });
+      await record('mail.failed', { sender: cfg.user, error: (e as Error).message.slice(0, 160) });
     }
   }
 }

@@ -20,6 +20,9 @@ import { maskRun } from '../documents/signature-common';
 import { NotifyService } from '../notifications/notify.service';
 import { receiptNotice } from './marcaje.receipt';
 import { phoneCode } from './marcaje.rules';
+import { Prisma } from '@prisma/client';
+import { sendMail } from '../notifications/mailer';
+import { sealSecret } from '../notifications/secretbox';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseCsv } from '../users/csv';
 import {
@@ -42,10 +45,18 @@ const kioskMark = z.object({ run: z.string().trim().min(3).max(14), pin: z.strin
 const qrMark = z.object({ token: z.string().min(10).max(600), kind: kindEnum, lat: z.number(), lng: z.number(), accuracy: z.number().nullable().optional(), phoneKey: z.string().max(80).optional() });
 const phoneBody = z.object({ key: z.string().regex(PHONE_KEY_RE, 'Clave de celular no válida'), name: z.string().trim().min(2, 'Escriba un nombre para este celular').max(40) });
 const phoneDay = (d: Date) => d.toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
-const siteBody = z.object({ receiptEmail: z.boolean().optional(),
+/** Casilla propia de la sede: correo, nombre visible y clave de aplicación (vacía = no cambiarla; null en el correo = quitar la casilla). */
+const siteMail = {
+  mailUser: z.string().trim().toLowerCase().email('El correo de la casilla no es válido').max(120).nullable().optional(),
+  mailFromName: z.string().trim().max(80).regex(/^[^<>"\r\n]*$/, 'El nombre visible no puede llevar < > ni comillas').nullable().optional(),
+  mailPass: z.string().max(80).nullable().optional(),
+};
+const siteBody = z.object({ ...siteMail, receiptEmail: z.boolean().optional(),
   name: z.string().trim().min(3).max(120), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radiusM: z.number().int().min(20).max(1000), accuracyTolM: z.number().int().min(0).max(200),
   maxAccuracyM: z.number().int().min(20).max(1000), minIntervalMin: z.number().int().min(0).max(240), active: z.boolean(), kioskPinEnabled: z.boolean().optional(),
 });
+/** Alta de una sede: solo nombre y ubicación son obligatorios; el resto toma los valores por defecto. */
+const siteCreate = siteBody.partial({ radiusM: true, accuracyTolM: true, maxAccuracyM: true, minIntervalMin: true, active: true });
 const reviewBody = z.object({ result: z.enum(['CONFORME', 'OBJETADA']), reason: z.string().trim().min(5, 'Explique el motivo (mínimo 5 caracteres)').max(500) });
 const deviceBody = z.object({ siteId: z.string().uuid(), name: z.string().trim().min(3).max(80) });
 const manualBody = z.object({ userId: z.string().uuid(), kind: kindEnum, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^\d{2}:\d{2}$/), reason: z.string().trim().min(10, 'Explique el motivo (mínimo 10 caracteres)').max(500) });
@@ -89,15 +100,20 @@ export class MarcajeService {
    */
   private async sendReceipt(m: { userId: string; kind: string; at: Date; hash: string; channel: string; status: string; siteId: string | null; authMethod: string; note: string | null }, repeatText: string | null = null) {
     if (m.channel === 'MANUAL' || !m.siteId) return;
-    const site = await this.prisma.attendanceSite.findUnique({ where: { id: m.siteId }, select: { name: true, receiptEmail: true } });
+    const site = await this.prisma.attendanceSite.findUnique({ where: { id: m.siteId }, select: { name: true, receiptEmail: true, mailUser: true } });
     if (!site || (!site.receiptEmail && !repeatText)) return; // una marca repetida se avisa siempre, aunque la sede no envíe comprobantes
     const cap = loadEnv().MARCAJE_RECEIPT_MAX_24H;
-    const sent = await this.prisma.auditEvent.count({ where: { action: 'mail.sent', at: { gte: new Date(Date.now() - 24 * 3_600_000) }, diff: { path: ['template'], equals: 'marca_comprobante' } } });
+    // El tope es por casilla: la de la sede (si tiene) o la general. Los envíos anteriores sin casilla registrada se cuentan en la general.
+    const own = site.mailUser ? await this.notify.siteConfig(m.siteId) : null;
+    const sender = own?.user ?? this.notify.config()?.user ?? '';
+    const since = new Date(Date.now() - 24 * 3_600_000);
+    const [row] = await this.prisma.$queryRaw<{ n: bigint }[]>(Prisma.sql`SELECT count(*)::bigint AS n FROM "AuditEvent" WHERE action = 'mail.sent' AND "at" >= ${since} AND diff->>'template' = 'marca_comprobante' AND (diff->>'sender' = ${sender}${own ? Prisma.empty : Prisma.sql` OR diff->>'sender' IS NULL`})`);
+    const sent = Number(row?.n ?? 0);
     if (sent >= cap) {
       await this.prisma.auditEvent.create({ data: { action: 'mail.skipped', entity: 'User', entityId: m.userId, diff: { template: 'marca_comprobante', reason: 'tope_diario' } } });
       return;
     }
-    this.notify.toUser(m.userId, 'marca_comprobante', () => receiptNotice(m, site.name, repeatText), { spaced: false });
+    this.notify.toUser(m.userId, 'marca_comprobante', () => receiptNotice(m, site.name, repeatText), { spaced: false, siteId: m.siteId });
   }
   /** geo: DENTRO (celular dentro de la geocerca) | NA (tableta, punto fijo). distanceM y accuracyM son aproximados; nunca hay coordenadas. */
   private markView(m: { kind: string; at: Date; channel: string; status: string; geo?: string | null; distanceM?: number | null; accuracyM?: number | null }) {
@@ -288,13 +304,62 @@ export class MarcajeService {
     await this.audit.record({ actorId: u.id, action: 'marcaje.site.create', entity: 'AttendanceSite', entityId: s.id, diff: { name: s.name } });
     return { created: 1 };
   }
-  sites() { return this.prisma.attendanceSite.findMany({ orderBy: { name: 'asc' } }); }
+  /** Las sedes, sin la clave de aplicación (ni siquiera cifrada): solo se informa si la casilla está configurada. */
+  async sites() {
+    const rows = await this.prisma.attendanceSite.findMany({ orderBy: { name: 'asc' } });
+    return rows.map(({ mailPassEnc, ...s }) => ({ ...s, mailConfigured: !!(s.mailUser && mailPassEnc) }));
+  }
+  /** Traduce los campos de la casilla del formulario a datos de la sede. La clave se cifra; vacía, se conserva la que hay. */
+  private mailData(b: { mailUser?: string | null; mailFromName?: string | null; mailPass?: string | null }, existing: { mailUser: string | null } | null) {
+    const data: { mailUser?: string | null; mailFromName?: string | null; mailPassEnc?: string | null } = {};
+    if (b.mailUser !== undefined) {
+      if (!b.mailUser) Object.assign(data, { mailUser: null, mailFromName: null, mailPassEnc: null });
+      else {
+        if (!this.notify.isInstitutional(b.mailUser)) throw new BadRequestException('La casilla debe ser del dominio institucional (@slepvalparaiso.cl)');
+        data.mailUser = b.mailUser;
+        if (b.mailFromName !== undefined) data.mailFromName = b.mailFromName || null;
+      }
+    } else if (b.mailFromName !== undefined) data.mailFromName = b.mailFromName || null;
+    const pass = b.mailPass?.replace(/\s+/g, '') ?? '';
+    if (pass) {
+      if (pass.length < 8 || pass.length > 64) throw new BadRequestException('La clave de aplicación no es válida (se copia tal cual la entrega Google)');
+      if (!(data.mailUser ?? existing?.mailUser)) throw new BadRequestException('Indique el correo de la casilla junto con su clave');
+      data.mailPassEnc = sealSecret(pass);
+    }
+    return data;
+  }
+  async createSite(u: AuthUser, raw: unknown) {
+    const { mailUser, mailFromName, mailPass, ...b } = parse(siteCreate, raw);
+    const data = this.mailData({ mailUser, mailFromName, mailPass }, null);
+    const s = await this.prisma.attendanceSite.create({ data: { ...b, ...data } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.site.create', entity: 'AttendanceSite', entityId: s.id, diff: { name: s.name, mailUser: data.mailUser ?? null, mailPassSet: !!data.mailPassEnc } });
+    return { id: s.id };
+  }
   async updateSite(u: AuthUser, id: string, raw: unknown) {
-    const b = parse(siteBody, raw);
-    if (!(await this.prisma.attendanceSite.findUnique({ where: { id } }))) throw new NotFoundException();
-    await this.prisma.attendanceSite.update({ where: { id }, data: b });
-    await this.audit.record({ actorId: u.id, action: 'marcaje.site.update', entity: 'AttendanceSite', entityId: id, diff: b });
+    const { mailUser, mailFromName, mailPass, ...b } = parse(siteBody, raw);
+    const existing = await this.prisma.attendanceSite.findUnique({ where: { id }, select: { mailUser: true } });
+    if (!existing) throw new NotFoundException();
+    const data = this.mailData({ mailUser, mailFromName, mailPass }, existing);
+    await this.prisma.attendanceSite.update({ where: { id }, data: { ...b, ...data } });
+    await this.audit.record({ actorId: u.id, action: 'marcaje.site.update', entity: 'AttendanceSite', entityId: id, diff: { ...b, ...(mailUser !== undefined ? { mailUser: data.mailUser ?? null } : {}), ...(data.mailPassEnc !== undefined ? { mailPass: data.mailPassEnc ? 'cambiada' : 'quitada' } : {}) } });
     return { id };
+  }
+  /** Envía un correo de prueba a quien lo pide, desde la casilla de la sede: comprueba que la clave de aplicación funciona. */
+  async mailTest(u: AuthUser, id: string) {
+    const site = await this.prisma.attendanceSite.findUnique({ where: { id }, select: { name: true } });
+    if (!site) throw new NotFoundException();
+    const cfg = await this.notify.siteConfig(id);
+    if (!cfg) throw new BadRequestException('La sede no tiene casilla propia configurada, o el servidor de correo (SMTP_HOST) no está configurado');
+    const me = await this.prisma.user.findUnique({ where: { id: u.id }, select: { email: true } });
+    if (!me?.email || !this.notify.isInstitutional(me.email)) throw new BadRequestException('Su usuario no tiene un correo institucional para recibir la prueba');
+    try {
+      await sendMail(cfg, { to: me.email, subject: `Prueba de la casilla de la sede ${site.name}`, text: `Este es un correo de prueba enviado desde ${cfg.user} para la sede ${site.name}. Si lo recibe, la clave de aplicación funciona.` });
+    } catch (e) {
+      await this.audit.record({ actorId: u.id, action: 'marcaje.site.mailtest', entity: 'AttendanceSite', entityId: id, diff: { ok: false } });
+      throw new BadRequestException(`No se pudo enviar desde ${cfg.user}: ${(e as Error).message.slice(0, 160)}`);
+    }
+    await this.audit.record({ actorId: u.id, action: 'marcaje.site.mailtest', entity: 'AttendanceSite', entityId: id, diff: { ok: true } });
+    return { ok: true, to: me.email, from: cfg.user };
   }
   async devices() {
     const rows = await this.prisma.attendanceDevice.findMany({ include: { site: { select: { name: true } } }, orderBy: { createdAt: 'asc' } });
@@ -609,6 +674,8 @@ export class MarcajeAdminController {
   @Get('people') people(@Query('query') query?: string) { return this.svc.people(query); }
   @Post('defaults') @HttpCode(200) defaults(@CurrentUser() u: AuthUser) { return this.svc.defaults(u); }
   @Get('sites') sites() { return this.svc.sites(); }
+  @Post('sites') @HttpCode(200) createSite(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.createSite(u, b); }
+  @Post('sites/:id/mail-test') @HttpCode(200) mailTest(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.mailTest(u, id); }
   @Post('sites/:id') @HttpCode(200) site(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.updateSite(u, id, b); }
   @Get('devices') devices() { return this.svc.devices(); }
   @Post('devices') @HttpCode(200) createDevice(@CurrentUser() u: AuthUser, @Body() b: unknown) { return this.svc.createDevice(u, b); }

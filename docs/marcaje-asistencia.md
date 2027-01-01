@@ -214,3 +214,15 @@ Gestión de Personas deja listos los PIN sin esperar a que cada persona ingrese:
 - El PIN nunca se guarda en claro, ni se devuelve, ni va a la auditoría. La carga deja `marcaje.pin.load` por persona.
 
 Pendiente para producción: que la tableta obligue a cambiar el PIN inicial en el primer uso, y un aviso por ubicación sospechosa (precisión de 0 m o coordenadas idénticas repetidas).
+
+## Casilla de envío por sede (comprobantes por correo)
+
+Los comprobantes y avisos de marca pueden salir desde una **casilla de Google propia de cada establecimiento** (por ejemplo `asistencia.escuelaamerica@slepvalparaiso.cl`). Así la cuota de Google (2.000 correos al día por casilla) se reparta entre las sedes: con 12.000 marcas diarias en 67 sedes son unos 180 por casilla.
+
+- **Asociación:** cada tableta pertenece a una sede; el comprobante de una marca (por tableta o por QR desde el celular) sale desde la casilla de la sede de esa tableta. La sede sin casilla usa la casilla general (`SMTP_USER`).
+- **Configuración:** Administrar marcaje, pestaña «Sede y geocerca»: correo de la casilla, nombre que ve la persona y clave de aplicación. Hay un botón para enviarse un correo de prueba desde la casilla. Las sedes nuevas se agregan en la misma pestaña («Agregar otra sede»); solo piden nombre y ubicación.
+- **Clave:** es la *clave de aplicación* de Google de esa casilla (requiere verificación en dos pasos y que el administrador permita claves de aplicación). Se guarda cifrada (AES-256-GCM, llave `MAIL_SECRET_KEY` o, si no existe, `SESSION_SECRET`), no se devuelve nunca por la API y no aparece en la auditoría. Si cambia la llave, hay que cargar de nuevo las claves.
+- **Servidor:** todas usan el mismo servidor SMTP (`SMTP_HOST`, `SMTP_PORT`).
+- **Tope:** `MARCAJE_RECEIPT_MAX_24H` se aplica **por casilla**, contando los correos enviados desde ella en 24 horas. El tope se puede subir hasta cerca de 1.800 si la casilla solo envía comprobantes.
+- **Cola:** cada casilla tiene su propia cola de envío: las sedes envían en paralelo y el espaciado (`MAIL_SPACING_*`) se aplica por casilla.
+- **Pasos para una sede nueva:** crear el buzón en Google Workspace, activar la verificación en dos pasos, crear la clave de aplicación, y cargar correo y clave en la sede. Para quitar la casilla, dejar el correo en blanco y guardar.

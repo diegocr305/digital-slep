@@ -62,6 +62,8 @@ const schema = z.object({
    * Correo saliente (avisos de pendientes). Sin SMTP_HOST no se envía nada: el resumen solo se informa en la consola.
    * Google Workspace: smtp.gmail.com, puerto 465 (TLS) o 587 (STARTTLS), usuario = la casilla y una clave de aplicación.
    */
+  /** Llave con que se cifran las claves de aplicación de las casillas por sede (mínimo 32 caracteres). Si falta, se usa SESSION_SECRET. */
+  MAIL_SECRET_KEY: z.string().min(32, 'MAIL_SECRET_KEY debe tener al menos 32 caracteres').optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(465),
   SMTP_USER: z.string().optional().transform((s) => s?.trim()),
@@ -71,9 +73,9 @@ const schema = z.object({
   /** Espera aleatoria, en segundos, entre un aviso y el siguiente (3 y 7 en producción). 0 = sin espera. */
   MAIL_SPACING_MIN_S: z.coerce.number().min(0).max(120).default(0),
   MAIL_SPACING_MAX_S: z.coerce.number().min(0).max(120).default(0),
-  /** Tope de comprobantes de marca por correo en 24 horas (Google permite 2.000 mensajes por día y por casilla; el resto queda para los demás avisos). */
   /** Segundos que vale un QR de la tableta desde que se muestra (por defecto 120). La tableta lo renueva cada 25 s. */
   MARCAJE_QR_TTL_SECONDS: z.coerce.number().int().min(30).max(600).default(120),
+  /** Tope de comprobantes de marca por correo en 24 horas, por casilla (Google permite 2.000 mensajes por día y por casilla; el resto queda para los demás avisos). */
   MARCAJE_RECEIPT_MAX_24H: z.coerce.number().int().min(0).default(1000),
   /** Dominios a los que se envían avisos (los correos institucionales). */
   MAIL_ALLOWED_DOMAINS: z.string().default('slepvalparaiso.cl').transform((s) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),

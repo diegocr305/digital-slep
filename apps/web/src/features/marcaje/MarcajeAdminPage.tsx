@@ -80,12 +80,58 @@ function TodayTab() {
   );
 }
 
+type MailFields = { mailUser: string; mailFromName: string; mailPass: string };
+/** Lo que se envía de la casilla: la clave solo si se escribió una nueva; sin correo se quita la casilla (y su clave). */
+const mailJson = (f: MailFields) => ({ mailUser: f.mailUser.trim() || null, mailFromName: f.mailFromName.trim() || null, ...(f.mailPass.trim() ? { mailPass: f.mailPass } : {}) });
+/** Casilla de Google propia de la sede: de ahí salen los comprobantes de las tabletas de ese establecimiento. */
+function SiteMailFields<T extends MailFields>({ f, set, configured }: { f: T; set: (k: keyof T) => (e: { target: { value: string } }) => void; configured: boolean }) {
+  return (
+    <fieldset className="mb-3 rounded border border-[var(--color-border)] p-3">
+      <legend className="px-1 font-semibold">Casilla de envío de esta sede (opcional)</legend>
+      <p className="mb-2 text-sm text-[var(--color-muted)]">Los comprobantes de las marcas hechas en las tabletas de esta sede salen desde esta casilla de Google, para repartir la cuota diaria de envío entre los establecimientos. Sin casilla, salen de la casilla general.</p>
+      <div className="grid gap-3 md:grid-cols-3">
+        <FormField label="Correo de la casilla" type="email" value={f.mailUser} onChange={set('mailUser' as keyof T)} placeholder="asistencia.escuelaamerica@slepvalparaiso.cl" autoComplete="off" />
+        <FormField label="Nombre que ve la persona" value={f.mailFromName} onChange={set('mailFromName' as keyof T)} placeholder="Asistencia · Escuela América" autoComplete="off" />
+        <FormField label="Clave de aplicación de Google" type="password" value={f.mailPass} onChange={set('mailPass' as keyof T)} autoComplete="new-password" placeholder={configured ? 'Guardada (escriba otra para cambiarla)' : 'abcd efgh ijkl mnop'} hint="La casilla necesita verificación en dos pasos. La clave se guarda cifrada y no se vuelve a mostrar." />
+      </div>
+      {configured && <p className="text-sm">Para quitar la casilla, deje el correo en blanco y guarde la sede.</p>}
+    </fieldset>
+  );
+}
+
+function NewSiteForm({ onSaved }: { onSaved: () => void }) {
+  const [f, setF] = useState({ name: '', lat: '', lng: '', mailUser: '', mailFromName: '', mailPass: '' });
+  const [msg, setMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const create = useMutation({
+    mutationFn: () => api(`${BASE}/sites`, { method: 'POST', json: { name: f.name, lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.')), ...mailJson(f) } }),
+    onSuccess: () => { setF({ name: '', lat: '', lng: '', mailUser: '', mailFromName: '', mailPass: '' }); setMsg({ tone: 'success', text: 'Sede creada. Ajuste su radio si hace falta y luego inscriba sus tabletas.' }); onSaved(); },
+    onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
+  });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); setMsg(null); create.mutate(); }} aria-label="Agregar una sede">
+      {msg && <Alert tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Alert>}
+      <div className="grid gap-3 md:grid-cols-3">
+        <FormField label="Nombre del establecimiento o sede" value={f.name} onChange={set('name')} />
+        <FormField label="Latitud del punto central" value={f.lat} onChange={set('lat')} hint="Se copia de un mapa; negativa en Chile." />
+        <FormField label="Longitud del punto central" value={f.lng} onChange={set('lng')} />
+      </div>
+      <SiteMailFields f={f} set={set} configured={false} />
+      <Button type="submit" disabled={create.isPending || f.name.trim().length < 3 || !f.lat.trim() || !f.lng.trim()}>Agregar la sede</Button>
+    </form>
+  );
+}
+
 function SiteForm({ s, onSaved }: { s: Site; onSaved: () => void }) {
-  const [f, setF] = useState({ name: s.name, lat: String(s.lat), lng: String(s.lng), radiusM: String(s.radiusM), accuracyTolM: String(s.accuracyTolM), maxAccuracyM: String(s.maxAccuracyM), minIntervalMin: String(s.minIntervalMin), kioskPinEnabled: s.kioskPinEnabled !== false, receiptEmail: s.receiptEmail !== false, active: s.active });
+  const [f, setF] = useState({ name: s.name, lat: String(s.lat), lng: String(s.lng), radiusM: String(s.radiusM), accuracyTolM: String(s.accuracyTolM), maxAccuracyM: String(s.maxAccuracyM), minIntervalMin: String(s.minIntervalMin), kioskPinEnabled: s.kioskPinEnabled !== false, receiptEmail: s.receiptEmail !== false, active: s.active, mailUser: s.mailUser ?? '', mailFromName: s.mailFromName ?? '', mailPass: '' });
   const [msg, setMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const save = useMutation({
-    mutationFn: () => api(`${BASE}/sites/${s.id}`, { method: 'POST', json: { name: f.name, lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.')), radiusM: Number(f.radiusM), accuracyTolM: Number(f.accuracyTolM), maxAccuracyM: Number(f.maxAccuracyM), minIntervalMin: Number(f.minIntervalMin), kioskPinEnabled: f.kioskPinEnabled, receiptEmail: f.receiptEmail, active: f.active } }),
-    onSuccess: () => { setMsg({ tone: 'success', text: 'Sede guardada.' }); onSaved(); }, onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
+    mutationFn: () => api(`${BASE}/sites/${s.id}`, { method: 'POST', json: { name: f.name, lat: Number(f.lat.replace(',', '.')), lng: Number(f.lng.replace(',', '.')), radiusM: Number(f.radiusM), accuracyTolM: Number(f.accuracyTolM), maxAccuracyM: Number(f.maxAccuracyM), minIntervalMin: Number(f.minIntervalMin), kioskPinEnabled: f.kioskPinEnabled, receiptEmail: f.receiptEmail, active: f.active, ...mailJson(f) } }),
+    onSuccess: () => { setF((x) => ({ ...x, mailPass: '' })); setMsg({ tone: 'success', text: 'Sede guardada.' }); onSaved(); }, onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
+  });
+  const test = useMutation({
+    mutationFn: () => api<{ to: string; from: string }>(`${BASE}/sites/${s.id}/mail-test`, { method: 'POST', json: {} }),
+    onSuccess: (r) => setMsg({ tone: 'success', text: `Correo de prueba enviado a ${r.to} desde ${r.from}. Revise su bandeja.` }), onError: (e) => setMsg({ tone: 'danger', text: errorMessage(e) }),
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
@@ -104,6 +150,8 @@ function SiteForm({ s, onSaved }: { s: Site; onSaved: () => void }) {
       <p className="mb-3 ml-6 text-sm text-[var(--color-muted)]">Desactívelo cuando todo el personal ya marque con ClaveÚnica. Si ClaveÚnica falla, vuelva a activarlo. Cada cambio queda en la auditoría.</p>
       <label className="mb-1 flex items-center gap-2"><input type="checkbox" checked={f.receiptEmail} onChange={(e) => setF({ ...f, receiptEmail: e.target.checked })} /> Enviar por correo el comprobante de cada marca</label>
       <p className="mb-3 ml-6 text-sm text-[var(--color-muted)]">Cada persona recibe en su correo institucional la hora de su entrada o salida, apenas marca. Hay un tope diario para no agotar la cuota de la casilla de correo; si se alcanza, el resto de las marcas se registran igual, sin correo. Las marcas de contingencia no envían comprobante.</p>
+      <SiteMailFields f={f} set={set} configured={!!s.mailConfigured} />
+      {s.mailConfigured && <div className="mb-3"><Button type="button" variant="secondary" disabled={test.isPending} onClick={() => { setMsg(null); test.mutate(); }}>Enviarme un correo de prueba desde esta casilla</Button><p className="mt-1 text-sm text-[var(--color-muted)]">Guarde primero los cambios. La prueba llega a su propio correo institucional.</p></div>}
       <label className="mb-3 flex items-center gap-2"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Sede activa</label>
       <Button type="submit" disabled={save.isPending}>Guardar la sede</Button>
     </form>
@@ -118,6 +166,7 @@ function SiteTab() {
     <div className="grid gap-4">
       {sites.data && !sites.data.length && <Alert tone="info" title="Todavía no hay sede">Cree la sede inicial (Blanco 937, Valparaíso) y luego ajuste su punto central y sus radios si hace falta.<div className="mt-2"><Button type="button" disabled={defaults.isPending} onClick={() => defaults.mutate()}>Crear la sede inicial</Button></div></Alert>}
       {sites.data?.map((s) => <Card key={s.id} title={s.name}><SiteForm s={s} onSaved={() => qc.invalidateQueries({ queryKey: ['marcaje-admin', 'sites'] })} /></Card>)}
+      {!!sites.data?.length && <Card title="Agregar otra sede"><NewSiteForm onSaved={() => qc.invalidateQueries({ queryKey: ['marcaje-admin', 'sites'] })} /></Card>}
     </div>
   );
 }

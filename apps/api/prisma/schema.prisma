@@ -1707,6 +1707,12 @@ model AttendanceSite {
   kioskPinEnabled Boolean            @default(true)
   /// Si cada marca envía un comprobante por correo a la persona (con tope diario para no agotar la cuota de la casilla).
   receiptEmail    Boolean            @default(true)
+  /// Casilla de Google desde la que salen los comprobantes de esta sede (si no tiene, sale la casilla general). Ej.: asistencia.escuelaamerica@slepvalparaiso.cl
+  mailUser        String?
+  /// Nombre que ve la persona como remitente.
+  mailFromName    String?
+  /// Clave de aplicación de la casilla, cifrada (AES-256-GCM). Nunca se devuelve ni se registra.
+  mailPassEnc     String?
   active          Boolean            @default(true)
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt

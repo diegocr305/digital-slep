@@ -151,6 +151,8 @@ export class MailGate {
     return result;
   }
 }
-const gate = new MailGate();
+const gates = new Map<string, MailGate>();
+/** Una compuerta por casilla: el espaciado protege la cuota de cada casilla, y las sedes con casilla propia no se esperan entre sí. */
+const gateOf = (user: string) => { let g = gates.get(user); if (!g) { g = new MailGate(); gates.set(user, g); } return g; };
 /** Como sendMail, pero espaciado respecto de los demás envíos espaciados. Para avisos y resúmenes, no para códigos que alguien espera en pantalla. */
-export const sendMailSpaced = (cfg: MailConfig, m: Mail, spacing: MailSpacing, timeoutMs?: number) => gate.run(spacing, () => sendMail(cfg, m, timeoutMs));
+export const sendMailSpaced = (cfg: MailConfig, m: Mail, spacing: MailSpacing, timeoutMs?: number) => gateOf(cfg.user).run(spacing, () => sendMail(cfg, m, timeoutMs));
