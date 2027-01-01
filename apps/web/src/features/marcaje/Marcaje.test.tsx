@@ -254,7 +254,17 @@ describe('Tableta de la oficina', () => {
 
 describe('Administrar marcaje', () => {
   const summary = { date: '2026-12-14', rows: [{ userId: 'u1', name: 'Funcionaria Uno', run: '***678-5', entry: { kind: 'ENTRADA', at: '2026-12-14T11:30:00Z', time: '08:30', channel: 'QR', status: 'VALIDA', geo: 'DENTRO', distanceM: 35, accuracyM: 12 }, exit: undefined, minutes: null, flags: ['Mismo celular que otra persona'] }], withoutEntry: [{ userId: 'u2', name: 'Funcionario Dos' }], rejections: [{ at: '2026-12-14T12:00:00Z', time: '09:00', name: 'Funcionario Dos', code: 'FUERA_DEL_AREA', distanceM: 42110, accuracyM: 15 }], pinFailures: [{ userId: 'u2', name: 'Funcionario Dos', count: 2 }], pinStats: { withPin: 4, initial: 3 }, totals: { people: 1, marks: 1, rejected: 1 } };
-  it('muestra las marcas del día con sus avisos y quién no ha marcado', async () => {
+  it('lista todas las marcas del día de cada persona, no solo la primera entrada y la última salida', async () => {
+    const mk = (id: string, kind: string, time: string) => ({ id, kind, at: `2027-01-01T${time}:00Z`, time, channel: 'TABLETA', status: 'VALIDA', geo: null, distanceM: null, accuracyM: null, phone: null, review: null });
+    const all = [mk('m1', 'SALIDA', '11:05'), mk('m2', 'ENTRADA', '11:06'), mk('m3', 'SALIDA', '11:07')];
+    const s = { ...summary, rows: [{ userId: 'u9', name: 'Diego Prueba', run: '***623-8', entry: all[1], exit: all[2], all, minutes: 1, flags: [] }] };
+    mockApi({ '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': s });
+    renderApp(<MarcajeAdminPage />);
+    const table = await screen.findByRole('table', { name: 'Marcas del día' });
+    expect(within(table).getByText('3 marcas (1 entrada, 2 salidas)')).toBeInTheDocument();
+    const items = within(table).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items).toEqual(['Salida 11:05 · Tableta', 'Entrada 11:06 · Tableta', 'Salida 11:07 · Tableta']);
+  });  it('muestra las marcas del día con sus avisos y quién no ha marcado', async () => {
     mockApi({ '/api/v1/me': GDP, '/api/v1/marcaje/admin/summary': summary });
     renderApp(<MarcajeAdminPage />);
     const table = await screen.findByRole('table', { name: 'Marcas del día' });

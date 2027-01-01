@@ -11,7 +11,7 @@ export interface Device { id: string; name: string; site: string; siteId: string
 /** Marca tal como la ve Gestión de Personas: con su celular y la revisión, si la tiene. */
 export interface AdminMark extends MarkView { id: string; phone: string | null; review: { by: string; at: string; result: string; reason: string } | null }
 export interface SharedPhone { code: string; marks: number; lastAt: string | null; people: { userId: string; name: string; active: boolean; marks: number; lastAt: string | null; phoneId: string | null }[] }
-export interface SummaryRow { userId: string; name: string; run: string; entry?: AdminMark; exit?: AdminMark; minutes: number | null; flags: string[] }
+export interface SummaryRow { userId: string; name: string; run: string; entry?: AdminMark; exit?: AdminMark; all?: AdminMark[]; minutes: number | null; flags: string[] }
 export interface Rejection { at: string; time: string; name: string; code: string; distanceM: number | null; accuracyM: number | null }
 export interface Summary { date: string; rows: SummaryRow[]; withoutEntry: { userId: string; name: string }[]; rejections: Rejection[]; totals: { people: number; marks: number; rejected: number; pendingReview: number }; pinFailures: { userId: string; name: string; count: number }[]; pinStats: { withPin: number; initial: number } }
 export const KIND_LABEL: Record<string, string> = { ENTRADA: 'Entrada', SALIDA: 'Salida' };

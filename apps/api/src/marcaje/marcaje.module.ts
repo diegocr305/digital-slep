@@ -512,10 +512,12 @@ export class MarcajeService {
       const rv = lastReview.get(m.id);
       return { ...this.markView(m), id: m.id, phone: m.phoneKeyHash ? phoneCode(m.phoneKeyHash) : null, review: rv ? { by: rv.reviewer.fullName, at: rv.createdAt.toISOString(), result: rv.result, reason: rv.reason } : null };
     };
-    const rows = new Map<string, { userId: string; name: string; run: string; entry?: AdminMarkView; exit?: AdminMarkView; minutes: number | null; flags: string[] }>();
+    const rows = new Map<string, { userId: string; name: string; run: string; entry?: AdminMarkView; exit?: AdminMarkView; all: AdminMarkView[]; minutes: number | null; flags: string[] }>();
     for (const m of marks) {
-      const r = rows.get(m.userId) ?? { userId: m.userId, name: m.user.fullName, run: maskRun(m.user.run), minutes: null, flags: [] };
-      if (m.kind === 'ENTRADA') r.entry ??= adminView(m); else r.exit = adminView(m); // primera entrada y última salida del día
+      const r = rows.get(m.userId) ?? { userId: m.userId, name: m.user.fullName, run: maskRun(m.user.run), all: [], minutes: null, flags: [] };
+      const view = adminView(m);
+      r.all.push(view); // todas las marcas del día, en orden
+      if (m.kind === 'ENTRADA') r.entry ??= view; else r.exit = view; // primera entrada y última salida del día
       if (m.note?.includes('Repetida:')) r.flags.push(`Marca repetida (${m.kind === 'ENTRADA' ? 'entrada' : 'salida'} ${santiagoTime(m.at)}): ${m.note.slice(m.note.indexOf('Repetida:') + 10)}`);
       const rv = lastReview.get(m.id);
       if (m.status === 'CONTINGENCIA') r.flags.push('Marca de contingencia');

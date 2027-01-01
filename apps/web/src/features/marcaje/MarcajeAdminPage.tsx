@@ -53,7 +53,16 @@ function TodayTab() {
             { header: 'Persona', cell: (r) => <>{r.name}<span className="block text-sm text-[var(--color-muted)]">{r.run}</span></> },
             { header: 'Entrada', cell: (r) => <MarkCell m={r.entry} /> },
             { header: 'Salida', cell: (r) => <MarkCell m={r.exit} /> },
-            { header: 'Tiempo', cell: (r) => fmtMinutes(r.minutes) },
+            { header: 'Marcas del día', cell: (r) => {
+              const all = r.all ?? [];
+              const ins = all.filter((m) => m.kind === 'ENTRADA').length, outs = all.length - ins;
+              return all.length ? (
+                <details>
+                  <summary className="cursor-pointer font-semibold">{all.length} {all.length === 1 ? 'marca' : 'marcas'} ({ins} {ins === 1 ? 'entrada' : 'entradas'}, {outs} {outs === 1 ? 'salida' : 'salidas'})</summary>
+                  <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm">{all.map((m) => <li key={m.id}><strong>{m.kind === 'ENTRADA' ? 'Entrada' : 'Salida'}</strong> {m.time} · {CHANNEL_LABEL[m.channel] ?? m.channel}{m.status !== 'VALIDA' ? ` · ${m.status.toLowerCase()}` : ''}</li>)}</ol>
+                </details>
+              ) : '—';
+            } },            { header: 'Tiempo', cell: (r) => fmtMinutes(r.minutes) },
             { header: 'Avisos', cell: (r) => (r.flags.length ? <ul className="list-none space-y-1">{r.flags.map((f) => <li key={f} className={f.startsWith('ALERTA') ? 'font-bold text-[var(--color-danger)]' : 'font-semibold text-[var(--color-danger)]'}>{f}</li>)}</ul> : '—') },
             { header: 'Revisión', cell: (r) => {
               const pending = ([['Entrada', r.entry], ['Salida', r.exit]] as const).filter(([, m]) => m && m.status === 'OBSERVADA' && !m.review);

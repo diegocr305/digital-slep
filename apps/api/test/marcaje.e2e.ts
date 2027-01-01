@@ -152,6 +152,9 @@ describe('PIN y marcaje en la tableta', () => {
     expect(rows[1].note).toMatch(/^Repetida: /);
     const me = (await get(EMP1, '/marcaje/me/today')).body;
     expect(me.marks).toHaveLength(3);
+    const day = (await get(GDP, `/marcaje/admin/summary?date=${today()}`)).body.rows.find((r: { userId: string }) => r.userId === ID[EMP1]);
+    expect(day.all.map((m: { kind: string }) => m.kind)).toEqual(['SALIDA', 'ENTRADA', 'ENTRADA']);
+    expect(day.entry.id).toBe(day.all[1].id);
   });
 
   it('la persona elige entrada o salida, con la huella encadenada', async () => {

@@ -44,7 +44,7 @@ Reemplazar el libro de asistencia y su archivo importado por un registro de entr
 
 - **La persona elige** si marca entrada o salida (Gestión de Personas decidió no automatizarlo) y puede marcar varias veces al día. El sistema no rechaza por el orden: si repite la misma marca o marca una salida sin entrada, la registra igual y avisa a la persona por correo (aviso informativo: puede ser intencional) y en pantalla. Si fue un error, lo rectifica en la justificación de asistencia.
 - Se rechaza solo el doble toque (la misma marca en menos de un minuto) y una salida antes del intervalo mínimo desde una entrada (propuesto: 5 minutos).
-- El día se calcula con la **primera entrada** y la **última salida**; las marcas repetidas aparecen como alerta en el resumen de Gestión de Personas.
+- El día se calcula con la **primera entrada** y la **última salida**; las marcas repetidas aparecen como alerta en el resumen de Gestión de Personas. Todas las marcas se guardan sin límite de cantidad; en «Marcas del día» cada persona muestra el total («3 marcas (1 entrada, 2 salidas)») y, al abrirlo, la lista completa en orden. El CSV sigue con una fila por persona y día, con la primera entrada y la última salida.
 - La hora la pone siempre el servidor, nunca el equipo de la persona ni la tableta.
 - Una marca no se edita ni se borra. Lo que falte o esté mal se corrige con la rectificación de asistencia y la justificación de horas que ya existen, que conservan el original y dejan responsable, fecha y motivo.
 - Cada marca guarda: persona, tipo (entrada o salida), hora del servidor, vía (tableta o celular), equipo, método de autenticación, resultado de la geocerca, distancia y precisión aproximadas, estado y un hash encadenado con la marca anterior para detectar alteraciones.
