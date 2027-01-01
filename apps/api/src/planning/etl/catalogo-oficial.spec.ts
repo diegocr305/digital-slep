@@ -28,8 +28,8 @@ describe('libro oficial del convenio', () => {
     expect(p.code).toBe('CDC-2027');
     expect(p.periods).toHaveLength(12);
     expect(p.indicators.map((i) => [i.code, i.group, i.goalValue, i.weight, i.goal])).toEqual([
-      ['CDC-2027-01', '2. Gestión Educativa', 98, 30, '98%'],
-      ['CDC-2027-02', '2. Gestión Educativa', 60, 70, '60%'],
+      ['CDC2027-01', '2. Gestión Educativa', 98, 30, '98%'],
+      ['CDC2027-02', '2. Gestión Educativa', 60, 70, '60%'],
     ]);
     expect(p.indicators[0].medios!.map((m) => [m.code, m.due])).toEqual([['MV-01', ['2027-12-31']], ['MV-02', ['2027-06-30']], ['MV-03', ['2027-12-31']]]);
     expect(p.indicators[0].notes).toBe('Nota A');

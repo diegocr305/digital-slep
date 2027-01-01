@@ -67,7 +67,7 @@ export function adaptarCdcOficial(sheets: SheetGrid[]): OficialResult | null {
   let derived = 0;
   rows.forEach((r, i) => {
     const n = Number(cell(r, c.n)) || i + 1;
-    const code = `CDC-${year}-${pad2(n)}`;
+    const code = `CDC${year}-${pad2(n)}`;
     const goal = cell(r, c.goal).replace('%', '').trim();
     const unit = cell(r, c.unit);
     ind.push([

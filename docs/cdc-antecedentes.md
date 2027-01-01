@@ -72,7 +72,7 @@ Implementa la propuesta «CDC · Propuesta ajustada para Informática» (15 de d
 9. **Qué cuenta como «cumplido» con indicadores sin meta numérica** (por ejemplo literales o de variación) y cómo se pondera cuando un equipo no suma 100 %.
 
 ## Carga del libro oficial del convenio
-El importador acepta directamente el libro oficial (hojas FH, PAL, CDC y ADP II). Convierte solo la hoja CDC en un plan `CDC-<año>`, con un indicador por fila (`CDC-2027-01`…), su equipo, meta, ponderación, fórmula, notas técnicas y medios de verificación.
+El importador acepta directamente el libro oficial (hojas FH, PAL, CDC y ADP II). Convierte solo la hoja CDC en un plan `CDC-<año>`, con un indicador por fila (`CDC2027-01`…), su equipo, meta, ponderación, fórmula, notas técnicas y medios de verificación.
 - Los medios se separan por su numeración. Plazo supuesto: «avance» al 30 de junio; los demás, a la fecha de cumplimiento. Planificación lo ajusta después.
 - El libro no indica el acumulado anual de cada indicador; queda vacío (se asume `ULTIMO`) hasta que Planificación lo confirme.
 - El libro trae numerador y denominador con «-»: se reportan mes a mes en la plataforma.
